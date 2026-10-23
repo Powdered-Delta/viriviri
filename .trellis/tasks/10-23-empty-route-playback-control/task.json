@@ -1,7 +1,7 @@
 {
   "id": "empty-route-playback-control",
   "name": "empty-route-playback-control",
-  "title": "Empty-route three-zone playback control",
+  "title": "Empty-route scan and step playback controls",
   "description": "",
   "status": "planning",
   "dev_type": "frontend",
@@ -21,6 +21,6 @@
   "children": [],
   "parent": null,
   "relatedFiles": [],
-  "notes": "Interaction planning: WORKBENCH_EMPTY three pointed zones, 30s / 5s / adjacent frame. Frame pause semantics and stick repeat preferences pending. No runtime implementation or device validation yet.",
+  "notes": "Planning: scan / step modes. User confirmed scan-left rewind via repeated seeks and held-repeat in step mode. Frame has a separate compact entry. Rates and final layout remain candidates. No runtime implementation or device validation yet.",
   "meta": {}
 }

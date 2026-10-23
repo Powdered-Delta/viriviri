@@ -1,5 +1,18 @@
 # Empty-route three-zone playback control
 
+## Latest steering (supersedes the early draft below)
+Use scan and step modes. User confirmed scan-left means rewind via repeated
+backward seeks, while scan-right temporarily boosts forward speed without pausing.
+Step mode uses fixed intervals and delayed held-repeat (confirmed). Frame stepping
+has a separate compact entry. Suggested initial scope: 2x/4x scan and 30s/5s steps;
+zone count, final rates and resume-on-exit policy are not yet frozen.
+Negative speed is unsupported by the current Media3 API; repeated seek is not
+smooth reverse decoding. Precise reverse frame stepping remains an independent
+technical gate. No runtime implementation or device validation yet.
+
+The following sections preserve earlier research; their one-shot-only and
+three-zone assumptions are superseded by this section and the linked draft.
+
 ## Confirmed intent
 The user wants playback controls in WORKBENCH_EMPTY, split vertically into three
 regions selected by pointing. Horizontal thumbstick motion steps backward/forward:
