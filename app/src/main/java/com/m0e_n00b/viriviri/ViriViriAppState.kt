@@ -1,6 +1,8 @@
 package com.m0e_n00b.viriviri
 
 import android.content.Context
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.TextRange
 import android.util.Log
 import android.view.Surface
 import androidx.media3.common.MediaItem
@@ -20,6 +22,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import com.m0e_n00b.spatialworkbench.core.DanmakuEvent
 import com.m0e_n00b.spatialworkbench.core.TransientMessage
 import com.m0e_n00b.spatialworkbench.core.TransientMessageEvent
@@ -59,11 +63,6 @@ enum class SearchWorkspaceRoute {
   SEARCH_RESULTS,
 }
 
-enum class SearchTextInputTarget {
-  INTERNAL,
-  SYSTEM,
-}
-
 enum class WorkbenchReturnTarget {
   VIDEO_LIST,
   SEARCH_RESULTS,
@@ -78,14 +77,10 @@ internal fun playbackReturnRoute(target: WorkbenchReturnTarget): SearchWorkspace
 data class SearchWorkspaceState(
     val route: SearchWorkspaceRoute = SearchWorkspaceRoute.RECOMMENDATIONS,
     val workbenchReturnTarget: WorkbenchReturnTarget = WorkbenchReturnTarget.VIDEO_LIST,
-    val input: SearchInputSession = DefaultSearchInputMethods.registry.initialSession(),
-    val textInputTarget: SearchTextInputTarget = SearchTextInputTarget.INTERNAL,
+    val editor: TextFieldValue = TextFieldValue(),
     val history: List<String> = emptyList(),
     val suggestedQueries: List<String> = DEFAULT_SEARCH_SUGGESTIONS,
     val isHistoryExpanded: Boolean = false,
-    val isKeyboardVisible: Boolean = false,
-    val isKeyboardDismissed: Boolean = false,
-    val isCandidatesExpanded: Boolean = false,
     val scrollPosition: ListScrollPosition = ListScrollPosition(),
     val options: BilibiliSearchOptions = BilibiliSearchOptions(),
 )
@@ -120,28 +115,20 @@ data class ViriViriUiState(
     val error: String? = null,
     val transientMessages: TransientMessageState = TransientMessageState(),
     val searchWorkspace: SearchWorkspaceState = SearchWorkspaceState(),
+    val inputUi: InputUiState = InputUiState(),
     val recommendationScrollPosition: ListScrollPosition = ListScrollPosition(),
 )
 
 data class ListScrollPosition(val firstVisibleItemIndex: Int = 0, val firstVisibleItemScrollOffset: Int = 0)
 
-internal val ViriViriUiState.searchInput: SearchInputSession
-  get() = searchWorkspace.input
+internal val ViriViriUiState.searchQuery: String
+  get() = searchWorkspace.editor.text
 
 internal val ViriViriUiState.isShowingSearchResults: Boolean
   get() = searchWorkspace.route == SearchWorkspaceRoute.SEARCH_RESULTS
 
 internal val ViriViriUiState.isSearchEmpty: Boolean
   get() = searchWorkspace.route == SearchWorkspaceRoute.SEARCH_EMPTY
-
-internal val ViriViriUiState.isSearchKeyboardVisible: Boolean
-  get() = searchWorkspace.isKeyboardVisible
-
-internal val ViriViriUiState.isSearchKeyboardDismissed: Boolean
-  get() = searchWorkspace.isKeyboardDismissed
-
-internal val ViriViriUiState.isSearchCandidatesExpanded: Boolean
-  get() = searchWorkspace.isCandidatesExpanded
 
 internal val ViriViriUiState.searchScrollPosition: ListScrollPosition
   get() = searchWorkspace.scrollPosition
@@ -214,7 +201,6 @@ class PlayerSession(context: Context) {
 class ViriViriAppState(
     context: Context,
     private val provider: BilibiliPlaybackProvider = BilibiliPlaybackProvider(),
-    internal val inputMethods: SearchInputMethodRegistry = DefaultSearchInputMethods.registry,
     internal val danmakuMergeConfig: DanmakuMergeConfig = DanmakuMergeConfig(),
     private val appPreferences: AppPreferences = SharedPreferencesAppPreferences(context),
 ) {
@@ -228,11 +214,16 @@ class ViriViriAppState(
           playbackCurvature = appPreferences.loadPlaybackCurvature(),
           searchWorkspace =
               SearchWorkspaceState(
-                  input = inputMethods.initialSession(),
                   history = appPreferences.loadSearchHistory(),
               ),
       )
   )
+  val inputController: AppInputController by lazy {
+    AppInputController(context.applicationContext, onStateChanged = { input ->
+      mutableState.value = mutableState.value.copy(inputUi = input)
+    })
+  }
+
   private val mutableImmersiveBrowseCommands = MutableSharedFlow<ImmersiveBrowseCommand>(extraBufferCapacity = 1)
   private var playbackRequestId = 0L
   private var transientMessageId = 0L
@@ -249,10 +240,11 @@ class ViriViriAppState(
     danmakuStream?.let { return it }
     return synchronized(this) {
       danmakuStream ?: run {
+        val contentId = mutableState.value.selected?.takeIf { it.videoId == videoId }?.contentId
         // cid resolution and segment fetches run lazily on the source's background thread
         // (they both do network I/O); nothing here touches the network on the calling thread.
         DanmakuStreamSource(
-            resolveContentId = { runCatching { provider.danmakuContentId(videoId) }.getOrElse { -1L } },
+            resolveContentId = { runCatching { provider.danmakuContentId(videoId, contentId) }.getOrElse { -1L } },
             fetchSegment = { cid, index ->
               if (cid > 0) provider.loadDanmakuSegment(cid, index) else emptyList()
             },
@@ -274,7 +266,13 @@ class ViriViriAppState(
   private var nextPageJob: Job? = null
   private val searchRequestTracker = SearchRequestTracker()
   private val thumbnails = ThumbnailRepository()
+  private val thumbnailDownloads = Semaphore(4)
   private val mutableThumbnailStates = MutableStateFlow<Map<String, ThumbnailState>>(emptyMap())
+  private val mutableVideoContext = MutableStateFlow(VideoContextState())
+  internal val videoContext: StateFlow<VideoContextState> = mutableVideoContext.asStateFlow()
+  private val contextRequests = SearchRequestTracker()
+  private var contextDetailsJob: Job? = null
+  private var contextRelatedJob: Job? = null
   val state: StateFlow<ViriViriUiState> = mutableState.asStateFlow()
   internal val thumbnailStates: StateFlow<Map<String, ThumbnailState>> = mutableThumbnailStates.asStateFlow()
   internal val immersiveBrowseCommands: SharedFlow<ImmersiveBrowseCommand> =
@@ -312,6 +310,7 @@ class ViriViriAppState(
   }
 
   fun refreshRecommendations() {
+    inputController.hide()
     listJob?.cancel()
     nextPageJob?.cancel()
     val requestId = searchRequestTracker.beginRequest()
@@ -328,8 +327,6 @@ class ViriViriAppState(
                   searchWorkspace =
                       mutableState.value.searchWorkspace.copy(
                           route = SearchWorkspaceRoute.RECOMMENDATIONS,
-                          isKeyboardDismissed = false,
-                          isCandidatesExpanded = false,
                       ),
                   recommendationScrollPosition = ListScrollPosition(),
               )
@@ -362,65 +359,55 @@ class ViriViriAppState(
   }
 
   fun openRecommendationList() {
+    inputController.hide()
     val current = mutableState.value
     mutableState.value =
         current.copy(
             searchWorkspace =
                 current.searchWorkspace.copy(
                     route = SearchWorkspaceRoute.RECOMMENDATIONS,
-                    textInputTarget = SearchTextInputTarget.INTERNAL,
-                    isKeyboardVisible = false,
-                    isKeyboardDismissed = true,
-                    isCandidatesExpanded = false,
                 )
         )
   }
 
   fun openPlaybackReturnRoute() {
+    inputController.hide()
     val current = mutableState.value
     mutableState.value =
         current.copy(
             searchWorkspace =
                 current.searchWorkspace.copy(
                     route = playbackReturnRoute(current.searchWorkspace.workbenchReturnTarget),
-                    isKeyboardVisible = false,
-                    isKeyboardDismissed = true,
-                    isCandidatesExpanded = false,
                 )
         )
   }
 
   fun openWorkbenchEmpty() {
+    inputController.hide()
     val current = mutableState.value
     mutableState.value =
         current.copy(
             searchWorkspace =
                 current.searchWorkspace.copy(
                     route = SearchWorkspaceRoute.WORKBENCH_EMPTY,
-                    textInputTarget = SearchTextInputTarget.INTERNAL,
-                    isKeyboardVisible = false,
-                    isKeyboardDismissed = true,
-                    isCandidatesExpanded = false,
                 )
         )
   }
 
   fun openSearchWorkspace() {
+    inputController.hide()
     val current = mutableState.value
     mutableState.value =
         current.copy(
             searchWorkspace =
                 current.searchWorkspace.copy(
                     route = SearchWorkspaceRoute.SEARCH_EMPTY,
-                    textInputTarget = SearchTextInputTarget.INTERNAL,
-                    isKeyboardVisible = false,
-                    isKeyboardDismissed = true,
-                    isCandidatesExpanded = false,
                 )
         )
   }
 
   fun returnToSearchEmpty() {
+    inputController.hide()
     val current = mutableState.value
     if (current.searchWorkspace.route != SearchWorkspaceRoute.SEARCH_RESULTS) return
     mutableState.value =
@@ -428,25 +415,18 @@ class ViriViriAppState(
             searchWorkspace =
                 current.searchWorkspace.copy(
                     route = SearchWorkspaceRoute.SEARCH_EMPTY,
-                    textInputTarget = SearchTextInputTarget.INTERNAL,
-                    isKeyboardVisible = false,
-                    isKeyboardDismissed = true,
-                    isCandidatesExpanded = false,
                 )
         )
   }
 
   fun closeSearchWorkspace() {
+    inputController.hide()
     val current = mutableState.value
     mutableState.value =
         current.copy(
             searchWorkspace =
                 current.searchWorkspace.copy(
                     route = SearchWorkspaceRoute.RECOMMENDATIONS,
-                    textInputTarget = SearchTextInputTarget.INTERNAL,
-                    isKeyboardVisible = false,
-                    isKeyboardDismissed = true,
-                    isCandidatesExpanded = false,
                 )
         )
   }
@@ -487,110 +467,30 @@ class ViriViriAppState(
     submitSearchQuery(query)
   }
 
-  fun updateSearchQuery(query: String) {
-    val current = mutableState.value
-    mutableState.value =
-        current.copy(
-            searchWorkspace =
-                current.searchWorkspace.copy(
-                    input = inputMethods.replaceCommittedText(current.searchInput, query),
-                    isKeyboardDismissed = false,
-                    isCandidatesExpanded = false,
-                )
-        )
+  fun updateSearchEditorValue(value: TextFieldValue) {
+    mutableState.value = mutableState.value.copy(searchWorkspace = mutableState.value.searchWorkspace.copy(editor = value))
   }
 
-  fun applySearchInputAction(action: SearchInputAction) {
-    val current = mutableState.value
-    if (action == SearchInputAction.CommitComposition && current.searchInput.composition.isBlank()) {
-      submitSearch()
-      return
-    }
-    mutableState.value =
-        current.copy(
-            searchWorkspace =
-                current.searchWorkspace.copy(
-                    input = inputMethods.reduce(current.searchInput, action),
-                    isCandidatesExpanded = false,
-                )
-        )
+  fun updateSearchQuery(query: String) = updateSearchEditorValue(TextFieldValue(query, TextRange(query.length)))
+
+  fun submitSearch() {
+    if (inputController.state.value.targetId != "search" || !inputController.submit()) performSearchFromEditor()
   }
 
-  fun requestInternalSearchInput() {
-    val current = mutableState.value
-    mutableState.value =
-        current.copy(
-            searchWorkspace =
-                current.searchWorkspace.copy(
-                    textInputTarget = SearchTextInputTarget.INTERNAL,
-                    isKeyboardVisible = true,
-                    isKeyboardDismissed = false,
-                    isCandidatesExpanded = false,
-                )
-        )
+  fun performSearchFromEditor() = submitSearch(mutableState.value.searchQuery, mutableState.value.searchOptions)
+
+  fun submitSearch(options: BilibiliSearchOptions) {
+    mutableState.value = mutableState.value.copy(searchWorkspace = mutableState.value.searchWorkspace.copy(options = options))
+    submitSearch()
   }
-
-  fun requestSystemSearchInput() {
-    val current = mutableState.value
-    mutableState.value =
-        current.copy(
-            searchWorkspace =
-                current.searchWorkspace.copy(
-                    textInputTarget = SearchTextInputTarget.SYSTEM,
-                    isKeyboardVisible = false,
-                    isKeyboardDismissed = true,
-                    isCandidatesExpanded = false,
-                )
-        )
-  }
-
-  fun setSearchKeyboardVisible(visible: Boolean) {
-    val current = mutableState.value
-    mutableState.value =
-        current.copy(
-            searchWorkspace =
-                current.searchWorkspace.copy(
-                    textInputTarget = if (visible) SearchTextInputTarget.INTERNAL else current.searchWorkspace.textInputTarget,
-                    isKeyboardVisible = visible,
-                    isKeyboardDismissed = !visible,
-                    isCandidatesExpanded = if (visible) current.isSearchCandidatesExpanded else false,
-                )
-        )
-  }
-
-  fun toggleSearchCandidates() {
-    val current = mutableState.value
-    if (current.searchInput.candidates.isEmpty()) return
-    mutableState.value =
-        current.copy(
-            searchWorkspace =
-                current.searchWorkspace.copy(isCandidatesExpanded = !current.isSearchCandidatesExpanded)
-        )
-  }
-
-  fun clearSearchInput() {
-    val current = mutableState.value
-    mutableState.value =
-        current.copy(
-            searchWorkspace =
-                current.searchWorkspace.copy(
-                    input = inputMethods.initialSession(),
-                    isCandidatesExpanded = false,
-                    isKeyboardDismissed = false,
-                )
-        )
-  }
-
-  fun submitSearch() = submitSearch(mutableState.value.searchInput.committedText, mutableState.value.searchOptions)
-
-  fun submitSearch(options: BilibiliSearchOptions) =
-      submitSearch(mutableState.value.searchInput.committedText, options)
 
   fun returnToSearchEmptyFromResults() {
     returnToSearchEmpty()
   }
 
   private fun submitSearch(query: String, options: BilibiliSearchOptions) {
+    inputController.releaseTarget("search")
+    inputController.hide()
     val normalizedQuery = normalizeSearchQuery(query)
     listJob?.cancel()
     nextPageJob?.cancel()
@@ -605,11 +505,8 @@ class ViriViriAppState(
           mutableState.value.copy(
               searchWorkspace =
                   mutableState.value.searchWorkspace.copy(
-                      input = inputMethods.initialSession(),
+                      editor = TextFieldValue(),
                       route = SearchWorkspaceRoute.SEARCH_EMPTY,
-                      isKeyboardVisible = false,
-                      isKeyboardDismissed = false,
-                      isCandidatesExpanded = false,
                   ),
               isLoading = false,
               isLoadingNextPage = false,
@@ -629,12 +526,9 @@ class ViriViriAppState(
                   error = null,
                   searchWorkspace =
                       mutableState.value.searchWorkspace.copy(
-                          input = inputMethods.replaceCommittedText(mutableState.value.searchInput, normalizedQuery),
+                          editor = TextFieldValue(normalizedQuery, TextRange(normalizedQuery.length)),
                           route = SearchWorkspaceRoute.SEARCH_RESULTS,
-                          isKeyboardVisible = false,
-                          isKeyboardDismissed = true,
                           history = updatedHistory,
-                          isCandidatesExpanded = false,
                           scrollPosition = ListScrollPosition(),
                           options = options,
                       ),
@@ -672,7 +566,7 @@ class ViriViriAppState(
     if (current.isLoading || current.isLoadingNextPage || !current.canLoadMore) return
     val requestId = searchRequestTracker.beginRequest()
     val pageToLoad = current.nextPage
-    val searchQuery = current.searchInput.committedText.takeIf { current.isShowingSearchResults }
+    val searchQuery = current.searchQuery.takeIf { current.isShowingSearchResults }
     mutableState.value = current.copy(isLoadingNextPage = true, error = null)
     nextPageJob =
         scope.launch {
@@ -718,21 +612,32 @@ class ViriViriAppState(
   }
 
   private fun requestThumbnails(recommendations: List<Recommendation>) {
-    recommendations.mapNotNull { normalizedThumbnailUrl(it.coverUrl) }.distinct().forEach { url ->
-      if (!thumbnails.markLoading(url)) return@forEach
-      publishThumbnailState(url, ThumbnailState.Loading)
-      scope.launch {
-        val bitmap = withContext(Dispatchers.IO) { thumbnails.download(url) }
-        thumbnails.store(url, bitmap)
-        if (mutableState.value.recommendations.any { normalizedThumbnailUrl(it.coverUrl) == url }) {
-          publishThumbnailState(url)
-        }
+    recommendations.mapNotNull { normalizedThumbnailUrl(it.coverUrl) }.distinct().forEach {
+      requestThumbnail(it)
+    }
+  }
+
+  /** Called when a lazy row enters composition, including after publication/cache eviction. */
+  internal fun requestThumbnail(coverUrl: String?, retryFailed: Boolean = false) {
+    val url = normalizedThumbnailUrl(coverUrl) ?: return
+    if (!thumbnails.markLoading(url, retryFailed)) {
+      // A repository hit may have been evicted from the separately bounded UI snapshot.
+      publishThumbnailState(url)
+      return
+    }
+    publishThumbnailState(url, ThumbnailState.Loading)
+    scope.launch {
+      val bitmap = thumbnailDownloads.withPermit {
+        withContext(Dispatchers.IO) { thumbnails.download(url) }
       }
+      thumbnails.store(url, bitmap)
+      publishThumbnailState(url)
     }
   }
 
   private fun publishThumbnailState(url: String, state: ThumbnailState? = null) {
-    val next = (mutableThumbnailStates.value + (url to (state ?: thumbnails.state(url) ?: ThumbnailState.Failed)))
+    val next = ((mutableThumbnailStates.value - url) +
+        (url to (state ?: thumbnails.state(url) ?: ThumbnailState.Failed)))
     mutableThumbnailStates.value =
         if (next.size <= THUMBNAIL_CACHE_SIZE) {
           next
@@ -742,15 +647,13 @@ class ViriViriAppState(
   }
 
   fun returnToRecommendationsFeed() {
+    inputController.hide()
     mutableState.value =
         mutableState.value.copy(
             searchWorkspace =
                 mutableState.value.searchWorkspace.copy(
-                    input = inputMethods.initialSession(),
+                    editor = TextFieldValue(),
                     route = SearchWorkspaceRoute.RECOMMENDATIONS,
-                    isKeyboardVisible = false,
-                    isKeyboardDismissed = false,
-                    isCandidatesExpanded = false,
                 )
         )
     refreshRecommendations()
@@ -785,6 +688,76 @@ class ViriViriAppState(
           )
         }
     startPlaybackResolution(recommendation)
+    loadVideoContext(recommendation.videoId)
+  }
+
+  /** Context selection preserves the center browse return target and scroll position. */
+  internal fun selectContextVideo(video: Recommendation) {
+    val current = mutableState.value
+    if (current.selected?.videoId == video.videoId &&
+        (video.contentId == null || current.selected.contentId == video.contentId)) return
+    mutableState.value = current.copy(selected = video, destination = ViriViriDestination.VIEWER)
+    startPlaybackResolution(video)
+    loadVideoContext(video.videoId)
+  }
+
+  internal fun selectContextPart(contentId: Long) {
+    val current = mutableState.value
+    val selected = current.selected ?: return
+    val context = mutableVideoContext.value.takeIf { it.videoId == selected.videoId } ?: return
+    val part = context.details.parts.firstOrNull { it.contentId == contentId } ?: return
+    if (selected.matchesPart(part)) return
+    val next = selected.withPart(part)
+    mutableState.value = current.copy(selected = next)
+    startPlaybackResolution(next)
+  }
+
+  internal fun retryVideoContext() {
+    mutableState.value.selected?.videoId?.let { loadVideoContext(it, force = true) }
+  }
+
+  private fun loadVideoContext(videoId: String, force: Boolean = false) {
+    if (!force && mutableVideoContext.value.videoId == videoId) return
+    contextDetailsJob?.cancel()
+    contextRelatedJob?.cancel()
+    val requestId = contextRequests.beginRequest()
+    val previous = mutableVideoContext.value
+    mutableVideoContext.value =
+        (previous.takeIf { it.videoId == videoId } ?: VideoContextState(videoId)).copy(
+            loadingDetails = true, loadingRelated = true, detailsError = null, relatedError = null)
+    fun isCurrent() = contextRequests.isCurrent(requestId) && mutableState.value.selected?.videoId == videoId
+    contextDetailsJob = scope.launch {
+      try {
+        val details = withTimeout(PLAYBACK_RESOLUTION_TIMEOUT_MS) {
+          withContext(Dispatchers.IO) { provider.loadVideoContext(videoId) }
+        }
+        if (isCurrent()) {
+          mutableVideoContext.value = mutableVideoContext.value.copy(details = details, loadingDetails = false)
+        }
+      } catch (_: CancellationException) {
+        if (isCurrent()) mutableVideoContext.value = mutableVideoContext.value.copy(
+            loadingDetails = false, detailsError = "选集加载超时，请重试")
+      } catch (error: Exception) {
+        if (isCurrent()) mutableVideoContext.value = mutableVideoContext.value.copy(
+            loadingDetails = false, detailsError = error.message ?: "选集加载失败")
+      }
+    }
+    contextRelatedJob = scope.launch {
+      try {
+        val related = withTimeout(PLAYBACK_RESOLUTION_TIMEOUT_MS) {
+          withContext(Dispatchers.IO) { provider.loadRelatedVideos(videoId) }
+        }
+        if (isCurrent()) {
+          mutableVideoContext.value = mutableVideoContext.value.copy(related = related, loadingRelated = false)
+        }
+      } catch (_: CancellationException) {
+        if (isCurrent()) mutableVideoContext.value = mutableVideoContext.value.copy(
+            loadingRelated = false, relatedError = "相关推荐加载超时，请重试")
+      } catch (error: Exception) {
+        if (isCurrent()) mutableVideoContext.value = mutableVideoContext.value.copy(
+            loadingRelated = false, relatedError = error.message ?: "相关推荐加载失败")
+      }
+    }
   }
 
   fun retrySelectedVideo() {
@@ -909,7 +882,7 @@ class ViriViriAppState(
             val source =
                 withTimeout(PLAYBACK_RESOLUTION_TIMEOUT_MS) {
                   withContext(Dispatchers.IO) {
-                    provider.createMediaSource(recommendation.videoId, quality)
+                    provider.createMediaSource(recommendation.videoId, quality, recommendation.contentId)
                   }
                 }
             if (requestId == playbackRequestId) {
