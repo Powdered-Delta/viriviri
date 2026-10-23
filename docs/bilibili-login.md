@@ -1,0 +1,75 @@
+# Bilibili account login
+
+## Current implementation
+
+The account icon in GlobalNavigation and the Account button in the 2D host open
+AccountScreen in the existing center workspace. SMS (+86 mainland numbers) and
+phone/email password login use AppInputField and the existing in-app keyboard.
+Next focuses the second field; Done submits the form. Each field offers the
+explicit system-keyboard action. Passwords remain masked and never use prediction.
+
+The App protocol is referenced against local PiliPlus commit
+`b2d6a5befb6dd292b9f7ad98794f3620f6dfb818` at `D:/Workspace/_refs/PiliPlus`:
+
+| Reference file | Contract applied here |
+| --- | --- |
+| lib/http/login.dart | App SMS/password endpoints, RSA salt, cookie_info and safety-center flow |
+| lib/pages/login/controller.dart | Reactive CAPTCHA, 60-second resend wait, 5-minute SMS expiry, status=2 verification |
+| lib/utils/app_sign.dart | Sorted component-encoded parameters, timestamp, MD5 app signature |
+| lib/common/constants.dart | Public android_hd client protocol constants |
+| lib/pages/login/geetest/geetest_webview_dialog.dart | HTTPS fullpage/gettype loading, bind-mode success/error/close callbacks |
+
+This is an independent Kotlin implementation of the observed protocol. No Flutter
+source, libraries, assets or UI are imported. PiliPlus is GPL-3.0; its source remains
+in the reference checkout. See [upstream source](https://github.com/bggRGjQaUbCoE/PiliPlus).
+
+## Flow and ownership
+
+AccountScreen owns temporary form values. BilibiliAccountController serializes
+operations, discards late generations, and exposes AccountUiState without session
+cookies or passwords. BilibiliLoginApi runs on IO. App identifiers are randomly
+generated, not read from hardware; they are only sent for explicit App login.
+
+- SMS: /x/passport-login/sms/send; when required, solve the returned CAPTCHA and
+  retry. Submit through /x/passport-login/login/sms with cid=86, public-key encrypted
+  dt and signed client parameters.
+- Password: fetch fresh /web/key, encrypt salt + password using RSA PKCS#1, and
+  submit /x/passport-login/oauth2/login. A -105 response requests CAPTCHA.
+- Status=2: fetch bound-phone information, obtain safety-center CAPTCHA, send
+  loginTelCheck SMS, verify the code and exchange its authorization code at
+  /x/passport-login/oauth2/access_token.
+- Convert cookie_info.cookies, then call /x/web-interface/nav. A login response
+  without usable SESSDATA or a valid logged-in profile is never published as success.
+- An explicit official website fallback handles other security requirements.
+  The fallback uses the system keyboard; native fields use the in-app keyboard.
+
+The center panel retains its existing parent, dimensions, visibility owner and
+relative depth. It owns no video Surface. On 2D, the existing player composition
+is retained underneath the account UI. There are no new scene entities.
+
+## Session storage and scope
+
+BilibiliSessionVault stores AES/GCM encrypted cookies using an Android Keystore
+key in noBackupFilesDir. Session writes and removals are processed in order,
+independently of form disposal. Chromium website storage is cleared on WebView
+disposal and its cookies on startup; it is not the restoration source. Unused App
+access/refresh tokens are not retained. Passwords/codes are not saved or logged.
+
+Only HTTPS bilibili.com origins can receive native cookies. Authenticated API
+requests do not follow redirects. The Media3 CDN data-source factory has no
+account cookies. Login refreshes recommendations; it does not report watch history
+or send playback heartbeats. Expired sessions prompt re-login; automatic refresh
+tokens and multi-account management are outside this slice.
+
+Logout immediately removes the in-memory account, queues durable removal and
+clears website cookies. This is local sign-out, not revocation on other devices.
+Network failure during restore retains the encrypted session for retry. A confirmed
+expired session is removed. Storage failure is shown separately from network errors.
+
+## Acceptance boundaries
+
+Windows compilation and diff checks are recorded in the Trellis task. No new tests
+or device operations were requested. Real SMS delivery, password success, Geetest
+touch/drag, safety-center exchange, persistence after process death and logout must
+be manually accepted on the device. No user account credentials were used during
+implementation and no SMS was sent by the agent.

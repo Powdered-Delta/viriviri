@@ -442,6 +442,41 @@ stateDiagram-v2
 
 ---
 
+### 4.3.1 账号页与登录状态
+
+[实现，app] `ViriViriUiState.accountOpen` 选择 `AccountScreen`，优先于原中心内容。
+`openAccountWorkspace` 打开，`closeAccountWorkspace` 关闭；关闭后恢复原有搜索／播放目的地。
+它没有向 `SearchWorkspaceRoute` 添加枚举值，也不新增 Spatial 面板。
+
+```mermaid
+flowchart LR
+    GlobalNavigation --> openAccountCanvas --> openAccountWorkspace
+    PancakeActivity --> openAccountWorkspace
+    openAccountWorkspace --> AccountScreen
+    AccountScreen --> AppInputField --> AppInputController
+    AccountScreen --> BilibiliAccountController --> BilibiliLoginApi
+    BilibiliLoginApi --> BilibiliSessionVault
+    BilibiliAccountController --> BilibiliPlaybackProvider
+    AccountScreen --> BilibiliLoginWebView
+```
+
+[实现] `AccountUiState` 提供忙碌、账号、人机验证、风控手机号及错误状态。
+`LoginPurpose` 包含短信、密码和风控短信；后者仅在服务端要求二次验证时出现。
+协议参考 PiliPlus：App 签名、区号 86、按需极验、返回 cookie_info 后再校验账号；
+风控路径为绑定手机号信息 → 极验 → 短信 → 授权码换取会话。
+字段临时持有手机号、密码、验证码；没有扫码依赖，也没有历史同步上报。
+
+[实现] 账号内容 owner 是 `BilibiliAccountController`，空间生命周期 owner 仍为
+`SpatialVideoSampleActivity`。parent、anchor、深度沿用中心面板及输入台；输入命中由现有
+面板分派，原生字段使用同一个 `AppInputController`，网页负责自身验证交互。
+关闭浏览画布会关闭账号页并取消未完成的验证。账号页没有视频 Surface 所有权。
+2D 显示账号页时保留 `PlayerOutput` 的组合与输出生命周期，仅覆盖其 UI。
+
+[实现] 会话只在受限 HTTPS B 站 API 请求中使用；媒体 CDN 不附加账号 Cookie。
+`BilibiliSessionVault` 在 Android Keystore 支持下加密持久化，密码不持久化。
+网页登录是显式备选；网页退出时清理其 Cookie 和 WebStorage，恢复只读取原生加密存储。
+流程及人工验收边界见 [登录接入说明](bilibili-login.md)。
+
 ### 4.4 播放呈现协调契约（尚未接管 runtime）
 
 [契约，playback-stage-core] `StageCoordinator` 接收 `StageInput`，经 `solveStageLayout`
@@ -470,7 +505,7 @@ GlobalNavigation（Compose，MRPanel 宿主）
         ├── Button            "ViriViri"          主页（openHomeCanvas）
         ├── Spacer(weight)    → 右侧动作靠右
         ├── IconButton        Search              搜索（openSearchCanvas）
-        ├── IconButton        AccountCircle       账户（enabled = false，未登录）
+        ├── IconButton        AccountCircle       账号（openAccountCanvas）
         ├── IconButton        Settings            设置（enabled = false）
         └── Switch            isMrMode            Passthrough / MR 开关
 ```
@@ -748,6 +783,7 @@ PancakeActivity → PancakeScreen（MaterialTheme）
 └── Column [背景 #102025, 20dp 内边距]
     ├── Row
     │   ├── Text "ViriViri"
+    │   ├── Button "账号"                     openAccountWorkspace
     │   └── Button "Return to immersive"   结束 2D → 标记 OUTPUT_HANDOFF → 回沉浸式
     └── Box(weight = 1)
         └── RecommendationContent(showPlayer = true)
@@ -848,6 +884,8 @@ SHORTS_COMMENTS  [契约]
 | 术语 | 代码 | 状态 |
 | --- | --- | --- |
 | 中心工作区路由 | `SearchWorkspaceRoute` | 实现 |
+| 账号页选择 | `ViriViriUiState.accountOpen` / `AccountScreen` | [实现] 复用中心内容宿主 |
+| 登录状态与会话 | `BilibiliAccountController` / `AccountUiState` / `BilibiliSessionVault` | [实现] 状态、协议编排及加密存储 |
 | 返回目标 | `WorkbenchReturnTarget` | 实现 |
 | 文本输入目标 | `InputMode` | 实现 |
 | 观看目的地 | `ViriViriDestination` | 实现 |

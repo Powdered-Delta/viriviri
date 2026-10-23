@@ -32,8 +32,10 @@ fun PlayerSession.attach2dSurface(surface: Surface)
 * DASH video must select an AVC track and audio must select an MPEG-4 audio
   track. The DASH HTTP source includes the selected video page as `Referer` and
   a stable, non-credential user agent.
-* No Cookie, SESSDATA, access key, CSRF value, device identifier, or server-side
-  playback heartbeat is sent or logged.
+* Anonymous requests send no account Cookie, SESSDATA, access key, CSRF value,
+  device identifier or playback heartbeat. Explicit authenticated sessions attach
+  scoped cookies only to HTTPS Bilibili API requests (never media CDN headers).
+  No credentials or login response bodies are logged. See bilibili-login.md.
 * `ViriViriAppState` owns retryable playback resolution for the selected video.
   Selection and explicit retry share one source-resolution path. Starting either
   cancels the prior resolution job, increments a request ID, and bounds source

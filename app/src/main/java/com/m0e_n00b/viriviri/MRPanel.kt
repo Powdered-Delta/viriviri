@@ -70,8 +70,10 @@ fun GlobalNavigation(isMrModeDefault: Boolean) {
       }) {
         Icon(Icons.Default.Search, contentDescription = stringResource(R.string.nav_search), tint = navigationContent)
       }
-      IconButton(onClick = {}, enabled = false) {
-        Icon(Icons.Default.AccountCircle, contentDescription = stringResource(R.string.nav_account) + "暂不可用", tint = navigationContent.copy(alpha = 0.42f))
+      IconButton(onClick = {
+        SpatialActivityManager.executeOnVrActivity<SpatialVideoSampleActivity> { it.openAccountCanvas() }
+      }) {
+        Icon(Icons.Default.AccountCircle, contentDescription = stringResource(R.string.nav_account), tint = navigationContent)
       }
       IconButton(onClick = {}, enabled = false) {
         Icon(Icons.Default.Settings, contentDescription = stringResource(R.string.nav_settings) + "暂不可用", tint = navigationContent.copy(alpha = 0.42f))

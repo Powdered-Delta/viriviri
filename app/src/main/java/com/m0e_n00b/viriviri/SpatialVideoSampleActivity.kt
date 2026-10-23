@@ -2028,6 +2028,13 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
     dispatchPlaybackCanvas(PlaybackCanvasEvent.OpenBrowse)
   }
 
+  fun openAccountCanvas() {
+    val appState = ViriViriApplication.appState
+    immersiveBrowseSession = ImmersiveBrowseSessionReducer.open(appState.state.value.selected?.videoId)
+    appState.openAccountWorkspace()
+    dispatchPlaybackCanvas(PlaybackCanvasEvent.OpenBrowse)
+  }
+
   private fun returnToPlaybackFromCenterContent() {
     // UX: selection hides the center layer immediately; the existing app state continues sole-player playback resolution.
     immersiveBrowseSession = ImmersiveBrowseSessionReducer.cancel(immersiveBrowseSession).session
@@ -2071,6 +2078,7 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
     Log.d(WORKBENCH_TRACE_TAG, "applyPlaybackCanvasSlots slots=$visibleSlots")
     if (::immersiveWorkbenchHost.isInitialized) immersiveWorkbenchHost.applyCanvasSlots(visibleSlots)
     val appState = ViriViriApplication.appState
+    if (PanelSlot.BROWSE !in visibleSlots) appState.closeAccountWorkspace()
     if (PanelSlot.BROWSE !in visibleSlots && PanelSlot.TRANSPORT in visibleSlots && appState.state.value.selected != null) {
       appState.openWorkbenchEmpty()
     }

@@ -116,6 +116,7 @@ data class ViriViriUiState(
     val transientMessages: TransientMessageState = TransientMessageState(),
     val searchWorkspace: SearchWorkspaceState = SearchWorkspaceState(),
     val inputUi: InputUiState = InputUiState(),
+    val accountOpen: Boolean = false,
     val recommendationScrollPosition: ListScrollPosition = ListScrollPosition(),
 )
 
@@ -223,6 +224,7 @@ class ViriViriAppState(
       mutableState.value = mutableState.value.copy(inputUi = input)
     })
   }
+  internal val accountController = BilibiliAccountController(context) { refreshRecommendations() }
 
   private val mutableImmersiveBrowseCommands = MutableSharedFlow<ImmersiveBrowseCommand>(extraBufferCapacity = 1)
   private var playbackRequestId = 0L
@@ -279,6 +281,7 @@ class ViriViriAppState(
       mutableImmersiveBrowseCommands.asSharedFlow()
 
   init {
+    provider.sessionCookieHeader = accountController::cookieHeader
     refreshRecommendations()
     refreshHotSearch()
   }
@@ -359,6 +362,7 @@ class ViriViriAppState(
   }
 
   fun openRecommendationList() {
+    closeAccountWorkspace()
     inputController.hide()
     val current = mutableState.value
     mutableState.value =
@@ -383,6 +387,7 @@ class ViriViriAppState(
   }
 
   fun openWorkbenchEmpty() {
+    closeAccountWorkspace()
     inputController.hide()
     val current = mutableState.value
     mutableState.value =
@@ -395,6 +400,7 @@ class ViriViriAppState(
   }
 
   fun openSearchWorkspace() {
+    closeAccountWorkspace()
     inputController.hide()
     val current = mutableState.value
     mutableState.value =
@@ -420,6 +426,7 @@ class ViriViriAppState(
   }
 
   fun closeSearchWorkspace() {
+    closeAccountWorkspace()
     inputController.hide()
     val current = mutableState.value
     mutableState.value =
@@ -434,6 +441,18 @@ class ViriViriAppState(
   fun submitSearchQuery(query: String) {
     val normalized = normalizeSearchQuery(query)
     if (normalized.isNotBlank()) submitSearch(normalized, mutableState.value.searchOptions)
+  }
+
+  fun openAccountWorkspace() {
+    inputController.hide()
+    mutableState.value = mutableState.value.copy(accountOpen = true)
+  }
+
+  fun closeAccountWorkspace() {
+    if (!mutableState.value.accountOpen) return
+    inputController.hide()
+    accountController.cancelChallenge()
+    mutableState.value = mutableState.value.copy(accountOpen = false)
   }
 
   fun selectSearchHistory(query: String) {

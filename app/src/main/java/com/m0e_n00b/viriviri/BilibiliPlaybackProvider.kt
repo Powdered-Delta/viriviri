@@ -85,6 +85,8 @@ class BilibiliPlaybackProvider(
     private val apiBaseUrl: String = "https://api.bilibili.com",
     private val clockSeconds: () -> Long = { System.currentTimeMillis() / 1000L },
 ) {
+  /** Supplied by the account owner. Never attached to media/CDN data sources. */
+  internal var sessionCookieHeader: ((String) -> String?)? = null
   companion object {
     internal const val RECOMMENDATION_ENDPOINT_PATH = "/x/web-interface/wbi/index/top/feed/rcmd"
     internal const val VIDEO_SEARCH_ENDPOINT_PATH = "/x/web-interface/wbi/search/type"
@@ -425,6 +427,8 @@ class BilibiliPlaybackProvider(
       connection.readTimeout = NETWORK_TIMEOUT_MS
       connection.requestMethod = "GET"
       connection.setRequestProperty("User-Agent", USER_AGENT)
+      connection.instanceFollowRedirects = false
+      sessionCookieHeader?.invoke(url)?.let { connection.setRequestProperty("Cookie", it) }
       headers.forEach(connection::setRequestProperty)
       val responseCode = connection.responseCode
       if (responseCode !in 200..299) {
@@ -447,6 +451,8 @@ class BilibiliPlaybackProvider(
       connection.readTimeout = NETWORK_TIMEOUT_MS
       connection.requestMethod = "GET"
       connection.setRequestProperty("User-Agent", USER_AGENT)
+      connection.instanceFollowRedirects = false
+      sessionCookieHeader?.invoke(url)?.let { connection.setRequestProperty("Cookie", it) }
       if (connection.responseCode !in 200..299) {
         throw PlaybackProviderException("Bilibili danmaku request failed with HTTP ${connection.responseCode}")
       }
@@ -466,6 +472,8 @@ class BilibiliPlaybackProvider(
       connection.readTimeout = NETWORK_TIMEOUT_MS
       connection.requestMethod = "GET"
       connection.setRequestProperty("User-Agent", USER_AGENT)
+      connection.instanceFollowRedirects = false
+      sessionCookieHeader?.invoke(url)?.let { connection.setRequestProperty("Cookie", it) }
       // seg.so requires the web Origin/Referer like the other bilibili web endpoints.
       connection.setRequestProperty("Origin", "https://www.bilibili.com")
       connection.setRequestProperty("Referer", "https://www.bilibili.com/")

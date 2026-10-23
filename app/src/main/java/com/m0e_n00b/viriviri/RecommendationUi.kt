@@ -130,27 +130,35 @@ fun RecommendationContent(
     onDismissWorkbench: (() -> Unit)? = null,
 ) {
   Box(modifier = Modifier.fillMaxSize()) {
-    when (state.destination) {
-      ViriViriDestination.RECOMMENDATIONS ->
-          CenterContentWorkspace(
-              state = state,
-              appState = appState,
-              palette = palette,
-              onVideoSelected = onVideoSelected,
-              onDismissWorkbench = onDismissWorkbench,
-          )
-      ViriViriDestination.VIEWER -> {
-        if (showViewerContent) {
-          Viewer(state, appState, showPlayer)
-        } else {
-          CenterContentWorkspace(
-              state = state,
-              appState = appState,
-              palette = palette,
-              onVideoSelected = onVideoSelected,
-              onDismissWorkbench = onDismissWorkbench,
-          )
+    // Retain the 2D decoder output while the account UI covers it.
+    if (!state.accountOpen || (showPlayer && showViewerContent && state.destination == ViriViriDestination.VIEWER)) {
+      when (state.destination) {
+        ViriViriDestination.RECOMMENDATIONS ->
+            CenterContentWorkspace(
+                state = state,
+                appState = appState,
+                palette = palette,
+                onVideoSelected = onVideoSelected,
+                onDismissWorkbench = onDismissWorkbench,
+            )
+        ViriViriDestination.VIEWER -> {
+          if (showViewerContent) {
+            Viewer(state, appState, showPlayer)
+          } else {
+            CenterContentWorkspace(
+                state = state,
+                appState = appState,
+                palette = palette,
+                onVideoSelected = onVideoSelected,
+                onDismissWorkbench = onDismissWorkbench,
+            )
+          }
         }
+      }
+    }
+    if (state.accountOpen) {
+      Box(Modifier.fillMaxSize().clickable { }) {
+        AccountScreen(appState, palette, appState::closeAccountWorkspace)
       }
     }
     TransientMessageHost(
