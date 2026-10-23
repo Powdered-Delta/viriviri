@@ -1,0 +1,7 @@
+# Second-review validation
+
+2026-10-24 Asia/Shanghai. Static review traced six concrete callback/paging/return/host findings; see review.md. Immutable identity and active view guard stale callbacks; pending page resumes exactly; current host restores before publishing; playback return clears account/input. Creator entry validates displayed BV/UID. No PlayerSession/Surface or SDK dependency change.
+
+Windows command .\scripts\build-windows-debug.ps1 -SkipTests: PASS, BUILD SUCCESSFUL in 59s (4 executed, 82 up-to-date). This coherent patch build predates the fix/record commits. Main rebuilds after final HEAD to embed the delivery commit and archives definitive log/hash/manifest at D:/Workspace/unity/viriviri-artifacts/user-profile-avatar/<full-final-commit>/.
+
+git diff --check: PASS. Added runtime-document identifiers resolve by whole-word search over required source/scene roots. Existing edited files LF preserved; narrow numstat reviewed. Automated tests were neither added nor run. Device and account writes were not performed. Hardware interaction and exact on-device lifecycle/scroll behavior: PENDING; compilation is not acceptance. Original three-user/five-page/process-lifetime cache limitations remain. Keep branch independent, unmerged and unpushed.

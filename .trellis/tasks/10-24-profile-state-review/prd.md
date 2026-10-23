@@ -1,0 +1,7 @@
+# Second static review: profile state and host handoff
+
+Acceptance: rapid A/B user changes cannot cross-write data or scroll; failed/cancelled append and previous-page requests retry exact per-user page; upload playback Back restores originating UID/window/offset; shared 2D/immersive handoff preserves profile visibility and data without touching PlayerSession/Surface ownership.
+
+Reuse clean existing worktree C:/Users/N00b/.codex/worktrees/user-profile-avatar/viriviri and independent feat/user-profile-avatar at 861288e6da1ebf5b2fa404b3e91429e0b2b8e03b. Do not merge, push, or depend on other branches. Inspect direct call chain, repair concrete findings directly. User again prohibits running OR adding automated tests and every device action. No account writes. Main runs Windows scripts/build-windows-debug.ps1 -SkipTests if code changed, commits locally and rebuilds final HEAD APK, archives under D:/Workspace/unity/viriviri-artifacts/user-profile-avatar/<full-final-commit>/ with log/hash/manifest/manual checklist. Keep compilation versus hardware pending separate.
+
+Prior task/research/review are .trellis/tasks/archive/2026-10/10-23-user-profile-avatar/. Read current source; prior static claims aren't proof. Preserve line endings; git diff --check before builds/commits. Update docs/ui-structure-and-terminology.md and profile spec if route/state/ownership behavior changes. No unrelated cleanup, account protocol or playback-control work.

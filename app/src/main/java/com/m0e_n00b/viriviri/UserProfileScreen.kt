@@ -38,9 +38,13 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.m0e_n00b.spatialworkbench.compose.WorkbenchPanelStyle
 import com.m0e_n00b.spatialworkbench.core.CinemaPalette
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 
 @Composable
 internal fun UserAvatar(appState: ViriViriAppState, url: String?, name: String?, palette: CinemaPalette,
@@ -78,7 +82,13 @@ internal fun CreatorProfileEntry(appState: ViriViriAppState, palette: CinemaPale
   val style = WorkbenchPanelStyle.fromPalette(palette)
   Column(Modifier.fillMaxWidth().padding(8.dp)) {
     Row(Modifier.fillMaxWidth().clickable(enabled = creator != null) {
-      if (onOpen != null) onOpen() else appState.openSelectedCreator()
+      // A queued tap belongs to the displayed BV/creator, never a newly selected video.
+      val latest = appState.state.value.selected
+      val latestCreator = appState.videoContext.value.takeIf { it.videoId == latest?.videoId }?.details?.creator
+          ?: latest?.authorUid?.let { UserProfile(it, latest.authorName, latest.authorAvatarUrl) }
+      if (selected?.videoId == latest?.videoId && creator?.uid == latestCreator?.uid) {
+        if (onOpen != null) onOpen() else appState.openSelectedCreator()
+      }
     }.padding(8.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
       UserAvatar(appState, creator?.avatarUrl, creator?.name ?: selected?.authorName, palette)
@@ -99,18 +109,64 @@ internal fun UserProfileScreen(appState: ViriViriAppState, palette: CinemaPalett
     onVideoSelected: (() -> Unit)? = null) {
   val state by appState.userProfiles.state.collectAsState()
   val style = WorkbenchPanelStyle.fromPalette(palette)
-  BackHandler(onBack = appState::closeUserProfile)
-  Surface(color = style.surface, modifier = Modifier.fillMaxSize()) {
-    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-      Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        TextButton(onClick = appState::closeUserProfile) { Text("返回", color = style.text) }
-        Text("用户主页", color = style.text, fontWeight = FontWeight.Bold)
+  val lifecycle = LocalLifecycleOwner.current.lifecycle
+  val identity = state.identity
+  key(identity) {
+    val list = rememberLazyListState(state.scroll.firstVisibleItemIndex, state.scroll.firstVisibleItemScrollOffset)
+    var view by remember { mutableStateOf<UserProfileView?>(null) }
+    var restored by remember { mutableStateOf(false) }
+    DisposableEffect(lifecycle, identity) {
+      fun release() {
+        view?.let { current ->
+          // The departing host owns the final write; its late disposal cannot release a newer host.
+          if (restored && list.layoutInfo.totalItemsCount > 0) {
+            appState.userProfiles.saveScroll(current,
+                ListScrollPosition(list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset))
+          }
+          appState.userProfiles.releaseView(current)
+        }
+        view = null
+        restored = false
       }
-      key(state.uid, state.windowRevision) {
-        val list = rememberLazyListState(state.scroll.firstVisibleItemIndex, state.scroll.firstVisibleItemScrollOffset)
-        LaunchedEffect(list, state.uid) {
-          snapshotFlow { ListScrollPosition(list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset) }
-              .distinctUntilChanged().collect { appState.userProfiles.saveScroll(state.uid, it) }
+      fun synchronize() {
+        if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+          if (view == null) view = appState.userProfiles.claimView(identity)
+        } else release()
+      }
+      val observer = LifecycleEventObserver { _, _ -> synchronize() }
+      lifecycle.addObserver(observer)
+      synchronize()
+      onDispose {
+        lifecycle.removeObserver(observer)
+        release()
+      }
+    }
+    val claimedView = view
+    val currentView = claimedView.takeIf { restored }
+    LaunchedEffect(list, claimedView) {
+      val current = claimedView ?: return@LaunchedEffect
+      // Do not publish the new host's unmeasured/default position over the retained position.
+      snapshotFlow { list.layoutInfo.totalItemsCount }.first { it > 0 }
+      val position = appState.userProfiles.scrollFor(current) ?: return@LaunchedEffect
+      list.scrollToItem(position.firstVisibleItemIndex, position.firstVisibleItemScrollOffset)
+      if (!appState.userProfiles.isCurrentView(current)) return@LaunchedEffect
+      restored = true
+      snapshotFlow { ListScrollPosition(list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset) }
+          .distinctUntilChanged().collect { appState.userProfiles.saveScroll(current, it) }
+    }
+    val close = {
+      if (currentView != null && appState.userProfiles.isCurrentView(currentView)) {
+        appState.userProfiles.saveScroll(currentView,
+            ListScrollPosition(list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset))
+        appState.closeUserProfile()
+      }
+    }
+    BackHandler(enabled = currentView != null, onBack = close)
+    Surface(color = style.surface, modifier = Modifier.fillMaxSize()) {
+      Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+          TextButton(onClick = close) { Text("返回", color = style.text) }
+          Text("用户主页", color = style.text, fontWeight = FontWeight.Bold)
         }
         LazyColumn(state = list, modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
           item(key = "profile") {
@@ -130,18 +186,21 @@ internal fun UserProfileScreen(appState: ViriViriAppState, palette: CinemaPalett
               if (state.loadingProfile) Text("正在加载资料…", color = style.secondaryText)
               state.profileError?.let {
                 Text(it, color = style.secondaryText)
-                TextButton(onClick = appState.userProfiles::retryProfile) { Text("重试资料", color = style.text) }
+                TextButton(onClick = { currentView?.let(appState.userProfiles::retryProfile) }) { Text("重试资料", color = style.text) }
               }
               Text("视频投稿", color = style.text, fontWeight = FontWeight.Bold)
-              if (state.firstPage > 1) TextButton(onClick = appState.userProfiles::loadPrevious, enabled = !state.loadingUploads) {
+              if (state.firstPage > 1) TextButton(onClick = { currentView?.let(appState.userProfiles::loadPrevious) },
+                  enabled = !state.loadingUploads && state.uploadsError == null) {
                 Text("加载前一页（当前从第 ${state.firstPage} 页开始）", color = style.text)
               }
             }
           }
           items(state.videos, key = { it.videoId }) { video ->
             ProfileUploadRow(video, appState, palette) {
-              appState.selectProfileVideo(video, ListScrollPosition(list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset))
-              onVideoSelected?.invoke()
+              if (currentView != null && appState.selectProfileVideo(currentView, video,
+                  ListScrollPosition(list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset))) {
+                onVideoSelected?.invoke()
+              }
             }
           }
           item(key = "pagination") {
@@ -149,9 +208,9 @@ internal fun UserProfileScreen(appState: ViriViriAppState, palette: CinemaPalett
               if (state.loadingUploads) Text("正在加载投稿…", color = style.secondaryText)
               else if (state.uploadsError != null) {
                 Text(state.uploadsError!!, color = style.secondaryText)
-                TextButton(onClick = appState.userProfiles::retryUploads) { Text("重试投稿", color = style.text) }
+                TextButton(onClick = { currentView?.let(appState.userProfiles::retryUploads) }) { Text("重试投稿", color = style.text) }
               } else if (state.videos.isEmpty() && !state.hasMore) Text("暂无可播放的视频投稿", color = style.secondaryText)
-              else if (state.hasMore) TextButton(onClick = appState.userProfiles::loadMore) { Text("加载更多", color = style.text) }
+              else if (state.hasMore) TextButton(onClick = { currentView?.let(appState.userProfiles::loadMore) }) { Text("加载更多", color = style.text) }
               else Text("已到最后一页", color = style.secondaryText)
               if (state.pages.size >= 5) Text("保留最近浏览的 5 页；可加载前一页或继续浏览。", color = style.secondaryText)
             }

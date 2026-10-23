@@ -26,7 +26,12 @@ internal data class UserProfile(
     val uploadCount: Long? = null,
 )
 internal data class UserUploadPage(val number: Int, val videos: List<Recommendation>, val hasMore: Boolean)
+/** Immutable identity for a specific open and its retained page window. */
+internal data class UserProfileIdentity(val uid: Long, val sessionId: Long, val windowRevision: Long)
+internal class UserProfileView(val identity: UserProfileIdentity)
+
 internal data class UserProfileState(
+    val sessionId: Long = 0,
     val uid: Long = 0,
     val profile: UserProfile? = null,
     val loadingProfile: Boolean = false,
@@ -39,6 +44,7 @@ internal data class UserProfileState(
     val scroll: ListScrollPosition = ListScrollPosition(),
     val windowRevision: Long = 0,
 ) {
+  val identity get() = UserProfileIdentity(uid, sessionId, windowRevision)
   val videos get() = pages.flatMap { it.videos }.distinctBy { it.videoId }
   val hasMore get() = pages.lastOrNull()?.hasMore ?: true
   val firstPage get() = pages.firstOrNull()?.number ?: 1
@@ -54,6 +60,7 @@ internal class UserProfileController(
   // Three users, each with at most five 30-item pages. Older windows remain navigable by request.
   private val cache = LinkedHashMap<Long, UserProfileState>()
   private var generation = 0L
+  private var activeView: UserProfileView? = null
   private var detailsJob: Job? = null
   private var uploadsJob: Job? = null
 
@@ -69,19 +76,44 @@ internal class UserProfileController(
   fun open(uid: Long, seed: UserProfile? = null) {
     if (uid <= 0) return
     generation++
+    activeView = null
     detailsJob?.cancel()
     uploadsJob?.cancel()
     val retained = cache.remove(uid)
-    publish(retained ?: UserProfileState(uid = uid, profile = seed))
-    if (retained == null || !retained.profileLoaded || retained.profileError != null) retryProfile()
-    if (state.value.pages.isEmpty()) loadPage(1)
+    publish((retained ?: UserProfileState(uid = uid, profile = seed)).copy(sessionId = generation))
+    if (retained == null || !retained.profileLoaded || retained.profileError != null) requestProfile()
+    // A cancelled previous/append request keeps its exact target, including on playback return.
+    val pendingPage = state.value.failedPage
+    if (pendingPage != null && state.value.uploadsError == null) loadPage(pendingPage)
+    else if (state.value.pages.isEmpty() && state.value.uploadsError == null) loadPage(1)
   }
 
-  fun saveScroll(uid: Long, position: ListScrollPosition) {
-    if (state.value.uid == uid) publish(state.value.copy(scroll = position))
+  fun claimView(identity: UserProfileIdentity): UserProfileView? {
+    if (state.value.identity != identity) return null
+    return UserProfileView(identity).also { activeView = it }
   }
 
-  fun retryProfile() {
+  fun releaseView(view: UserProfileView) {
+    if (activeView === view) activeView = null
+  }
+
+  fun clearView() { activeView = null }
+
+  fun isCurrentView(view: UserProfileView): Boolean =
+      activeView === view && state.value.identity == view.identity
+
+  fun scrollFor(view: UserProfileView): ListScrollPosition? =
+      state.value.scroll.takeIf { isCurrentView(view) }
+
+  fun saveScroll(view: UserProfileView, position: ListScrollPosition) {
+    if (isCurrentView(view)) publish(state.value.copy(scroll = position))
+  }
+
+  fun retryProfile(view: UserProfileView) {
+    if (isCurrentView(view)) requestProfile()
+  }
+
+  private fun requestProfile() {
     val uid = state.value.uid
     if (uid <= 0 || state.value.loadingProfile) return
     val request = generation
@@ -98,13 +130,19 @@ internal class UserProfileController(
     }
   }
 
-  fun loadMore() {
-    if (state.value.hasMore) loadPage((state.value.pages.lastOrNull()?.number ?: 0) + 1)
+  fun loadMore(view: UserProfileView) {
+    if (isCurrentView(view) && state.value.uploadsError == null && state.value.hasMore) {
+      loadPage((state.value.pages.lastOrNull()?.number ?: 0) + 1)
+    }
   }
-  fun loadPrevious() {
-    if (state.value.firstPage > 1) loadPage(state.value.firstPage - 1)
+  fun loadPrevious(view: UserProfileView) {
+    if (isCurrentView(view) && state.value.uploadsError == null && state.value.firstPage > 1) {
+      loadPage(state.value.firstPage - 1)
+    }
   }
-  fun retryUploads() = loadPage(state.value.failedPage ?: ((state.value.pages.lastOrNull()?.number ?: 0) + 1))
+  fun retryUploads(view: UserProfileView) {
+    if (isCurrentView(view)) state.value.failedPage?.let { loadPage(it) }
+  }
 
   private fun loadPage(page: Int) {
     val current = state.value

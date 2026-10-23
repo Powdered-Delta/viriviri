@@ -384,9 +384,10 @@ class ViriViriAppState(
 
   fun openPlaybackReturnRoute() {
     if (mutableState.value.profilePlaybackReturn) {
-      mutableState.value.profileReturnUid?.let { userProfiles.open(it) }
-      mutableState.value = mutableState.value.copy(profileOpen = true)
-      return
+      mutableState.value.profileReturnUid?.takeIf { it > 0 }?.let {
+        openUserProfile(it)
+        return
+      }
     }
     inputController.hide()
     val current = mutableState.value
@@ -481,19 +482,25 @@ class ViriViriAppState(
   }
 
   internal fun closeUserProfile() {
+    userProfiles.clearView()
     mutableState.value = mutableState.value.copy(profileOpen = false)
   }
 
-  internal fun selectProfileVideo(video: Recommendation, position: ListScrollPosition) {
-    userProfiles.saveScroll(userProfiles.state.value.uid, position)
+  internal fun selectProfileVideo(view: UserProfileView, video: Recommendation, position: ListScrollPosition): Boolean {
+    if (!mutableState.value.profileOpen || !userProfiles.isCurrentView(view) ||
+        userProfiles.state.value.videos.none { it == video }) return false
+    userProfiles.saveScroll(view, position)
+    userProfiles.clearView()
     mutableState.value = mutableState.value.copy(profileOpen = false, profilePlaybackReturn = true,
-        profileReturnUid = userProfiles.state.value.uid,
+        profileReturnUid = view.identity.uid,
         selected = video, destination = ViriViriDestination.VIEWER, error = null)
     startPlaybackResolution(video)
     loadVideoContext(video.videoId)
+    return true
   }
 
   fun openAccountWorkspace() {
+    userProfiles.clearView()
     inputController.hide()
     mutableState.value = mutableState.value.copy(accountOpen = true, profileOpen = false)
   }
@@ -1018,9 +1025,10 @@ class ViriViriAppState(
 
   fun returnToRecommendations() {
     if (mutableState.value.profilePlaybackReturn) {
-      mutableState.value.profileReturnUid?.let { userProfiles.open(it) }
-      mutableState.value = mutableState.value.copy(profileOpen = true)
-      return
+      mutableState.value.profileReturnUid?.takeIf { it > 0 }?.let {
+        openUserProfile(it)
+        return
+      }
     }
     mutableState.value = mutableState.value.copy(destination = ViriViriDestination.RECOMMENDATIONS, error = null)
   }

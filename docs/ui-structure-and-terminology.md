@@ -483,9 +483,13 @@ flowchart LR
 `UserProfileState` 按稳定 UID 存储 `UserProfile`，不通过昵称推断身份。
 `ViriViriUiState.profileOpen` 选择 `UserProfileScreen` 覆盖层；
 `profilePlaybackReturn` 与 `profileReturnUid` 记录投稿播放的返回 UID，独立于随后查看的其他用户。
-当前状态和最近三个用户保存在进程内，每个用户最多保留五页、每页 30 条投稿。
+含当前用户在内的最近三个用户状态保存在进程内，每个用户最多保留五页、每页 30 条投稿。
 超过窗口时显示可见提示并移到窗口顶部；前一页和加载更多可以继续访问窗口外投稿。
 普通追加、播放返回与双宿主切换保留已加载窗口和滚动位置；进程退出或 LRU 淘汰后重新加载。
+`UserProfileIdentity` 绑定 UID、`sessionId` 与 `windowRevision`；所有主页回调携带
+`UserProfileView`，只有恢复到前台的宿主能持有当前输入／滚动写入权。
+新宿主先等待列表布局并恢复位置，再采集滚动；旧宿主暂停／销毁只释放自己的写入权。
+切用户、同 UID 重开、窗口移动后，旧回调均不能覆盖新状态或触发投稿播放。
 
 ```mermaid
 flowchart LR
@@ -495,7 +499,9 @@ flowchart LR
     Auth -->|是| Profile["openUserProfile / UserProfileScreen"]
     Open --> Profile
     Profile --> Pages["UserProfileController / 投稿分页窗口"]
-    Pages --> Select["selectProfileVideo / 保存 UID 与滚动位置"]
+    Pages --> Lease["UserProfileIdentity / 前台 UserProfileView"]
+    Lease --> Restore["布局后恢复位置，再采集滚动"]
+    Restore --> Select["selectProfileVideo / 校验来源并保存位置"]
     Select --> Play["既有解析与 PlayerSession"]
     Play --> Back["returnToRecommendations / openProfileReturnCanvas"]
     Back --> Profile
@@ -504,6 +510,9 @@ flowchart LR
 [实现] 用户资料使用公开 card 接口，投稿使用现有 WBI 和受限 Cookie 协议；
 资料与投稿分别提供加载、错误重试，空页和末页只依据真实返回呈现，不绕过权限或风控。
 切换 UID 会取消旧任务并使其 generation 失效，迟到结果不能发布到新用户。
+被切用户取消的分页在重开时恢复原 `failedPage`；真实失败保留明确重试，
+错误未恢复前不允许前／后翻页覆盖重试目标。播放返回统一走 `openUserProfile`，
+先关闭账号界面与输入，再恢复主页，避免账号覆盖层挡住返回后的列表。
 `AvatarImageLoader` 复用 `ThumbnailRepository` 解码能力，最多保留 24 个结果、并发 4 个下载；
 可见组件引用计数归零时取消请求，失败头像可点击重试。加载中、缺失和失败均有主题占位。
 

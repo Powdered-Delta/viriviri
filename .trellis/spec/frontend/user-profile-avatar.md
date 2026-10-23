@@ -14,7 +14,7 @@ owned by the existing authored center panel.
 - ViriViriAppState.openUserProfile(uid: Long, seed: UserProfile? = null)
 - ViriViriAppState.openOwnProfile()
 - ViriViriAppState.openSelectedCreator()
-- ViriViriAppState.selectProfileVideo(video: Recommendation, position: ListScrollPosition)
+- ViriViriAppState.selectProfileVideo(view: UserProfileView, video: Recommendation, position: ListScrollPosition): Boolean
 - UserProfileController owns UserProfileState and retained ListScrollPosition.
 
 ## 3. Contracts
@@ -40,7 +40,19 @@ UID/generation can publish results. Header and upload failures are independent.
 Retain at most three user states with five 30-item upload pages each. Evicted
 page windows remain accessible by previous/more navigation. A window shift
 resets its scroll position explicitly; ordinary append and playback return
-retain it. Deduplicate by BV ID. Preserve retry page per user.
+retain it. Deduplicate by BV ID. Preserve retry page per user. Reopening a cancelled pending
+page resumes that exact target; reopening a failed page retains the explicit retry.
+An unresolved upload error blocks both pagination directions until retry, so another
+action cannot overwrite the failed previous/append target.
+
+Every profile UI callback carries UserProfileIdentity (UID, sessionId and
+windowRevision) through an exclusive UserProfileView lease. Only a RESUMED host
+claims a lease, and it releases by identity on pause/disposal. Old UID, same-UID
+reopen, previous window and departing host callbacks cannot mutate current state.
+A new/resumed host waits for list layout, restores retained scroll, then starts
+publishing positions; unmeasured/unrestored initial state cannot overwrite scroll.
+Upload selection validates the lease and current row before changing playback;
+only accepted selection triggers the immersive Playback canvas callback.
 
 Avatar rendering uses the bounded ThumbnailRepository and existing HTTPS URL
 normalization. Requests must be cancellable and must not leave an orphan loading
@@ -50,7 +62,8 @@ geometry and semantic palette styling.
 Retain the 2D Viewer/TextureView under the profile overlay so profile navigation
 does not detach output. Only explicit upload selection resolves new media. Both
 hosts share app-lifetime profile data, position and playback return UID; viewing
-another user does not retarget the original upload playback return.
+another user does not retarget the original upload playback return. Both return
+entry points use openUserProfile to close account UI and hide its keyboard first.
 Account login/management and personal-home entry are distinct; anonymous home
 entry invokes existing account UI. No profile UI owns account or playback lifecycle.
 
