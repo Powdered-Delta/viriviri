@@ -3,9 +3,11 @@
 ## Latest steering (supersedes the early draft below)
 Use scan and step modes. User confirmed scan-left means rewind via repeated
 backward seeks, while scan-right temporarily boosts forward speed without pausing.
-Step mode uses fixed intervals and delayed held-repeat (confirmed). Frame stepping
-has a separate compact entry. Suggested initial scope: 2x/4x scan and 30s/5s steps;
-zone count, final rates and resume-on-exit policy are not yet frozen.
+Step mode is the paused inspection mode (盯帧模式), with fixed time and adjacent-frame
+steps plus delayed held-repeat. User explicitly includes frames within step mode;
+remove the independent frame entry and third-mode assumption. Suggested mapping:
+scan 4x/2x; inspection top/middle/bottom 30s/5s/one frame. Final scan rates and
+resume-on-exit policy are not yet frozen.
 Negative speed is unsupported by the current Media3 API; repeated seek is not
 smooth reverse decoding. Precise reverse frame stepping remains an independent
 technical gate. No runtime implementation or device validation yet.

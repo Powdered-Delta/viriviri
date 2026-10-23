@@ -21,6 +21,6 @@
   "children": [],
   "parent": null,
   "relatedFiles": [],
-  "notes": "Planning: scan / step modes. User confirmed scan-left rewind via repeated seeks and held-repeat in step mode. Frame has a separate compact entry. Rates and final layout remain candidates. No runtime implementation or device validation yet.",
+  "notes": "Planning: two modes, scan and paused inspection (盯帧模式). User explicitly includes adjacent-frame steps within inspection; no separate frame entry or third mode. Scan-left rewind via repeated seeks and held-repeat confirmed. Proposed inspection zones: 30s / 5s / one frame. No runtime implementation or device validation yet.",
   "meta": {}
 }
