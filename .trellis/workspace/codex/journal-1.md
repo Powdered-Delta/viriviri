@@ -38,3 +38,36 @@ Stable UID creator/self profiles, cancellable bounded avatars, bounded paged upl
 ### Next Steps
 
 - None - task complete
+
+
+## Session 2: Second profile static review and concurrency fixes
+
+**Date**: 2026-10-24
+**Task**: Second profile static review and concurrency fixes
+**Branch**: `feat/user-profile-avatar`
+
+### Summary
+
+Fixed six concrete callback/paging/scroll/return findings: immutable UID-session-window identity and active resumed view ownership, exact cancelled/failed page retry, restore-before-observe host scroll, guarded creator/upload actions, and account/input cleanup on playback return. Windows -SkipTests build PASS59s. Tests/device/account writes not performed. Hardware acceptance pending; final HEAD stamped APK archive follows this record. Branch independent, no merge/push.
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `82ef402` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
