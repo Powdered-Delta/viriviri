@@ -131,7 +131,7 @@ fun RecommendationContent(
 ) {
   Box(modifier = Modifier.fillMaxSize()) {
     // Retain the 2D decoder output while account or profile UI covers it.
-    if ((!state.accountOpen && !state.profileOpen) || (showPlayer && showViewerContent && state.destination == ViriViriDestination.VIEWER)) {
+    if ((!state.accountOpen && !state.profileOpen && !state.engagementOpen) || (showPlayer && showViewerContent && state.destination == ViriViriDestination.VIEWER)) {
       when (state.destination) {
         ViriViriDestination.RECOMMENDATIONS ->
             CenterContentWorkspace(
@@ -155,6 +155,9 @@ fun RecommendationContent(
           }
         }
       }
+    }
+    if (state.engagementOpen) {
+      EngagementScreen(appState, palette)
     }
     if (state.profileOpen) {
       UserProfileScreen(appState, palette, onVideoSelected)
@@ -804,9 +807,10 @@ private fun Thumbnail(
 @Composable
 private fun Viewer(state: ViriViriUiState, appState: ViriViriAppState, showPlayer: Boolean) {
   Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-    androidx.activity.compose.BackHandler(onBack = appState::returnToRecommendations)
+    androidx.activity.compose.BackHandler(enabled = !state.accountOpen && !state.profileOpen && !state.engagementOpen, onBack = appState::returnToRecommendations)
     Button(onClick = appState::returnToRecommendations) { Text(if (state.profilePlaybackReturn) "返回用户主页" else "Back to recommendations") }
     CreatorProfileEntry(appState)
+    EngagementEntry(appState, CinemaPalette.DARK)
     Text(state.selected?.title ?: "Selected video", color = Color.White)
     state.error?.let { Text(it, color = Color(0xFFFFB4AB)) }
     if (showPlayer) PlayerOutput(appState.playerSession)

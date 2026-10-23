@@ -1,0 +1,7 @@
+{"file":".trellis/spec/frontend/component-guidelines.md","reason":"Acceptance crash/login fixes, identity and dual-host ownership"}
+{"file":".trellis/spec/frontend/bilibili-login.md","reason":"Acceptance crash/login fixes, identity and dual-host ownership"}
+{"file":".trellis/spec/frontend/user-profile-avatar.md","reason":"Acceptance crash/login fixes, identity and dual-host ownership"}
+{"file":".trellis/spec/frontend/account-engagement.md","reason":"Acceptance crash/login fixes, identity and dual-host ownership"}
+{"file":".trellis/spec/frontend/media3-surface-handoff.md","reason":"Acceptance crash/login fixes, identity and dual-host ownership"}
+{"file":".trellis/tasks/10-27-account-acceptance-fixes/prd.md","reason":"Acceptance crash/login fixes, identity and dual-host ownership"}
+{"file": ".trellis/tasks/10-27-account-acceptance-fixes/research/root-causes.md", "reason": "Device crash evidence, secure IME compatibility and web callback boundaries"}

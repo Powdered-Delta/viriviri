@@ -475,6 +475,13 @@ flowchart LR
 [实现] 会话只在受限 HTTPS B 站 API 请求中使用；媒体 CDN 不附加账号 Cookie。
 `BilibiliSessionVault` 在 Android Keystore 支持下加密持久化，密码不持久化。
 网页登录是显式备选；网页退出时清理其 Cookie 和 WebStorage，恢复只读取原生加密存储。
+[实现] 顶栏仅保留“我的主页”：匿名进入登录，已登录进入自己的主页；
+自己的主页内显示“账号管理”，不再并列两个相似个人图标。
+网页登录的 `webAttemptId` 绑定本次 WebView；`BilibiliLoginWebView` 最多四分钟
+观察已完成的站点会话，随后仍可手动“验证完成”。只有原生 `/nav` 确认才发布账号，
+取消或重开后旧回调失效。验证码重载按 View 身份替换 `AndroidView`；
+校验框架导航与顶层导航分别校验 HTTPS 来源，不放宽 TLS 或访问权限。
+密码保持网页掩码，仅将 Web 密码编辑器类型映射为普通安全密码类型以兼容输入法。
 流程及人工验收边界见 [登录接入说明](bilibili-login.md)。
 
 ### 4.3.2 UP／用户主页与投稿返回
@@ -498,6 +505,7 @@ flowchart LR
     Auth -->|否| Login["openAccountWorkspace"]
     Auth -->|是| Profile["openUserProfile / UserProfileScreen"]
     Open --> Profile
+    Profile -->|自己的主页内账号管理| Login
     Profile --> Pages["UserProfileController / 投稿分页窗口"]
     Pages --> Lease["UserProfileIdentity / 前台 UserProfileView"]
     Lease --> Restore["布局后恢复位置，再采集滚动"]
@@ -506,6 +514,7 @@ flowchart LR
     Freeze --> Play["既有解析与 PlayerSession"]
     Play --> Back["returnToRecommendations / openProfileReturnCanvas"]
     Back --> Profile
+    Profile --> HostBack["HostBackHandler：有 dispatcher 才注册系统返回；面板内返回仍可用"]
 ```
 
 [实现] 用户资料使用公开 card 接口，投稿使用现有 WBI 和受限 Cookie 协议；
@@ -525,11 +534,58 @@ flowchart LR
 [实现] 空间 owner 仍为 `SpatialVideoSampleActivity`；parent 是现有 MediaStage 下的
 `center_content_panel`，相对深度、布局和注册不变。主页只拥有面板内输入；
 头像／昵称由 `CreatorProfileEntry` 处理一次打开，主页返回和投稿点击由 app state 处理。
+`HostBackHandler` 仅在宿主提供返回键调度器时注册系统返回；
+Spatial Compose 面板保留身份校验的页面内返回，不创建假 Activity owner。
 主页没有视频 Surface。2D 覆盖层保留原 `Viewer` 和 `PlayerOutput` 的组合；
 沉浸式通过 `openCreatorProfileCanvas`、`openOwnProfileCanvas` 和 `openProfileReturnCanvas`
 打开既有 Browse 画布，投稿选择回到既有 Playback 画布。2D 返回沉浸式时，
 场景初始化和宿主恢复根据保留的主页／登录路由显示 Browse，避免主页数据还在但面板不可见。
-资料编辑、头像上传、私信、关注及账号互动写操作没有实现。
+资料编辑、头像上传、私信、关注没有实现；账号互动见下一节。
+
+### 4.3.3 账号互动与评论
+
+[实现，app] `ViriViriUiState.engagementOpen` 选择 `EngagementScreen`，由
+`EngagementController` 唯一持有互动状态、草稿、收藏选择、评论分页和滚动位置。
+`EngagementIdentity` 绑定真实 BV、aid、账号 UID、会话 revision 与页面 generation；
+`EngagementView` 再绑定前台宿主 lease、mode 和 window。旧视频、旧账号、旧模式、
+旧评论窗口与离开的宿主回调均不能操作当前内容。页面关闭立即收回 lease。丢失视频标识时由 `closeUnavailableEngagement` 提供带当前视频校验的返回路径，避免覆盖层无法退出。
+
+`EngagementMode` 包含 `OVERVIEW`、`COINS`、`FAVORITES`、`COMMENTS`。
+账号管理、主页和互动覆盖层互斥；互动不改变原投稿播放的返回 UID、已加载窗口或位置。
+关闭互动仅回到现有播放画布，不调用媒体解析或重建播放器。2D 保留 Viewer 视频输出。
+沉浸式 `openEngagementCanvas` 只打开既有中心面板，切换宿主时重新恢复该覆盖层。
+
+`BilibiliEngagementApi` 只使用协议层 `EngagementSession` 的原始账号快照，
+真实 cookies/CSRF 不进入 Compose 或 UI 状态。只对用户明确点击发送 POST；
+投币不会连带点赞，评论只支持纯文本及删除自己的评论。收藏只选择已有文件夹。
+请求已发送但结果不明确时，pending/unknown 账本不随页面切换或缓存回收消失；
+投币与评论需先刷新核对，再明确结束未确认操作，绝不自动重发。
+
+评论顶层与线程分别分页，失败保留原页码/游标和已有内容。
+当前窗口最多 100 条，继续加载移动窗口并明确提示、归零该窗口位置；可刷新从头查看。
+线程只恢复父评论列表、草稿与位置，不覆盖线程内更新的点赞或收藏状态。收藏夹最多 500 个，响应不完整或标识重复时拒绝保存。
+所有操作结果均需接口确认；受风控、权限或接口变化影响时保留明确错误，不绕过限制。
+
+```mermaid
+flowchart TD
+    Detail["EngagementEntry / 固定评论入口"] --> Open["openEngagement / openEngagementCanvas"]
+    Open --> Center["engagementOpen / EngagementScreen"]
+    Center --> Lease["EngagementIdentity + EngagementView"]
+    Lease --> Read["关系 / 文件夹 / 顶层评论 / 线程分页"]
+    Lease --> Auth{"原账号快照有效？"}
+    Auth -->|匿名| Login["openAccountWorkspace"]
+    Auth -->|有效| Write["显式点赞 / 投币 / 收藏 / 评论 / 删除自己的评论"]
+    Write --> Confirm["接口确认后刷新真实状态"]
+    Write --> Unknown["未确认：刷新核对 + 显式确认，禁止自动重发"]
+    Center --> Back["closeEngagement / closeUnavailableEngagement / 既有播放画布"]
+```
+
+Owner：`ViriViriAppState` 控制路由，`EngagementController` 控制数据与输入 lease。
+Parent/anchor：继承 `center_content_panel`；visibility：既有 Browse 槽位与
+`engagementOpen`；input/hit-test：既有中心面板，Compose 消费内容输入；
+relative depth：既有中心面板深度，无新增节点；video-surface ownership：无。
+布局及目标架构仍参见 [immersive-ui-low-code-architecture.md](immersive-ui-low-code-architecture.md)、
+[工作台原型](prototypes/workbench/README.md) 和 [spatial-coordinates.md](spatial-coordinates.md)。
 
 ### 4.4 播放呈现协调契约（尚未接管 runtime）
 
@@ -560,7 +616,6 @@ GlobalNavigation（Compose，MRPanel 宿主）
         ├── Spacer(weight)    → 右侧动作靠右
         ├── IconButton        Search              搜索（openSearchCanvas）
         ├── IconButton        Person              我的主页（openOwnProfileCanvas）
-        ├── IconButton        AccountCircle       账号管理／登录（openAccountCanvas）
         ├── IconButton        Settings            设置（enabled = false）
         └── Switch            isMrMode            Passthrough / MR 开关
 ```
@@ -576,24 +631,19 @@ ImmersiveLeftPanel → ImmersiveVideoDetailPanel（Compose，MoviePanel 宿主�
     │   ├── WorkbenchSection
     │   │   ├── WorkbenchTitle        标题 / "未选择视频"
     │   │   ├── WorkbenchSecondaryText 播放量 · 时长
-    │   │   └── WorkbenchActionStrip   [点赞 | 投币 | 收藏]（全部 disabled）
+    │   │   └── EngagementEntry        [点赞 | 投币 | 收藏] → 既有中心面板
     │   ├── CreatorProfileEntry        UserAvatar + 昵称（稳定 UID 可用时点击进入主页）
     │   ├── TextButton                返回用户主页（profilePlaybackReturn 时）
     │   └── WorkbenchSection
     │       └── WorkbenchSecondaryText "暂无视频简介"
     └── WorkbenchFooterAction  评论     ← 固定底部，不随主体滚动
 
-覆盖层：CommentsUnavailableCollapse
-└── WorkbenchFullHeightCollapse("评论")  自底向上铺满整条左 rail
-    ├── 标题 "评论服务尚未接入"
-    ├── 说明 "回复、点赞和点踩需要登录与已验证的服务接口。"
-    └── 行 [回复(禁用)] --- Spacer --- [点踩(禁用)] [点赞(禁用)]
 ```
 
 ### 5.3 `center_content_panel` — 中心工作区
 
 `ImmersiveCenterContentPanel` 固定以 `showViewerContent = false` 调用
-`RecommendationPanel`，即**中心面板承载列表、搜索、账号或用户主页，不承载视频输出**。
+`RecommendationPanel`，即**中心面板承载列表、搜索、账号、用户主页或互动，不承载视频输出**。
 
 收起归属分两层：
 
@@ -840,12 +890,12 @@ PancakeActivity → PancakeScreen（MaterialTheme）
     ├── Row
     │   ├── Text "ViriViri"
     │   ├── Button "我的主页"                 openOwnProfile
-    │   ├── Button "账号管理／登录"           openAccountWorkspace
     │   └── Button "Return to immersive"   结束 2D → 标记 OUTPUT_HANDOFF → 回沉浸式
     └── Box(weight = 1)
         └── RecommendationContent(showPlayer = true)
             ├── destination = RECOMMENDATIONS → CenterContentWorkspace（同上 5.3）
             ├── profileOpen → UserProfileScreen（覆盖原 UI，保留 Viewer 输出）
+            ├── engagementOpen → EngagementScreen（覆盖原 UI，保留 Viewer 输出）
             ├── accountOpen → AccountScreen（覆盖原 UI，保留 Viewer 输出）
             └── destination = VIEWER
                 └── Viewer
@@ -946,6 +996,8 @@ SHORTS_COMMENTS  [契约]
 | 中心工作区路由 | `SearchWorkspaceRoute` | 实现 |
 | 账号页选择 | `ViriViriUiState.accountOpen` / `AccountScreen` | [实现] 复用中心内容宿主 |
 | 用户主页选择 | `profileOpen` / `UserProfileScreen` | [实现] 复用中心内容宿主，覆盖 UI 并保留视频输出 |
+| 账号互动 | `engagementOpen` / `EngagementMode` / `EngagementScreen` | [实现] 既有中心面板与 2D 覆盖层，无视频输出 |
+| 互动数据与请求 | `EngagementController` / `EngagementIdentity` / `EngagementView` / `BilibiliEngagementApi` | [实现] 账号/视频/宿主绑定、分页、显式写入及未确认结果 |
 | 用户数据与投稿 | `UserProfileController` / `UserProfileState` | [实现] UID、取消失效、分页窗口与滚动位置 |
 | 投稿播放返回 | `profilePlaybackReturn` / `profileReturnUid` | [实现] 返回播放来源 UID 的缓存主页 |
 | 头像加载 | `UserAvatar` / `AvatarImageLoader` | [实现] 有界缓存与可取消请求 |
@@ -1012,6 +1064,8 @@ SHORTS_COMMENTS  [契约]
 ---
 
 ## 7. 命名不一致与遗留项
+
+[实现] 左栏点赞、投币、收藏和固定评论入口已由 `EngagementEntry` / `EngagementScreen` 接线；原不可用评论覆盖层已删除。
 
 [实现] 原左栏作者入口的禁用占位已由 `CreatorProfileEntry` 接线；账号管理和个人主页现在是两个独立入口。
 资料不全时仅隐藏缺失字段；不能把昵称、默认数值或未认证状态解释为已验证身份。

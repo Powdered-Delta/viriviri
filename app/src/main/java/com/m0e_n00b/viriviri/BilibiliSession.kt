@@ -57,6 +57,17 @@ internal class BilibiliCookies {
     }.sortedByDescending { it.path.length }.joinToString("; ") { "${it.name}=${it.value}" }.ifEmpty { null }
   }
 
+  /** Exact scoped lookup for protocol CSRF; never parse presentation headers. */
+  @Synchronized fun value(name: String, url: String): String? {
+    if (!isBilibiliHttps(url)) return null
+    val uri = URI(url)
+    val path = uri.path.orEmpty().ifEmpty { "/" }
+    return entries.filter { it.name == name && it.expires > System.currentTimeMillis() &&
+        (uri.host == it.domain || (!it.hostOnly && uri.host.endsWith(".${it.domain}"))) &&
+        (path == it.path || path.startsWith(it.path.trimEnd('/') + "/"))
+    }.maxByOrNull { it.path.length }?.value
+  }
+
   @Synchronized fun encode(): ByteArray = JSONArray().apply {
     entries.filter { it.expires > System.currentTimeMillis() }.forEach {
       put(JSONObject().put("n", it.name).put("v", it.value).put("d", it.domain)

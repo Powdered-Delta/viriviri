@@ -1,0 +1,96 @@
+# Account Engagement
+
+## 1. Scope / Trigger
+Like/unlike, coins, membership in existing favorite folders, plain text top/thread
+comments, replies and deletion of own comments. Shared 2D/immersive UI. No follows,
+comment voting, media upload, private messages or folder management.
+
+## 2. Signatures
+EngagementEntry -> ViriViriAppState.openEngagement / openEngagementCanvas ->
+EngagementScreen -> EngagementController -> BilibiliEngagementApi.
+Account owner alone provides EngagementSession. VideoContextDetails carries real
+aid and nullable coinLimit from a matching BV view response.
+
+## 3. Contracts
+- Bind identity to BV, positive aid, actual account UID, sessionRevision and page
+  generation. UID is never inferred from names. cid is not aid.
+- Separate authenticated sessionRevision from login challenge generation. Restore,
+  install and logout change it, including replacement cookies for the same UID.
+  Capture immutable scoped cookies, obtain exact scoped bili_jct, and recheck the
+  original UID/revision and active view lease immediately before POST body bytes. Never resolve current cookies inside
+  a deferred operation. Session strings redact credentials.
+- Engage only from the existing detail strip/footer and Viewer. Overlay routes are
+  mutually exclusive. No scene entity, panel registration, Surface or player is
+  introduced. Retain inherited profile return UID/window/scroll and media output.
+- EngagementView leases require a RESUMED host and current identity, mode, window
+  and visibility. Revoke synchronously on closing; restore measured scroll before
+  publishing a new host's positions. Late host and old-row callbacks cannot act.
+- Read relation only from actual like/coin/favorite fields. Coins require known
+  copyright cap minus actual donated count, choose amount explicitly, select_like=0.
+  Reject fractional/malformed status, counters and IDs rather than coercing to zero.
+  Folder membership needs complete per-video list with unique IDs and explicit fav_state. Compute
+  add/remove from captured loaded baseline only; no create/delete folders.
+- Comments use reference HTTP endpoint and actual pagination metadata; no guessed
+  cursors or fallback on risk denial. Reject conflicting row aid/type/root/UID.
+  Reply root remains top-level rpid and parent is actual target. Delete only actual
+  own UID after deliberate confirmation. Honor response composer input disable.
+- Keep at most 100 current comment rows, rolling forward with an explicit window
+  shift/reset message and truthful server-more flag. Retain one bounded parent
+  comment-only list snapshot for thread Back; do not restore old relation/folder state. Refresh accesses earlier rows. Preserve exact
+  failed page/cursor and successful rows on error. Favorites cap at 500; reject
+  incomplete responses instead of claiming all-folder membership.
+- Drafts are account/video scoped, max 1000 UTF-16 units without splitting a
+  surrogate pair. Drafts and selected folders do not survive identity changes.
+- One global pending mutation at a time; no retry loops. A POST with transport,
+  HTTP or malformed/missing numeric API status is UNKNOWN, not failed/successful.
+  Parsed explicit negative API code is rejected. Code 0 confirms acceptance, not
+  moderation/public visibility; never fabricate a posted row from the draft.
+- Keep unresolved action ledger separate from evictable reads, keyed original UID,
+  aid and action even across session revision changes. Capacity 32 refuses further
+  writes instead of evicting unresolved outcomes. Old completions recompute current
+  identity locks without publishing old data. Expose the global pending lock in every video.
+  Token each replaceable read; a canceled read cannot settle a newer loading state.
+  Reads started during a pending write cannot reconcile its eventual unknown result. Coin/comment/delete uncertainty
+  requires a fresh read and explicit owner acknowledgment, never automatic resend.
+  A hot list omission does not prove comment failure; explain official-client check.
+
+## 4. Error / Verification Matrix
+Spatial panels provide lifecycle but not a Back dispatcher. Use HostBackHandler
+only when a dispatcher exists; preserve explicit guarded in-panel return.
+Missing aid/cap/state -> disabled with truthful unknown/loading/retry.
+Anonymous action -> inherited login. Old account/video/host -> refused.
+Paging failure -> preserve exact target and loaded window. Permission/risk error ->
+readable failure, no bypass. Write unknown -> lock + refresh/check/acknowledgment.
+
+The user forbids adding/running automated tests, device operations and all real
+account-interaction writes during validation. Only static review, diff checks and
+Windows build-windows-debug.ps1 -SkipTests are authorized. Record build success
+separately from pending protocol/account/hardware acceptance.
+
+## 5. Evidence / Limitations
+See task research/engagement-protocol.md for exact local PiliPlus source evidence.
+Active reference App like/coin requires access_key; this cookie-based session uses
+documented web counterparts without login changes. Current reference comment UI
+uses gRPC; retained HTTP helpers are source evidence only. Manual API acceptance,
+risk policy, moderation and dual-host hardware behavior remain pending.
+
+## 6. Verification Required
+Current task forbids automated tests and device/API execution; do not add or run them.
+Static review must trace original cookie/session and view preflight, stale completion
+rejection, exact paging retry, null versus actual zero, parent comment-only restore,
+unknown outcome ledger retention, fresh-read plus explicit acknowledgment, and both
+host Back/keyboard ownership. Main owns Windows build with -SkipTests. Any future
+user-authorized automated verification should assert these boundaries with isolated
+transport fixtures; compilation alone is never live endpoint or headset acceptance.
+
+## 7. Wrong / Correct
+Wrong: truncate code=0.5 to success, treat missing membership as false, or invent
+comment counts from preview rows. Correct: require integral numeric status and
+explicit validated metadata; retain missing optional counts as null.
+Wrong: replay a coin/comment after timeout or infer failed posting from a hot-list
+omission. Correct: preserve unknown outcome, refresh for context, require explicit
+owner acknowledgment, and never resend automatically.
+Wrong: restore the whole old thread-parent state or let a canceled request clear a
+new request's busy flag. Correct: restore comment fields only and guard completion
+with identity plus request token. An unavailable identity still has a guarded Back
+escape through closeUnavailableEngagement.

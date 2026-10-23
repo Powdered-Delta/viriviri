@@ -1,0 +1,31 @@
+# Combined account + profile + engagement manual acceptance
+
+ALL DEVICE AND REAL ACCOUNT WRITE CASES ARE PENDING. This task adds/runs no automated tests, does not install/launch/query/control a device, and does not execute any real interaction POST. The following is a reproducible checklist for the owner to run later under their own authorization; it is not an instruction for the implementation agent to perform writes now. Record APK full commit, SHA256, headset/OS, mode, network and masked account identity with each result. Compilation and interaction acceptance are separate.
+
+## Inherited base
+1. Anonymous browse/search and play. Open real UP avatar/name -> stable UID profile, real avatar/placeholder/retry, bio and real stats. Browse >1 upload page, select upload, return to same UID/window/offset. Begin a sixth/previous page then select upload: original window is frozen during playback/Back, explicit Continue resumes exact page. Repeat rapidly A/B/A and with both host directions. Cache eviction/process exit limits remain documented.
+2. Open My profile anonymous -> existing login entry. Existing account management/login and My profile remain distinct. Log in using supported inherited flow only when owner is ready; native saved session restores, logout changes identity, no account credentials appear in UI logs/artifacts. Verify own UID profile. Existing login/CAPTCHA/3x playback are still not considered hardware-accepted by the build.
+
+## Read state and gates
+3. Open video interaction controls in 2D and immersive. Metadata must use aid resolved from that BV; do not confuse cid/part with video aid. Current like/coin/favorite states are actual returned values or unknown/loading/error, not defaults presented as verified. Anonymous write click opens login without sending an interaction POST. Closed/restricted comments present actual error, not fake empty success.
+4. Switch selected videos, user profile, login/logout/account rapidly during reads, pagination, an open coin/favorite dialog, reply composer and delete confirmation. Old UI callbacks/results cannot mutate the new account/video or send writes as it; stale content/drafts/selections must be clearly invalidated/scoped. Profile/playback original return still correct.
+
+## Explicit writes — owner performs only later if desired
+5. Like an eligible video once; button locks in flight, success updates confirmed state. Unlike explicitly. Rapid double tap must not duplicate. Reload state to confirm server truth. Do not use coin action as a hidden like.
+6. Coin picker: show current returned count/known eligibility, choose explicit 1 or2 within available per-video capacity; amount/cost is visible before final submit. Send once, no hidden like (select_like=0), no repeated deduction on double tap. Verify server count after result; insufficient balance/limit/auth/risk failures retain readable recovery. No automatic retry after timeout/unknown response.
+7. Favorites: load actual existing folders and current membership; change multiple folders and save once. Only requested add/remove IDs sent, unchanged selection no POST. Confirm real memberships on refresh. Cancel dialog sends nothing. Empty folders gives useful state, no fake folder creation. Errors keep recoverable selection bound to same account/video.
+8. Comments: read pages (including empty/end/error/retry), open a thread, page its real replies, return preserving parent list. Text composer supports existing internal keyboard and explicit system-keyboard path if offered. Send root comment once; reply sets correct root/parent and target. Draft clears only after confirmed success; moderation/pending result is shown honestly. No comment repeated after double tap/timeout/route switch.
+9. Own deletion: only author UID matching current confirmed account can offer delete; deliberate confirmation identifies comment. Cancel does nothing; confirm once; only confirmed result removes/refetches it. A late confirmation after account/video change cannot delete or mutate new state. Other users' comments never expose own-delete.
+
+## Failure, ambiguity and navigation
+10. Offline/HTTP failure before a request and lost response after potential server acceptance are distinct. Like/favorite can refresh actual state; coin/comment unknown outcome must remain clearly unresolved, no automatic repost. Reload relevant server state/list and inspect before any deliberate second action. Explicit refresh alone must not silently turn unknown action into confirmed success or enable a duplicate non-idempotent POST without a clear user decision.
+11. Open/close comment/thread/favorite/coin UI while video plays; no second player or new video Surface, no media reload just for overlays. Back from interaction returns its origin; Back from profile-upload playback still restores correct original profile. Account overlay and keyboard cannot mask return. During in-flight write, close/switch/reopen must not silently retry or substitute a new session.
+12. 2D -> immersive -> 2D with profile/interaction overlay, paged comments/thread and composer. Retain appropriate route/data/position without old hidden host callbacks overwriting it. Write lock/result/unknown status belongs to exact account/video even if original view disappears. Session restore or same-UID re-login invalidates old credentials and drafts where required.
+13. Boundedness: page repeatedly and visit multiple videos/threads/users. Retention is bounded and evicted content remains navigable/reloadable; stale page errors retry exact page/cursor. Returned read state can be unavailable due API policy; no fingerprint/credential/permission bypass is attempted.
+
+## Result record
+- Static review: PASSED with fixes; see review.md
+- Windows -SkipTests compilation/APK: PASSED before work commit; final HEAD-stamped rebuild and hash recorded in external artifact manifest
+- Automated tests: NOT ADDED OR RUN (user instruction)
+- Device interaction: PENDING (no device actions)
+- Real authenticated interaction writes: NOT PERFORMED

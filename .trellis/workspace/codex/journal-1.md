@@ -104,3 +104,69 @@ Late static finding fixed: pending append/previous completion could shift a five
 ### Next Steps
 
 - None - task complete
+
+
+## Session 4: Account engagement unified APK
+
+**Date**: 2026-10-24
+**Task**: Account engagement unified APK
+**Branch**: `codex/account-engagement`
+
+### Summary
+
+Implemented likes, coins, existing-folder favorites and text comments in both hosts on account/profile base e44985e0. Independent static review and corrected Windows -SkipTests build passed. No tests/device/account POSTs. Manual API/risk/moderation/hardware acceptance pending; final HEAD-stamped APK archived externally after journal commit. Preserve profile branch; no main merge or push.
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `d0d609d` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
+
+
+## Session 5: Joint acceptance login and panel crash fixes
+
+**Date**: 2026-10-27
+**Task**: Joint acceptance login and panel crash fixes
+**Branch**: `codex/account-engagement`
+
+### Summary
+
+Confirmed device crash stack: Spatial Compose lacks Back dispatcher. Added optional host Back handling, single own-profile top entry with management inside, keyed CAPTCHA WebView reload and official v3 initialization, secure password EditorInfo compatibility, and attempt-scoped automatic web session confirmation via nav. Windows -SkipTests and static checks passed. No tests, device writes, or account actions; all post-fix headset behavior pending owner. Final HEAD-stamped artifact follows journal commit; no main merge/push.
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `0ca1a61` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete

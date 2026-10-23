@@ -9,6 +9,8 @@ internal data class VideoContextDetails(
     val collectionTitle: String? = null,
     val sections: List<VideoCollectionSection> = emptyList(),
     val creator: UserProfile? = null,
+    val aid: Long? = null,
+    val coinLimit: Int? = null,
 )
 internal data class VideoContextState(
     val videoId: String? = null,
@@ -82,5 +84,7 @@ internal fun parseVideoContext(data: JSONObject): VideoContextDetails {
     UserProfile(it, owner.profileText("name"),
         owner.profileText("face"))
   }
-  return VideoContextDetails(parts, season?.optString("title")?.takeIf { it.isNotBlank() }, sections, creator)
+  return VideoContextDetails(parts, season?.optString("title")?.takeIf { it.isNotBlank() }, sections, creator,
+      (data.opt("aid") as? Number)?.let { runCatching { java.math.BigDecimal(it.toString()).longValueExact() }.getOrNull() }?.takeIf { it > 0 },
+      when (data.opt("copyright")?.toString()) { "1" -> 2; "2" -> 1; else -> null })
 }

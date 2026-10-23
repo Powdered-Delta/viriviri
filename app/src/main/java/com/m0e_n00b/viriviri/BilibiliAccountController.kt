@@ -11,10 +11,12 @@ import kotlinx.coroutines.flow.asStateFlow
 internal enum class LoginPurpose { SMS, PASSWORD, RISK_SMS }
 internal data class AccountUiState(
     val account: BilibiliAccount? = null,
+    val sessionRevision: Long = 0,
     val busy: Boolean = false,
     val captcha: LoginCaptcha? = null,
     val purpose: LoginPurpose? = null,
     val webPage: String? = null,
+    val webAttemptId: Long = 0,
     val error: String? = null,
     val message: String? = null,
     val smsWaitSeconds: Int = 0,
@@ -34,6 +36,7 @@ internal class BilibiliAccountController(context: Context, private val onSession
   private var attempt: BilibiliLoginApi? = null
   private var job: Job? = null
   private var generation = 0L
+  @Volatile private var sessionRevision = 0L
   private var smsKey: String? = null
   private var smsPhone: String? = null
   private var smsExpires = 0L
@@ -59,6 +62,13 @@ internal class BilibiliAccountController(context: Context, private val onSession
     restore()
   }
   fun cookieHeader(url: String): String? = session.header(url)
+  fun engagementSession(): EngagementSession? {
+    val account = state.value.account ?: return null
+    val revision = sessionRevision
+    return EngagementSession(account.uid, revision, session.copy()) {
+      sessionRevision == revision && state.value.sessionRevision == revision && state.value.account?.uid == account.uid
+    }
+  }
 
   private fun operation(block: suspend (Long) -> Unit) {
     job?.cancel()
@@ -77,8 +87,8 @@ internal class BilibiliAccountController(context: Context, private val onSession
         }
       }
       catch (e: LoginNeedsVerification) {
-        if (id == generation) mutableState.value = state.value.copy(webPage = e.page, captcha = null,
-            message = "请在官方页面完成安全验证，然后点击“验证完成”")
+        if (id == generation) mutableState.value = state.value.copy(webPage = e.page, webAttemptId = id, captcha = null,
+            message = "请在官方页面完成安全验证；将自动核对登录，未返回时可点击“验证完成”")
       } catch (e: Exception) {
         if (id == generation) mutableState.value = state.value.copy(captcha = null,
             error = (e as? LoginFailure)?.userMessage ?: "登录未完成，请重试")
@@ -92,6 +102,8 @@ internal class BilibiliAccountController(context: Context, private val onSession
     val saved = withContext(io) { vault.read() }
     if (id != generation) return@operation
     session = saved
+    ++sessionRevision
+    mutableState.value = state.value.copy(account = null, sessionRevision = sessionRevision)
     val exists = saved.header("https://api.bilibili.com/")?.contains("SESSDATA=") == true
     mutableState.value = state.value.copy(hasSession = exists)
     if (!exists) return@operation
@@ -105,7 +117,8 @@ internal class BilibiliAccountController(context: Context, private val onSession
       if (e.expired && id == generation) {
         writes.trySend(id to null)
         session = BilibiliCookies()
-        mutableState.value = state.value.copy(hasSession = false, account = null)
+        ++sessionRevision
+        mutableState.value = state.value.copy(hasSession = false, account = null, sessionRevision = sessionRevision)
         onSessionChanged()
       }
       throw e
@@ -205,9 +218,10 @@ internal class BilibiliAccountController(context: Context, private val onSession
   private fun finishLogin(id: Long, client: BilibiliLoginApi, account: BilibiliAccount) {
     if (id != generation) return
     session = client.cookies.copy()
+    ++sessionRevision
     writes.trySend(id to session.copy())
     attempt = null; smsKey = null; smsPhone = null; risk = null; riskKey = null
-    mutableState.value = AccountUiState(account = account, busy = true, hasSession = true, message = "登录成功")
+    mutableState.value = AccountUiState(account = account, sessionRevision = sessionRevision, busy = true, hasSession = true, message = "登录成功")
     onSessionChanged()
   }
 
@@ -221,12 +235,12 @@ internal class BilibiliAccountController(context: Context, private val onSession
     val cookies = attempt?.cookies?.copy() ?: BilibiliCookies()
     cancelChallenge()
     attempt = BilibiliLoginApi(cookies, identity)
-    mutableState.value = state.value.copy(webPage = page,
-        message = "可在官方页面使用手机号或密码登录，完成后点击“验证完成”")
+    mutableState.value = state.value.copy(webPage = page, webAttemptId = generation,
+        message = "可在官方页面登录，完成后自动核对；未返回时可点击“验证完成”")
   }
   fun webCookies(): String? = attempt?.cookies?.header("https://passport.bilibili.com/")
-  fun completeWebLogin() {
-    if (state.value.busy) return
+  fun completeWebLogin(expectedAttempt: Long, automatic: Boolean = false) {
+    if (state.value.busy || state.value.webPage == null || state.value.webAttemptId != expectedAttempt) return
     val client = attempt ?: return
     val web = CookieManager.getInstance()
     // Import only Bilibili cookies from known origins; validate with /nav before publishing.
@@ -236,15 +250,21 @@ internal class BilibiliAccountController(context: Context, private val onSession
       }
     }
     operation { id ->
-      val profile = withContext(io) { client.account() }
-      finishLogin(id, client, profile)
+      try {
+        val profile = withContext(io) { client.account() }
+        finishLogin(id, client, profile)
+      } catch (e: LoginFailure) {
+        if (!automatic || !e.expired) throw e
+        if (id == generation) mutableState.value = state.value.copy(message = "请继续完成网页验证，完成后可点击“验证完成”")
+      }
     }
   }
   fun logout() {
     cancelChallenge(); session = BilibiliCookies(); smsKey = null; smsPhone = null
+    ++sessionRevision
     CookieManager.getInstance().removeAllCookies(null)
     writes.trySend(generation to null)
-    mutableState.value = AccountUiState(message = "已退出登录", smsWaitSeconds = state.value.smsWaitSeconds)
+    mutableState.value = AccountUiState(sessionRevision = sessionRevision, message = "已退出登录", smsWaitSeconds = state.value.smsWaitSeconds)
     onSessionChanged()
   }
 }

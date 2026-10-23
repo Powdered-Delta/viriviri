@@ -42,6 +42,14 @@ generated, not read from hardware; they are only sent for explicit App login.
   without usable SESSDATA or a valid logged-in profile is never published as success.
 - An explicit official website fallback handles other security requirements.
   The fallback uses the system keyboard; native fields use the in-app keyboard.
+  WEB_PASSWORD editor metadata is mapped to ordinary secure PASSWORD for headset
+  IME compatibility, preserving DOM masking and disabling suggestions/learning.
+  Bounded stable-session observation invokes /nav automatically; explicit Verify
+  remains for recovery. Neither CAPTCHA success nor a cookie alone confirms login.
+- Native CAPTCHA uses the official v3 gt bootstrap and onReady -> verify. Verification
+  HTTPS subframes have a separate allowlist; they must not be blocked as top-level
+  navigation. Load errors offer reload; changed challenge/attempt/reload replaces
+  the AndroidView itself, disposing the prior WebView and rejecting late callbacks.
 
 The center panel retains its existing parent, dimensions, visibility owner and
 relative depth. It owns no video Surface. On 2D, the existing player composition

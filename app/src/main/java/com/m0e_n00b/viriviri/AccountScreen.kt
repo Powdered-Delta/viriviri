@@ -28,6 +28,7 @@ internal fun AccountScreen(appState: ViriViriAppState, palette: CinemaPalette, o
   var code by remember { mutableStateOf(TextFieldValue()) }
   var riskCode by remember { mutableStateOf(TextFieldValue()) }
   var agreed by remember { mutableStateOf(false) }
+  var captchaReload by remember(state.captcha?.id) { mutableStateOf(0) }
   var localError by remember { mutableStateOf<String?>(null) }
   val secretHandle = remember { InputFieldHandle() }
   val codeHandle = remember { InputFieldHandle() }
@@ -65,6 +66,8 @@ internal fun AccountScreen(appState: ViriViriAppState, palette: CinemaPalette, o
       Text(state.message ?: "完成验证后将继续本次操作", color = style.secondaryText)
       BilibiliLoginWebView(
           page = webPage, captcha = captcha, seedCookies = controller.webCookies(),
+          attemptId = state.webAttemptId, reloadKey = captchaReload,
+          onSessionAvailable = { controller.completeWebLogin(state.webAttemptId, automatic = true) },
           modifier = Modifier.fillMaxWidth().weight(1f),
           onAnswer = { result ->
             if (captcha != null) {
@@ -81,7 +84,8 @@ internal fun AccountScreen(appState: ViriViriAppState, palette: CinemaPalette, o
       )
       (localError ?: state.error)?.let { Text(it, color = style.text) }
       Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (webPage != null) Button(onClick = controller::completeWebLogin, enabled = !state.busy) { Text("验证完成") }
+        if (webPage != null) Button(onClick = { controller.completeWebLogin(state.webAttemptId) }, enabled = !state.busy) { Text("验证完成") }
+        if (captcha != null && localError != null) TextButton(onClick = { localError = null; captchaReload++ }) { Text("重新加载验证码", color = style.text) }
         TextButton(onClick = { password = TextFieldValue(); controller.cancelChallenge(); localError = null }) { Text("取消验证", color = style.text) }
       }
     } else {

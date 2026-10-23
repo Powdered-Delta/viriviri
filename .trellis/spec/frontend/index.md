@@ -26,6 +26,7 @@ This directory contains guidelines for frontend development. Fill in each file w
 | [Quest Spatial Panel Debugging](./quest-spatial-panel-debugging.md) | Quest Spatial SDK panel lifecycle, visibility, orientation, and media diagnostics | Filled |
 | [Bilibili Recommendation Playback](./bilibili-recommendation-playback.md) | Shared Bilibili provider, selection state, and 2D/immersive playback contract | Filled |
 | [User Profile and Avatar](./user-profile-avatar.md) | Stable UID, bounded profile/uploads, shared host entry and playback return | Filled |
+| [Account Engagement](./account-engagement.md) | Captured session/video identity, explicit mutations, unknown outcomes and shared host comment/favorite UI | Filled |
 | [Bilibili Login](./bilibili-login.md) | App login, CAPTCHA, safety-center verification and encrypted session ownership | Filled |
 
 ---

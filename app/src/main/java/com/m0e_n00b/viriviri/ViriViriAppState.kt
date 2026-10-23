@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -118,6 +119,7 @@ data class ViriViriUiState(
     val inputUi: InputUiState = InputUiState(),
     val accountOpen: Boolean = false,
     val profileOpen: Boolean = false,
+    val engagementOpen: Boolean = false,
     val profilePlaybackReturn: Boolean = false,
     val profileReturnUid: Long? = null,
     val recommendationScrollPosition: ListScrollPosition = ListScrollPosition(),
@@ -231,6 +233,7 @@ class ViriViriAppState(
 
   internal val userProfiles = UserProfileController(scope, provider)
   internal val avatars = AvatarImageLoader(scope)
+  internal val engagement = EngagementController(scope, accountController::engagementSession, ::openAccountWorkspace)
 
   private val mutableImmersiveBrowseCommands = MutableSharedFlow<ImmersiveBrowseCommand>(extraBufferCapacity = 1)
   private var playbackRequestId = 0L
@@ -288,6 +291,12 @@ class ViriViriAppState(
 
   init {
     provider.sessionCookieHeader = accountController::cookieHeader
+    scope.launch {
+      combine(state, accountController.state, videoContext) { ui, account, context -> Triple(ui.selected?.videoId, account, context) }
+          .collect { (video, account, context) ->
+            engagement.bind(video, if (context.videoId == video) context.details else VideoContextDetails(), account)
+          }
+    }
     refreshRecommendations()
     refreshHotSearch()
   }
@@ -368,6 +377,7 @@ class ViriViriAppState(
   }
 
   fun openRecommendationList() {
+    hideEngagement()
     closeUserProfile()
     mutableState.value = mutableState.value.copy(profilePlaybackReturn = false, profileReturnUid = null)
     closeAccountWorkspace()
@@ -401,6 +411,7 @@ class ViriViriAppState(
   }
 
   fun openWorkbenchEmpty() {
+    hideEngagement()
     closeUserProfile()
     closeAccountWorkspace()
     inputController.hide()
@@ -415,6 +426,7 @@ class ViriViriAppState(
   }
 
   fun openSearchWorkspace() {
+    hideEngagement()
     closeUserProfile()
     mutableState.value = mutableState.value.copy(profilePlaybackReturn = false, profileReturnUid = null)
     closeAccountWorkspace()
@@ -460,8 +472,37 @@ class ViriViriAppState(
     if (normalized.isNotBlank()) submitSearch(normalized, mutableState.value.searchOptions)
   }
 
+  internal fun openEngagement(id: EngagementIdentity, mode: EngagementMode): Boolean {
+    if (mutableState.value.selected?.videoId != id.videoId || !engagement.open(id, mode)) return false
+    closeAccountWorkspace()
+    userProfiles.clearView()
+    inputController.hide()
+    mutableState.value = mutableState.value.copy(engagementOpen = true, profileOpen = false)
+    return true
+  }
+  internal fun closeEngagement(view: EngagementView) {
+    if (!engagement.valid(view)) return
+    hideEngagement()
+    mutableImmersiveBrowseCommands.tryEmit(ImmersiveBrowseCommand.RETURN_TO_PLAYBACK)
+  }
+  internal fun closeUnavailableEngagement(expectedVideoId: String?) {
+    if (!state.value.engagementOpen || state.value.selected?.videoId != expectedVideoId || engagement.state.value.identity != null) return
+    hideEngagement()
+    mutableImmersiveBrowseCommands.tryEmit(ImmersiveBrowseCommand.RETURN_TO_PLAYBACK)
+  }
+  internal fun hideEngagement() {
+    if (!mutableState.value.engagementOpen) return
+    inputController.hide()
+    engagement.closeView()
+    mutableState.value = mutableState.value.copy(engagementOpen = false)
+  }
+  internal fun openEngagementLogin(view: EngagementView) {
+    if (engagement.valid(view)) openAccountWorkspace()
+  }
+
   internal fun openUserProfile(uid: Long, seed: UserProfile? = null) {
     if (uid <= 0) return
+    hideEngagement()
     closeAccountWorkspace()
     inputController.hide()
     userProfiles.open(uid, seed)
@@ -501,6 +542,7 @@ class ViriViriAppState(
   }
 
   fun openAccountWorkspace() {
+    hideEngagement()
     userProfiles.clearView()
     inputController.hide()
     mutableState.value = mutableState.value.copy(accountOpen = true, profileOpen = false)
@@ -724,6 +766,7 @@ class ViriViriAppState(
   }
 
   fun returnToRecommendationsFeed() {
+    hideEngagement()
     closeUserProfile()
     mutableState.value = mutableState.value.copy(profilePlaybackReturn = false, profileReturnUid = null)
     inputController.hide()
@@ -739,6 +782,7 @@ class ViriViriAppState(
   }
 
   fun selectRecommendation(recommendation: Recommendation, scrollPosition: ListScrollPosition) {
+    hideEngagement()
     mutableState.value = mutableState.value.copy(profilePlaybackReturn = false, profileReturnUid = null, profileOpen = false)
     val current = mutableState.value
     mutableState.value =
@@ -1025,6 +1069,7 @@ class ViriViriAppState(
       enqueueErrorMessage(mutableState.value.transientMessages, ++transientMessageId, text)
 
   fun returnToRecommendations() {
+    hideEngagement()
     if (mutableState.value.profilePlaybackReturn) {
       mutableState.value.profileReturnUid?.takeIf { it > 0 }?.let {
         openUserProfile(it)

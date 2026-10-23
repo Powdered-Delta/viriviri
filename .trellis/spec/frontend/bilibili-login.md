@@ -30,6 +30,15 @@ after 5 minutes, resend wait 60 seconds. Stale CAPTCHA/job -> reject generation.
 Network failure on restore -> preserve stored session. Confirmed -101 -> clear.
 Storage failure -> separate recoverable message, no silent plaintext fallback.
 WebView SSL error -> cancel, never bypass. Closing account cancels pending login.
+CAPTCHA uses documented v3 initGeetest bootstrap, verify after onReady, bounded
+load failure and explicit reload. AndroidView must be keyed by replacement View;
+remembering a new WebView alone does not rerun its one-shot factory. Distinguish
+allowlisted verification HTTPS subframes from top-level first-party navigation.
+LoginWebView maps WEB_PASSWORD to ordinary PASSWORD EditorInfo for compatibility;
+never change the DOM input to plaintext or enable prediction/learning.
+Official web session observation is bounded to four minutes and one native /nav
+check per changed stable session. webAttemptId rejects old callbacks. Manual Verify
+remains available; CAPTCHA completion or cookie existence alone is not login success.
 
 ## 5. Good / Base / Bad Cases
 Good: password risk verifies the masked bound phone then imports cookies.

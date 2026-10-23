@@ -73,6 +73,10 @@ does not detach output. Only explicit upload selection resolves new media. Both
 hosts share app-lifetime profile data, position and playback return UID; viewing
 another user does not retarget the original upload playback return. Both return
 entry points use openUserProfile to close account UI and hide its keyboard first.
+Global navigation has one own-profile entry; account management lives inside the
+current account's own profile. HostBackHandler checks dispatcher availability:
+Spatial Compose lifecycle ownership does not imply OnBackPressedDispatcherOwner.
+Keep explicit in-panel return; do not fabricate an Activity owner or return handler.
 Account login/management and personal-home entry are distinct; anonymous home
 entry invokes existing account UI. No profile UI owns account or playback lifecycle.
 

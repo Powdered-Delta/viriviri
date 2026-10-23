@@ -356,6 +356,7 @@ class BilibiliPlaybackProvider(
     requireSuccess(response)
     val data = response.optJSONObject("data")
         ?: throw PlaybackProviderException("Video details are unavailable")
+    if (data.optString("bvid") != videoId) throw PlaybackProviderException("Video details identity mismatch")
     return parseVideoContext(data)
   }
 

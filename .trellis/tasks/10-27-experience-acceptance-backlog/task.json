@@ -1,0 +1,28 @@
+{
+  "id": "experience-acceptance-backlog",
+  "name": "experience-acceptance-backlog",
+  "title": "体验验收问题评估与后续排期",
+  "description": "用户验收的十项体验问题及暗光追踪降级待办；仅评估记录，尚未实施",
+  "status": "planning",
+  "dev_type": null,
+  "scope": "experience-backlog",
+  "package": null,
+  "priority": "P1",
+  "creator": "codex",
+  "assignee": "codex",
+  "createdAt": "2026-10-27",
+  "completedAt": null,
+  "branch": "codex/account-engagement",
+  "base_branch": "codex/account-engagement",
+  "worktree_path": "C:\\Users\\N00b\\.codex\\worktrees\\account-engagement\\viriviri",
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "relatedFiles": [
+    "docs/experience-acceptance-backlog-2026-10-27.md"
+  ],
+  "notes": "Planning only. Runtime/APK baseline c8f4ad7d; no tests, builds, device actions or account writes.",
+  "meta": {}
+}

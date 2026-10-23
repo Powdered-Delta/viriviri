@@ -1,0 +1,8 @@
+{"file":".trellis/spec/frontend/component-guidelines.md","reason":"Unified account engagement boundaries and inherited host/profile invariants"}
+{"file":".trellis/spec/frontend/bilibili-login.md","reason":"Unified account engagement boundaries and inherited host/profile invariants"}
+{"file":".trellis/spec/frontend/bilibili-recommendation-playback.md","reason":"Unified account engagement boundaries and inherited host/profile invariants"}
+{"file":".trellis/spec/frontend/user-profile-avatar.md","reason":"Unified account engagement boundaries and inherited host/profile invariants"}
+{"file":".trellis/spec/frontend/media3-surface-handoff.md","reason":"Unified account engagement boundaries and inherited host/profile invariants"}
+{"file":".trellis/tasks/10-24-account-engagement/prd.md","reason":"Unified account engagement boundaries and inherited host/profile invariants"}
+{"file":".trellis/tasks/10-24-account-engagement/research/engagement-protocol.md","reason":"Verified localPiliPlus endpoint params, non-idempotent writes and limitations"}
+{"reason":"Implemented authenticated interaction and navigation contracts","file":".trellis/spec/frontend/account-engagement.md"}

@@ -1,6 +1,5 @@
 package com.m0e_n00b.viriviri
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -108,6 +107,7 @@ internal fun CreatorProfileEntry(appState: ViriViriAppState, palette: CinemaPale
 internal fun UserProfileScreen(appState: ViriViriAppState, palette: CinemaPalette,
     onVideoSelected: (() -> Unit)? = null) {
   val state by appState.userProfiles.state.collectAsState()
+  val account by appState.accountController.state.collectAsState()
   val style = WorkbenchPanelStyle.fromPalette(palette)
   val lifecycle = LocalLifecycleOwner.current.lifecycle
   val identity = state.identity
@@ -161,12 +161,19 @@ internal fun UserProfileScreen(appState: ViriViriAppState, palette: CinemaPalett
         appState.closeUserProfile()
       }
     }
-    BackHandler(enabled = currentView != null, onBack = close)
+    HostBackHandler(enabled = currentView != null, onBack = close)
     Surface(color = style.surface, modifier = Modifier.fillMaxSize()) {
       Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
           TextButton(onClick = close) { Text("返回", color = style.text) }
           Text("用户主页", color = style.text, fontWeight = FontWeight.Bold)
+          if (account.account?.uid == state.uid) TextButton(onClick = {
+            if (currentView != null && appState.userProfiles.isCurrentView(currentView)) {
+              appState.userProfiles.saveScroll(currentView,
+                  ListScrollPosition(list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset))
+              appState.openAccountWorkspace()
+            }
+          }) { Text("账号管理", color = style.text) }
         }
         LazyColumn(state = list, modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
           item(key = "profile") {

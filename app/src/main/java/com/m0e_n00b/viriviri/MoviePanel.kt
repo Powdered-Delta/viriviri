@@ -18,7 +18,12 @@ class MoviePanel : ComponentActivity() {
     // The host passes its state explicitly; the panel itself must not reach for the singleton.
     setContent {
       ImmersiveLeftPanel(appState = ViriViriApplication.appState,
-          onOpenCreator = {
+          onOpenEngagement = { identity, mode ->
+            com.meta.spatial.toolkit.SpatialActivityManager.executeOnVrActivity<SpatialVideoSampleActivity> {
+              if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) && !isFinishing && !isDestroyed)
+                it.openEngagementCanvas(identity, mode)
+            }
+          }, onOpenCreator = {
             com.meta.spatial.toolkit.SpatialActivityManager.executeOnVrActivity<SpatialVideoSampleActivity> { it.openCreatorProfileCanvas() }
           }, onReturnProfile = {
             com.meta.spatial.toolkit.SpatialActivityManager.executeOnVrActivity<SpatialVideoSampleActivity> { it.openProfileReturnCanvas() }
