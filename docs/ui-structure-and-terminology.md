@@ -502,7 +502,8 @@ flowchart LR
     Pages --> Lease["UserProfileIdentity / 前台 UserProfileView"]
     Lease --> Restore["布局后恢复位置，再采集滚动"]
     Restore --> Select["selectProfileVideo / 校验来源并保存位置"]
-    Select --> Play["既有解析与 PlayerSession"]
+    Select --> Freeze["suspendUploadsForPlayback / 冻结窗口与位置"]
+    Freeze --> Play["既有解析与 PlayerSession"]
     Play --> Back["returnToRecommendations / openProfileReturnCanvas"]
     Back --> Profile
 ```
@@ -511,7 +512,12 @@ flowchart LR
 资料与投稿分别提供加载、错误重试，空页和末页只依据真实返回呈现，不绕过权限或风控。
 切换 UID 会取消旧任务并使其 generation 失效，迟到结果不能发布到新用户。
 被切用户取消的分页在重开时恢复原 `failedPage`；真实失败保留明确重试，
-错误未恢复前不允许前／后翻页覆盖重试目标。播放返回统一走 `openUserProfile`，
+错误未恢复前不允许前／后翻页覆盖重试目标。
+投稿选择会先保存位置，再由 `suspendUploadsForPlayback` 取消当前分页并通过
+`uploadsRequestId` 拒绝迟到结果，冻结播放前的已加载窗口。
+`uploadsPaused` 与失败分开呈现；返回主页后显示原页位置，用户明确点击继续才请求原页，
+暂停期间前／后翻页不能覆盖该目标，头像和资料请求不受影响。
+播放返回统一走 `openUserProfile`，
 先关闭账号界面与输入，再恢复主页，避免账号覆盖层挡住返回后的列表。
 `AvatarImageLoader` 复用 `ThumbnailRepository` 解码能力，最多保留 24 个结果、并发 4 个下载；
 可见组件引用计数归零时取消请求，失败头像可点击重试。加载中、缺失和失败均有主题占位。

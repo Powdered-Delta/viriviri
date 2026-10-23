@@ -490,6 +490,7 @@ class ViriViriAppState(
     if (!mutableState.value.profileOpen || !userProfiles.isCurrentView(view) ||
         userProfiles.state.value.videos.none { it == video }) return false
     userProfiles.saveScroll(view, position)
+    userProfiles.suspendUploadsForPlayback(view)
     userProfiles.clearView()
     mutableState.value = mutableState.value.copy(profileOpen = false, profilePlaybackReturn = true,
         profileReturnUid = view.identity.uid,

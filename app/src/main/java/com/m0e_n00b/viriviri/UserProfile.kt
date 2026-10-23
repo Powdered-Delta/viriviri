@@ -39,6 +39,7 @@ internal data class UserProfileState(
     val profileError: String? = null,
     val pages: List<UserUploadPage> = emptyList(),
     val loadingUploads: Boolean = false,
+    val uploadsPaused: Boolean = false,
     val uploadsError: String? = null,
     val failedPage: Int? = null,
     val scroll: ListScrollPosition = ListScrollPosition(),
@@ -63,6 +64,7 @@ internal class UserProfileController(
   private var activeView: UserProfileView? = null
   private var detailsJob: Job? = null
   private var uploadsJob: Job? = null
+  private var uploadsRequestId = 0L
 
   private fun publish(next: UserProfileState) {
     mutableState.value = next
@@ -84,8 +86,10 @@ internal class UserProfileController(
     if (retained == null || !retained.profileLoaded || retained.profileError != null) requestProfile()
     // A cancelled previous/append request keeps its exact target, including on playback return.
     val pendingPage = state.value.failedPage
-    if (pendingPage != null && state.value.uploadsError == null) loadPage(pendingPage)
-    else if (state.value.pages.isEmpty() && state.value.uploadsError == null) loadPage(1)
+    if (!state.value.uploadsPaused && state.value.uploadsError == null) {
+      if (pendingPage != null) loadPage(pendingPage)
+      else if (state.value.pages.isEmpty()) loadPage(1)
+    }
   }
 
   fun claimView(identity: UserProfileIdentity): UserProfileView? {
@@ -107,6 +111,15 @@ internal class UserProfileController(
 
   fun saveScroll(view: UserProfileView, position: ListScrollPosition) {
     if (isCurrentView(view)) publish(state.value.copy(scroll = position))
+  }
+
+  fun suspendUploadsForPlayback(view: UserProfileView) {
+    if (!isCurrentView(view) || !state.value.loadingUploads) return
+    // Freeze the selected row's window before hiding the profile. Header loading is independent.
+    uploadsRequestId++
+    uploadsJob?.cancel()
+    uploadsJob = null
+    publish(state.value.copy(loadingUploads = false, uploadsPaused = true))
   }
 
   fun retryProfile(view: UserProfileView) {
@@ -131,12 +144,12 @@ internal class UserProfileController(
   }
 
   fun loadMore(view: UserProfileView) {
-    if (isCurrentView(view) && state.value.uploadsError == null && state.value.hasMore) {
+    if (isCurrentView(view) && !state.value.uploadsPaused && state.value.uploadsError == null && state.value.hasMore) {
       loadPage((state.value.pages.lastOrNull()?.number ?: 0) + 1)
     }
   }
   fun loadPrevious(view: UserProfileView) {
-    if (isCurrentView(view) && state.value.uploadsError == null && state.value.firstPage > 1) {
+    if (isCurrentView(view) && !state.value.uploadsPaused && state.value.uploadsError == null && state.value.firstPage > 1) {
       loadPage(state.value.firstPage - 1)
     }
   }
@@ -148,12 +161,13 @@ internal class UserProfileController(
     val current = state.value
     if (current.uid <= 0 || current.loadingUploads) return
     val request = generation
+    val uploadRequest = ++uploadsRequestId
     val uid = current.uid
-    publish(current.copy(loadingUploads = true, uploadsError = null, failedPage = page))
+    publish(current.copy(loadingUploads = true, uploadsPaused = false, uploadsError = null, failedPage = page))
     uploadsJob = scope.launch {
       try {
         val result = withTimeout(45_000) { withContext(Dispatchers.IO) { provider.loadUserUploads(uid, page) } }
-        if (request != generation) return@launch
+        if (request != generation || uploadRequest != uploadsRequestId) return@launch
         val latest = state.value
         val previous = page < latest.firstPage
         val all = (latest.pages.filter { it.number != page } + result).sortedBy { it.number }
@@ -164,7 +178,7 @@ internal class UserProfileController(
             scroll = if (dropped || previous) ListScrollPosition() else latest.scroll,
             windowRevision = latest.windowRevision + if (dropped || previous) 1 else 0))
       } catch (error: Exception) {
-        if (request != generation) return@launch
+        if (request != generation || uploadRequest != uploadsRequestId) return@launch
         if (error is CancellationException && !kotlin.coroutines.coroutineContext[Job]!!.isActive) return@launch
         publish(state.value.copy(loadingUploads = false, uploadsError = error.message ?: "投稿加载失败，请重试"))
       }

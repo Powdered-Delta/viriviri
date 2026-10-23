@@ -45,6 +45,15 @@ page resumes that exact target; reopening a failed page retains the explicit ret
 An unresolved upload error blocks both pagination directions until retry, so another
 action cannot overwrite the failed previous/append target.
 
+Selecting an upload calls suspendUploadsForPlayback after saving scroll and before
+hiding the profile. It cancels/invalidate only the upload request via an independent
+uploadsRequestId, preserving the loaded window, scroll and failedPage. uploadsPaused
+is a continuation state, separate from uploadsError; Back/reopen cannot auto-resume
+it or slide the selected window. The UI offers an explicit continue action for that
+exact page. Both pagination directions stay blocked until continuation; starting
+the request clears uploadsPaused. Header loading remains independent. A cancelled
+late success/error must match both user generation and uploadsRequestId to publish.
+
 Every profile UI callback carries UserProfileIdentity (UID, sessionId and
 windowRevision) through an exclusive UserProfileView lease. Only a RESUMED host
 claims a lease, and it releases by identity on pause/disposal. Old UID, same-UID

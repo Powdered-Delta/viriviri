@@ -1,0 +1,5 @@
+# Playback return window stability
+
+Follow-up to second static review, same user request and independent worktree/branch. Baseline 9c65170dad9f32b7c4e964e70f89044abc2a7305. Acceptance: selecting an upload while previous/append page is pending freezes the original loaded page window/offset; cancelled or late completions cannot shift it during playback or on Back. Return restores original state first, and a visible continue/retry action resumes the exact pending page. Header data and PlayerSession/Surface remain unchanged. Maintain bounded cache. Update state/spec/runtime diagram and manual regression record.
+
+No automated tests added/run, no device/account actions. Main builds Windows -SkipTests after coherent patch and final HEAD; commits locally and archives final APK/hash/log/manifest/manual checklist under existing artifact root. No merge or push. Prior task and findings .trellis/tasks/archive/2026-10/10-24-profile-state-review/. Build at baseline passed 1m4s but is superseded by this patch.

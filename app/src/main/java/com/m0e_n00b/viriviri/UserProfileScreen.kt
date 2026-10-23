@@ -190,7 +190,7 @@ internal fun UserProfileScreen(appState: ViriViriAppState, palette: CinemaPalett
               }
               Text("视频投稿", color = style.text, fontWeight = FontWeight.Bold)
               if (state.firstPage > 1) TextButton(onClick = { currentView?.let(appState.userProfiles::loadPrevious) },
-                  enabled = !state.loadingUploads && state.uploadsError == null) {
+                  enabled = !state.loadingUploads && !state.uploadsPaused && state.uploadsError == null) {
                 Text("加载前一页（当前从第 ${state.firstPage} 页开始）", color = style.text)
               }
             }
@@ -206,7 +206,12 @@ internal fun UserProfileScreen(appState: ViriViriAppState, palette: CinemaPalett
           item(key = "pagination") {
             Column {
               if (state.loadingUploads) Text("正在加载投稿…", color = style.secondaryText)
-              else if (state.uploadsError != null) {
+              else if (state.uploadsPaused) {
+                Text("投稿加载已暂停，已保留播放前的位置。", color = style.secondaryText)
+                TextButton(onClick = { currentView?.let(appState.userProfiles::retryUploads) }) {
+                  Text("继续加载第 ${state.failedPage} 页", color = style.text)
+                }
+              } else if (state.uploadsError != null) {
                 Text(state.uploadsError!!, color = style.secondaryText)
                 TextButton(onClick = { currentView?.let(appState.userProfiles::retryUploads) }) { Text("重试投稿", color = style.text) }
               } else if (state.videos.isEmpty() && !state.hasMore) Text("暂无可播放的视频投稿", color = style.secondaryText)
