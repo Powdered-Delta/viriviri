@@ -68,6 +68,10 @@ expired session is removed. Storage failure is shown separately from network err
 
 ## Acceptance boundaries
 
+The user explicitly deferred headset acceptance on 2026-10-23. Status is
+implementation/build complete, **pending device verification**, tracked as
+LOGIN-001 in [device acceptance](device-acceptance.md).
+
 Windows compilation and diff checks are recorded in the Trellis task. No new tests
 or device operations were requested. Real SMS delivery, password success, Geetest
 touch/drag, safety-center exchange, persistence after process death and logout must

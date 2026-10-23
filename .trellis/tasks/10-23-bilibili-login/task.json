@@ -15,12 +15,16 @@
   "branch": "main",
   "base_branch": "main",
   "worktree_path": null,
-  "commit": null,
+  "commit": "1215edd6",
   "pr_url": null,
   "subtasks": [],
   "children": [],
   "parent": null,
   "relatedFiles": [],
-  "notes": "Implementation follows local PiliPlus b2d6a5b. Windows compilation and source review; real account and device acceptance pending. No SMS sent or device operations performed.",
-  "meta": {}
+  "notes": "Implementation follows local PiliPlus b2d6a5b; committed as 1215edd6. Windows compilation and source review complete. On 2026-10-23 the user explicitly deferred device acceptance because testing is currently inconvenient. Track LOGIN-001 in docs/device-acceptance.md. No SMS sent or device operations performed.",
+  "meta": {
+    "implementationComplete": true,
+    "deviceVerification": "pending",
+    "deviceVerificationDeferredByUser": true
+  }
 }

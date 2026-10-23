@@ -14,6 +14,12 @@
 
 ## Pending manual acceptance
 
+2026-10-23: The user is currently unable to test on the headset and explicitly
+requested this work be recorded as pending device verification. Implementation
+and compilation are complete; authentication and headset interaction are not
+accepted yet. No device execution is scheduled. Track the cases in
+docs/device-acceptance.md (LOGIN-001).
+
 Real password and SMS authentication; Geetest touch/drag on the headset;
 safe-center secondary verification; persistence through process death; logout
 then restart; input focus and system keyboard in 2D/immersive account pages.
