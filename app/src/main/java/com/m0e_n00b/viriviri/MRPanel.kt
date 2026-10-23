@@ -19,6 +19,7 @@ import androidx.compose.material.IconButton
 import androidx.compose.material.Switch
 import androidx.compose.material.Text
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
@@ -69,6 +70,11 @@ fun GlobalNavigation(isMrModeDefault: Boolean) {
         SpatialActivityManager.executeOnVrActivity<SpatialVideoSampleActivity> { it.openSearchCanvas() }
       }) {
         Icon(Icons.Default.Search, contentDescription = stringResource(R.string.nav_search), tint = navigationContent)
+      }
+      IconButton(onClick = {
+        SpatialActivityManager.executeOnVrActivity<SpatialVideoSampleActivity> { it.openOwnProfileCanvas() }
+      }) {
+        Icon(Icons.Default.Person, contentDescription = "我的主页", tint = navigationContent)
       }
       IconButton(onClick = {
         SpatialActivityManager.executeOnVrActivity<SpatialVideoSampleActivity> { it.openAccountCanvas() }

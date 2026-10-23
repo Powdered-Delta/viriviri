@@ -59,6 +59,12 @@ internal class ThumbnailRepository(
     cache[url] = bitmap?.let(ThumbnailState::Ready) ?: ThumbnailState.Failed
   }
 
+  @Synchronized
+  fun abandon(url: String, removeFailure: Boolean = false) {
+    inFlight.remove(url)
+    if (removeFailure && cache[url] == ThumbnailState.Failed) cache.remove(url)
+  }
+
   fun download(url: String): Bitmap? = try { downloader(url) } catch (_: Exception) { null }
 
   private companion object {
@@ -74,6 +80,7 @@ internal class ThumbnailRepository(
           val output = ByteArrayOutputStream()
           val buffer = ByteArray(8192)
           while (true) {
+            if (Thread.currentThread().isInterrupted) return null
             val count = input.read(buffer)
             if (count < 0) break
             if (output.size() + count > MAX_DOWNLOAD_BYTES) return null

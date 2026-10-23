@@ -38,6 +38,8 @@ data class Recommendation(
     val contentId: Long? = null,
     val partNumber: Int? = null,
     val partTitle: String? = null,
+    val authorUid: Long? = null,
+    val authorAvatarUrl: String? = null,
 )
 
 internal fun recommendationAccess(
@@ -121,6 +123,9 @@ class BilibiliPlaybackProvider(
                 displayLabel = item.optJSONObject("rcmd_reason")?.optString("content"),
                 isChargeableSeason = item.optBoolean("is_chargeable_season"),
             )
+        )?.copy(
+            authorUid = item.optJSONObject("owner")?.optLong("mid")?.takeIf { it > 0 },
+            authorAvatarUrl = item.optJSONObject("owner")?.profileText("face"),
         )
 
     internal fun mapRecommendationVideo(video: BilibiliRecommendationVideo): Recommendation? {
@@ -290,6 +295,60 @@ class BilibiliPlaybackProvider(
     val response = getJson("$apiBaseUrl$VIDEO_SEARCH_ENDPOINT_PATH?$signedQuery")
     requireSuccess(response)
     return mapVideoSearchResults(response)
+  }
+
+  /** Same public card and WBI upload contracts as PiliPlus MemberHttp; no fingerprint fabrication. */
+  internal fun loadUserProfile(uid: Long): UserProfile {
+    require(uid > 0)
+    val response = getJson("$apiBaseUrl/x/web-interface/card?mid=$uid&photo=false")
+    requireSuccess(response)
+    val data = response.optJSONObject("data") ?: throw PlaybackProviderException("用户资料不可用")
+    val card = data.optJSONObject("card") ?: throw PlaybackProviderException("用户资料不可用")
+    if (card.optString("mid").toLongOrNull() != uid) throw PlaybackProviderException("用户身份不匹配")
+    val official = card.optJSONObject("Official")
+    return UserProfile(uid, card.profileText("name"),
+        card.profileText("face"),
+        card.profileText("sign"),
+        official?.takeIf { it.optInt("type", -1) >= 0 }?.profileText("title"),
+        card.optJSONObject("level_info")?.optInt("current_level", -1)?.takeIf { it >= 0 },
+        data.optLong("follower", -1).takeIf { it >= 0 },
+        data.optLong("archive_count", -1).takeIf { it >= 0 })
+  }
+
+  internal fun loadUserUploads(uid: Long, page: Int): UserUploadPage {
+    require(uid > 0 && page > 0)
+    val nav = getJson("$apiBaseUrl/x/web-interface/nav")
+    val wbi = nav.optJSONObject("data")?.optJSONObject("wbi_img")
+        ?: throw PlaybackProviderException("Bilibili did not provide WBI signing data")
+    val key = BilibiliWbi.mixinKey(wbi.optString("img_url"), wbi.optString("sub_url"))
+        ?: throw PlaybackProviderException("Bilibili returned invalid WBI signing data")
+    val query = BilibiliWbi.sign(mapOf("mid" to uid.toString(), "pn" to page.toString(),
+        "ps" to "30", "tid" to "0", "order" to "pubdate", "platform" to "web",
+        "web_location" to "333.1387"), key, clockSeconds())
+    val response = getJson("$apiBaseUrl/x/space/wbi/arc/search?$query", mapOf(
+        "Origin" to "https://space.bilibili.com", "Referer" to "https://space.bilibili.com/$uid"))
+    requireSuccess(response)
+    val data = response.optJSONObject("data") ?: throw PlaybackProviderException("投稿列表不可用")
+    val list = data.optJSONObject("list")?.optJSONArray("vlist")
+        ?: throw PlaybackProviderException("投稿列表格式不可用")
+    val videos = buildList {
+      for (i in 0 until list.length()) {
+        val item = list.optJSONObject(i) ?: continue
+        val bv = item.optString("bvid").takeIf { it.startsWith("BV") } ?: continue
+        // Paid lessons and redirected external media are outside the existing BV player contract.
+        if (item.optInt("is_lesson_video") == 1 || item.profileText("jump_url") != null) continue
+        val owner = item.optLong("mid").takeIf { it > 0 } ?: uid
+        if (owner != uid) continue
+        add(Recommendation(bv, item.profileText("title") ?: bv, item.profileText("author").orEmpty(),
+            item.profileText("pic"), parseSearchDuration(item.profileText("length").orEmpty()),
+            item.optLong("play", -1).takeIf { it >= 0 }, null, "https://www.bilibili.com/video/$bv",
+            access = recommendationAccess(item.optBoolean("is_charging_arc")), authorUid = owner,
+            publishedAtEpochSeconds = item.optLong("created").takeIf { it > 0 },
+            danmakuCount = item.optLong("video_review", -1).takeIf { it >= 0 }))
+      }
+    }.distinctBy { it.videoId }
+    val total = data.optJSONObject("page")?.optLong("count", -1)?.takeIf { it >= 0 }
+    return UserUploadPage(page, videos, total?.let { page.toLong() * 30 < it } ?: (list.length() >= 30))
   }
 
   internal fun loadVideoContext(videoId: String): VideoContextDetails {

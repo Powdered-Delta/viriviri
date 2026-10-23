@@ -1,0 +1,7 @@
+{"reason":"shared callbacks and palette","file":".trellis/spec/frontend/component-guidelines.md"}
+{"reason":"provider sessions and bounded images","file":".trellis/spec/frontend/bilibili-recommendation-playback.md"}
+{"reason":"session boundary","file":".trellis/spec/frontend/bilibili-login.md"}
+{"reason":"retain output","file":".trellis/spec/frontend/media3-surface-handoff.md"}
+{"reason":"user scope and verification constraints","file":".trellis/tasks/10-23-user-profile-avatar/prd.md"}
+{"reason":"profile contract and bounded retention","file":".trellis/spec/frontend/user-profile-avatar.md"}
+{"reason":"verified PiliPlus and anonymous endpoint evidence","file":".trellis/tasks/10-23-user-profile-avatar/research/profile-protocol.md"}

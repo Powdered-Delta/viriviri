@@ -477,6 +477,45 @@ flowchart LR
 网页登录是显式备选；网页退出时清理其 Cookie 和 WebStorage，恢复只读取原生加密存储。
 流程及人工验收边界见 [登录接入说明](bilibili-login.md)。
 
+### 4.3.2 UP／用户主页与投稿返回
+
+[实现，app] `UserProfileController` 是用户资料、分页窗口和滚动位置的唯一 owner；
+`UserProfileState` 按稳定 UID 存储 `UserProfile`，不通过昵称推断身份。
+`ViriViriUiState.profileOpen` 选择 `UserProfileScreen` 覆盖层；
+`profilePlaybackReturn` 与 `profileReturnUid` 记录投稿播放的返回 UID，独立于随后查看的其他用户。
+当前状态和最近三个用户保存在进程内，每个用户最多保留五页、每页 30 条投稿。
+超过窗口时显示可见提示并移到窗口顶部；前一页和加载更多可以继续访问窗口外投稿。
+普通追加、播放返回与双宿主切换保留已加载窗口和滚动位置；进程退出或 LRU 淘汰后重新加载。
+
+```mermaid
+flowchart LR
+    Detail["CreatorProfileEntry / 稳定 UID"] --> Open["openSelectedCreator"]
+    Self["我的主页 / openOwnProfile"] --> Auth{"当前账号存在？"}
+    Auth -->|否| Login["openAccountWorkspace"]
+    Auth -->|是| Profile["openUserProfile / UserProfileScreen"]
+    Open --> Profile
+    Profile --> Pages["UserProfileController / 投稿分页窗口"]
+    Pages --> Select["selectProfileVideo / 保存 UID 与滚动位置"]
+    Select --> Play["既有解析与 PlayerSession"]
+    Play --> Back["returnToRecommendations / openProfileReturnCanvas"]
+    Back --> Profile
+```
+
+[实现] 用户资料使用公开 card 接口，投稿使用现有 WBI 和受限 Cookie 协议；
+资料与投稿分别提供加载、错误重试，空页和末页只依据真实返回呈现，不绕过权限或风控。
+切换 UID 会取消旧任务并使其 generation 失效，迟到结果不能发布到新用户。
+`AvatarImageLoader` 复用 `ThumbnailRepository` 解码能力，最多保留 24 个结果、并发 4 个下载；
+可见组件引用计数归零时取消请求，失败头像可点击重试。加载中、缺失和失败均有主题占位。
+
+[实现] 空间 owner 仍为 `SpatialVideoSampleActivity`；parent 是现有 MediaStage 下的
+`center_content_panel`，相对深度、布局和注册不变。主页只拥有面板内输入；
+头像／昵称由 `CreatorProfileEntry` 处理一次打开，主页返回和投稿点击由 app state 处理。
+主页没有视频 Surface。2D 覆盖层保留原 `Viewer` 和 `PlayerOutput` 的组合；
+沉浸式通过 `openCreatorProfileCanvas`、`openOwnProfileCanvas` 和 `openProfileReturnCanvas`
+打开既有 Browse 画布，投稿选择回到既有 Playback 画布。2D 返回沉浸式时，
+场景初始化和宿主恢复根据保留的主页／登录路由显示 Browse，避免主页数据还在但面板不可见。
+资料编辑、头像上传、私信、关注及账号互动写操作没有实现。
+
 ### 4.4 播放呈现协调契约（尚未接管 runtime）
 
 [契约，playback-stage-core] `StageCoordinator` 接收 `StageInput`，经 `solveStageLayout`
@@ -505,7 +544,8 @@ GlobalNavigation（Compose，MRPanel 宿主）
         ├── Button            "ViriViri"          主页（openHomeCanvas）
         ├── Spacer(weight)    → 右侧动作靠右
         ├── IconButton        Search              搜索（openSearchCanvas）
-        ├── IconButton        AccountCircle       账号（openAccountCanvas）
+        ├── IconButton        Person              我的主页（openOwnProfileCanvas）
+        ├── IconButton        AccountCircle       账号管理／登录（openAccountCanvas）
         ├── IconButton        Settings            设置（enabled = false）
         └── Switch            isMrMode            Passthrough / MR 开关
 ```
@@ -522,7 +562,8 @@ ImmersiveLeftPanel → ImmersiveVideoDetailPanel（Compose，MoviePanel 宿主�
     │   │   ├── WorkbenchTitle        标题 / "未选择视频"
     │   │   ├── WorkbenchSecondaryText 播放量 · 时长
     │   │   └── WorkbenchActionStrip   [点赞 | 投币 | 收藏]（全部 disabled）
-    │   ├── WorkbenchCreatorRow        头像 + 昵称 + "作者投稿入口暂不可用"（disabled）
+    │   ├── CreatorProfileEntry        UserAvatar + 昵称（稳定 UID 可用时点击进入主页）
+    │   ├── TextButton                返回用户主页（profilePlaybackReturn 时）
     │   └── WorkbenchSection
     │       └── WorkbenchSecondaryText "暂无视频简介"
     └── WorkbenchFooterAction  评论     ← 固定底部，不随主体滚动
@@ -537,7 +578,7 @@ ImmersiveLeftPanel → ImmersiveVideoDetailPanel（Compose，MoviePanel 宿主�
 ### 5.3 `center_content_panel` — 中心工作区
 
 `ImmersiveCenterContentPanel` 固定以 `showViewerContent = false` 调用
-`RecommendationPanel`，即**中心面板永远是列表/搜索，不承载视频输出**。
+`RecommendationPanel`，即**中心面板承载列表、搜索、账号或用户主页，不承载视频输出**。
 
 收起归属分两层：
 
@@ -783,14 +824,18 @@ PancakeActivity → PancakeScreen（MaterialTheme）
 └── Column [背景 #102025, 20dp 内边距]
     ├── Row
     │   ├── Text "ViriViri"
-    │   ├── Button "账号"                     openAccountWorkspace
+    │   ├── Button "我的主页"                 openOwnProfile
+    │   ├── Button "账号管理／登录"           openAccountWorkspace
     │   └── Button "Return to immersive"   结束 2D → 标记 OUTPUT_HANDOFF → 回沉浸式
     └── Box(weight = 1)
         └── RecommendationContent(showPlayer = true)
             ├── destination = RECOMMENDATIONS → CenterContentWorkspace（同上 5.3）
+            ├── profileOpen → UserProfileScreen（覆盖原 UI，保留 Viewer 输出）
+            ├── accountOpen → AccountScreen（覆盖原 UI，保留 Viewer 输出）
             └── destination = VIEWER
                 └── Viewer
-                    ├── Button "Back to recommendations"
+                    ├── Button "Back to recommendations" / "返回用户主页"
+                    ├── CreatorProfileEntry → 头像／昵称点击打开主页
                     ├── Text 标题
                     ├── Text 错误（可选）
                     └── PlayerOutput → AspectRatioTextureView（高 260dp）
@@ -885,6 +930,10 @@ SHORTS_COMMENTS  [契约]
 | --- | --- | --- |
 | 中心工作区路由 | `SearchWorkspaceRoute` | 实现 |
 | 账号页选择 | `ViriViriUiState.accountOpen` / `AccountScreen` | [实现] 复用中心内容宿主 |
+| 用户主页选择 | `profileOpen` / `UserProfileScreen` | [实现] 复用中心内容宿主，覆盖 UI 并保留视频输出 |
+| 用户数据与投稿 | `UserProfileController` / `UserProfileState` | [实现] UID、取消失效、分页窗口与滚动位置 |
+| 投稿播放返回 | `profilePlaybackReturn` / `profileReturnUid` | [实现] 返回播放来源 UID 的缓存主页 |
+| 头像加载 | `UserAvatar` / `AvatarImageLoader` | [实现] 有界缓存与可取消请求 |
 | 登录状态与会话 | `BilibiliAccountController` / `AccountUiState` / `BilibiliSessionVault` | [实现] 状态、协议编排及加密存储 |
 | 返回目标 | `WorkbenchReturnTarget` | 实现 |
 | 文本输入目标 | `InputMode` | 实现 |
@@ -948,6 +997,9 @@ SHORTS_COMMENTS  [契约]
 ---
 
 ## 7. 命名不一致与遗留项
+
+[实现] 原左栏作者入口的禁用占位已由 `CreatorProfileEntry` 接线；账号管理和个人主页现在是两个独立入口。
+资料不全时仅隐藏缺失字段；不能把昵称、默认数值或未认证状态解释为已验证身份。
 
 以下问题**只在本文记录，本次不改动**：改名前需先确认场景授权与主题契约。
 

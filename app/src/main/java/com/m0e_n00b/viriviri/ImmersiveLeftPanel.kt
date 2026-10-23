@@ -49,16 +49,22 @@ internal fun ImmersiveLeftPanel(
     // Required, not defaulted: see ImmersiveCenterContentPanel.
     appState: ViriViriAppState,
     palette: CinemaPalette = CinemaPalette.DARK,
+    onOpenCreator: (() -> Unit)? = null,
+    onReturnProfile: (() -> Unit)? = null,
 ) {
   val state by appState.state.collectAsState()
   // UX: the original angled left panel is always Detail; Search and VideoList belong to CenterContentPanel.
-  ImmersiveVideoDetailPanel(selected = state.selected, palette = palette)
+  ImmersiveVideoDetailPanel(selected = state.selected, palette = palette, appState = appState,
+      onOpenCreator = onOpenCreator, onReturnProfile = onReturnProfile)
 }
 
 @Composable
 private fun ImmersiveVideoDetailPanel(
     selected: Recommendation?,
     palette: CinemaPalette,
+    appState: ViriViriAppState,
+    onOpenCreator: (() -> Unit)?,
+    onReturnProfile: (() -> Unit)?,
 ) {
   val style = WorkbenchPanelStyle.fromPalette(palette)
   var commentsOpen by rememberSaveable { mutableStateOf(false) }
@@ -97,12 +103,11 @@ private fun ImmersiveVideoDetailPanel(
               style = style,
           )
         }
-        WorkbenchCreatorRow(
-            name = selected?.authorName ?: "未知作者",
-            detail = stringResource(R.string.detail_author_unavailable),
-            style = style,
-            enabled = false,
-        )
+        CreatorProfileEntry(appState, palette, onOpenCreator)
+        val ui by appState.state.collectAsState()
+        if (ui.profilePlaybackReturn) androidx.compose.material.TextButton(onClick = {
+          if (onReturnProfile != null) onReturnProfile() else appState.returnToRecommendations()
+        }) { Text("返回用户主页", color = style.text) }
         WorkbenchSection(style = style) {
           WorkbenchSecondaryText(stringResource(R.string.detail_no_description), style = style)
         }

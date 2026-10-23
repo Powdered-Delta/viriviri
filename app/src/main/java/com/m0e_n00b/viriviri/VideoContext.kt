@@ -8,6 +8,7 @@ internal data class VideoContextDetails(
     val parts: List<VideoPart> = emptyList(),
     val collectionTitle: String? = null,
     val sections: List<VideoCollectionSection> = emptyList(),
+    val creator: UserProfile? = null,
 )
 internal data class VideoContextState(
     val videoId: String? = null,
@@ -58,6 +59,8 @@ internal fun parseVideoContext(data: JSONObject): VideoContextDetails {
           add(Recommendation(videoId = bvid,
               title = episode.optString("title").ifBlank { arc.optString("title", bvid) },
               authorName = owner?.optString("name").orEmpty(),
+              authorUid = owner?.optLong("mid")?.takeIf { it > 0 },
+              authorAvatarUrl = owner?.profileText("face"),
               coverUrl = arc.optString("pic").ifBlank { episode.optString("pic") }
                   .ifBlank { if (bvid == data.optString("bvid")) data.optString("pic") else "" }
                   .takeIf { it.isNotBlank() },
@@ -74,5 +77,10 @@ internal fun parseVideoContext(data: JSONObject): VideoContextDetails {
       if (videos.isNotEmpty()) add(VideoCollectionSection(section.optString("title"), videos))
     }
   }
-  return VideoContextDetails(parts, season?.optString("title")?.takeIf { it.isNotBlank() }, sections)
+  val owner = data.optJSONObject("owner")
+  val creator = owner?.optLong("mid")?.takeIf { it > 0 }?.let {
+    UserProfile(it, owner.profileText("name"),
+        owner.profileText("face"))
+  }
+  return VideoContextDetails(parts, season?.optString("title")?.takeIf { it.isNotBlank() }, sections, creator)
 }

@@ -16,6 +16,13 @@ class MoviePanel : ComponentActivity() {
     super.onCreate(savedInstanceBundle)
     // UX: the original angled left panel remains video Detail in every Workbench route.
     // The host passes its state explicitly; the panel itself must not reach for the singleton.
-    setContent { ImmersiveLeftPanel(appState = ViriViriApplication.appState) }
+    setContent {
+      ImmersiveLeftPanel(appState = ViriViriApplication.appState,
+          onOpenCreator = {
+            com.meta.spatial.toolkit.SpatialActivityManager.executeOnVrActivity<SpatialVideoSampleActivity> { it.openCreatorProfileCanvas() }
+          }, onReturnProfile = {
+            com.meta.spatial.toolkit.SpatialActivityManager.executeOnVrActivity<SpatialVideoSampleActivity> { it.openProfileReturnCanvas() }
+          })
+    }
   }
 }

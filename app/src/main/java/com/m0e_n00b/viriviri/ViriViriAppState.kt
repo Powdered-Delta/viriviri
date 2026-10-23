@@ -117,6 +117,9 @@ data class ViriViriUiState(
     val searchWorkspace: SearchWorkspaceState = SearchWorkspaceState(),
     val inputUi: InputUiState = InputUiState(),
     val accountOpen: Boolean = false,
+    val profileOpen: Boolean = false,
+    val profilePlaybackReturn: Boolean = false,
+    val profileReturnUid: Long? = null,
     val recommendationScrollPosition: ListScrollPosition = ListScrollPosition(),
 )
 
@@ -225,6 +228,9 @@ class ViriViriAppState(
     })
   }
   internal val accountController = BilibiliAccountController(context) { refreshRecommendations() }
+
+  internal val userProfiles = UserProfileController(scope, provider)
+  internal val avatars = AvatarImageLoader(scope)
 
   private val mutableImmersiveBrowseCommands = MutableSharedFlow<ImmersiveBrowseCommand>(extraBufferCapacity = 1)
   private var playbackRequestId = 0L
@@ -362,6 +368,8 @@ class ViriViriAppState(
   }
 
   fun openRecommendationList() {
+    closeUserProfile()
+    mutableState.value = mutableState.value.copy(profilePlaybackReturn = false, profileReturnUid = null)
     closeAccountWorkspace()
     inputController.hide()
     val current = mutableState.value
@@ -375,6 +383,11 @@ class ViriViriAppState(
   }
 
   fun openPlaybackReturnRoute() {
+    if (mutableState.value.profilePlaybackReturn) {
+      mutableState.value.profileReturnUid?.let { userProfiles.open(it) }
+      mutableState.value = mutableState.value.copy(profileOpen = true)
+      return
+    }
     inputController.hide()
     val current = mutableState.value
     mutableState.value =
@@ -387,6 +400,7 @@ class ViriViriAppState(
   }
 
   fun openWorkbenchEmpty() {
+    closeUserProfile()
     closeAccountWorkspace()
     inputController.hide()
     val current = mutableState.value
@@ -400,6 +414,8 @@ class ViriViriAppState(
   }
 
   fun openSearchWorkspace() {
+    closeUserProfile()
+    mutableState.value = mutableState.value.copy(profilePlaybackReturn = false, profileReturnUid = null)
     closeAccountWorkspace()
     inputController.hide()
     val current = mutableState.value
@@ -443,9 +459,43 @@ class ViriViriAppState(
     if (normalized.isNotBlank()) submitSearch(normalized, mutableState.value.searchOptions)
   }
 
+  internal fun openUserProfile(uid: Long, seed: UserProfile? = null) {
+    if (uid <= 0) return
+    closeAccountWorkspace()
+    inputController.hide()
+    userProfiles.open(uid, seed)
+    mutableState.value = mutableState.value.copy(profileOpen = true)
+  }
+
+  internal fun openOwnProfile() {
+    val account = accountController.state.value.account
+    if (account == null) openAccountWorkspace()
+    else openUserProfile(account.uid, UserProfile(account.uid, account.name))
+  }
+
+  internal fun openSelectedCreator() {
+    val selected = mutableState.value.selected ?: return
+    val creator = mutableVideoContext.value.takeIf { it.videoId == selected.videoId }?.details?.creator
+        ?: selected.authorUid?.let { UserProfile(it, selected.authorName, selected.authorAvatarUrl) }
+    creator?.let { openUserProfile(it.uid, it) }
+  }
+
+  internal fun closeUserProfile() {
+    mutableState.value = mutableState.value.copy(profileOpen = false)
+  }
+
+  internal fun selectProfileVideo(video: Recommendation, position: ListScrollPosition) {
+    userProfiles.saveScroll(userProfiles.state.value.uid, position)
+    mutableState.value = mutableState.value.copy(profileOpen = false, profilePlaybackReturn = true,
+        profileReturnUid = userProfiles.state.value.uid,
+        selected = video, destination = ViriViriDestination.VIEWER, error = null)
+    startPlaybackResolution(video)
+    loadVideoContext(video.videoId)
+  }
+
   fun openAccountWorkspace() {
     inputController.hide()
-    mutableState.value = mutableState.value.copy(accountOpen = true)
+    mutableState.value = mutableState.value.copy(accountOpen = true, profileOpen = false)
   }
 
   fun closeAccountWorkspace() {
@@ -666,6 +716,8 @@ class ViriViriAppState(
   }
 
   fun returnToRecommendationsFeed() {
+    closeUserProfile()
+    mutableState.value = mutableState.value.copy(profilePlaybackReturn = false, profileReturnUid = null)
     inputController.hide()
     mutableState.value =
         mutableState.value.copy(
@@ -679,6 +731,7 @@ class ViriViriAppState(
   }
 
   fun selectRecommendation(recommendation: Recommendation, scrollPosition: ListScrollPosition) {
+    mutableState.value = mutableState.value.copy(profilePlaybackReturn = false, profileReturnUid = null, profileOpen = false)
     val current = mutableState.value
     mutableState.value =
         if (current.isShowingSearchResults) {
@@ -964,6 +1017,11 @@ class ViriViriAppState(
       enqueueErrorMessage(mutableState.value.transientMessages, ++transientMessageId, text)
 
   fun returnToRecommendations() {
+    if (mutableState.value.profilePlaybackReturn) {
+      mutableState.value.profileReturnUid?.let { userProfiles.open(it) }
+      mutableState.value = mutableState.value.copy(profileOpen = true)
+      return
+    }
     mutableState.value = mutableState.value.copy(destination = ViriViriDestination.RECOMMENDATIONS, error = null)
   }
 

@@ -1190,11 +1190,11 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
       createStageBackdropPanel()
       createDanmakuOverlayPanel()
       canvasHandler.post { traceStageInputTargets() }
-      immersivePlaybackCanvasHost.applyInitialState()
-      // Quiet Watch is valid only after a video exists. Otherwise Browse is the sole entry route.
-      if (ViriViriApplication.appState.state.value.selected == null) {
+      // Retained profile/login routes must be visible immediately after host handoff.
+      // Do not apply Quiet Watch first: its slot callback closes account content.
+      if (ViriViriApplication.appState.state.value.let { it.selected == null || it.profileOpen || it.accountOpen }) {
         dispatchPlaybackCanvas(PlaybackCanvasEvent.OpenBrowse)
-      }
+      } else immersivePlaybackCanvasHost.applyInitialState()
       setMrMode(scene.isSystemPassthroughEnabled())
       isFirstReadyDone = true
     }
@@ -1724,7 +1724,12 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
     if (stageClosed) return
     if (productionVideoGeometry != null) spatialVideoPanelSceneObject?.let(::attachImmersiveOutput)
     else requestProductionStageFrame()
-    if (::immersivePlaybackCanvasHost.isInitialized) immersivePlaybackCanvasHost.applyCurrentState()
+    if (::immersivePlaybackCanvasHost.isInitialized) {
+      // Retain the profile (or its anonymous login entry) across host handoff.
+      if (ViriViriApplication.appState.state.value.let { it.profileOpen || it.accountOpen }) {
+        dispatchPlaybackCanvas(PlaybackCanvasEvent.OpenBrowse)
+      } else immersivePlaybackCanvasHost.applyCurrentState()
+    }
   }
 
   override fun onDestroy() {
@@ -2008,6 +2013,8 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
     val wasShowingSearchResults = appState.state.value.isShowingSearchResults
     immersiveBrowseSession = ImmersiveBrowseSessionReducer.open(appState.state.value.selected?.videoId)
     appState.closeSearchWorkspace()
+    appState.closeUserProfile()
+    appState.openRecommendationList()
     if (wasShowingSearchResults) appState.returnToRecommendationsFeed()
     else appState.returnToRecommendations()
     dispatchPlaybackCanvas(PlaybackCanvasEvent.OpenBrowse)
@@ -2025,6 +2032,27 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
     val appState = ViriViriApplication.appState
     immersiveBrowseSession = ImmersiveBrowseSessionReducer.open(appState.state.value.selected?.videoId)
     appState.openSearchWorkspace()
+    dispatchPlaybackCanvas(PlaybackCanvasEvent.OpenBrowse)
+  }
+
+  fun openOwnProfileCanvas() {
+    val appState = ViriViriApplication.appState
+    immersiveBrowseSession = ImmersiveBrowseSessionReducer.open(appState.state.value.selected?.videoId)
+    appState.openOwnProfile()
+    dispatchPlaybackCanvas(PlaybackCanvasEvent.OpenBrowse)
+  }
+
+  fun openCreatorProfileCanvas() {
+    val appState = ViriViriApplication.appState
+    immersiveBrowseSession = ImmersiveBrowseSessionReducer.open(appState.state.value.selected?.videoId)
+    appState.openSelectedCreator()
+    if (appState.state.value.profileOpen) dispatchPlaybackCanvas(PlaybackCanvasEvent.OpenBrowse)
+  }
+
+  fun openProfileReturnCanvas() {
+    val appState = ViriViriApplication.appState
+    immersiveBrowseSession = ImmersiveBrowseSessionReducer.open(appState.state.value.selected?.videoId)
+    appState.returnToRecommendations()
     dispatchPlaybackCanvas(PlaybackCanvasEvent.OpenBrowse)
   }
 

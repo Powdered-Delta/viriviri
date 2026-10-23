@@ -130,8 +130,8 @@ fun RecommendationContent(
     onDismissWorkbench: (() -> Unit)? = null,
 ) {
   Box(modifier = Modifier.fillMaxSize()) {
-    // Retain the 2D decoder output while the account UI covers it.
-    if (!state.accountOpen || (showPlayer && showViewerContent && state.destination == ViriViriDestination.VIEWER)) {
+    // Retain the 2D decoder output while account or profile UI covers it.
+    if ((!state.accountOpen && !state.profileOpen) || (showPlayer && showViewerContent && state.destination == ViriViriDestination.VIEWER)) {
       when (state.destination) {
         ViriViriDestination.RECOMMENDATIONS ->
             CenterContentWorkspace(
@@ -155,6 +155,9 @@ fun RecommendationContent(
           }
         }
       }
+    }
+    if (state.profileOpen) {
+      UserProfileScreen(appState, palette, onVideoSelected)
     }
     if (state.accountOpen) {
       Box(Modifier.fillMaxSize().clickable { }) {
@@ -291,7 +294,7 @@ private fun CenterContentWorkspace(
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp, vertical = 4.dp),
             ) {
               Text(
-                  text =
+                  text = if (state.profilePlaybackReturn) "返回用户主页" else
                       when (state.searchWorkspace.workbenchReturnTarget) {
                         WorkbenchReturnTarget.VIDEO_LIST -> stringResource(R.string.nav_video_list)
                         WorkbenchReturnTarget.SEARCH_RESULTS -> stringResource(R.string.search_results)
@@ -801,7 +804,9 @@ private fun Thumbnail(
 @Composable
 private fun Viewer(state: ViriViriUiState, appState: ViriViriAppState, showPlayer: Boolean) {
   Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-    Button(onClick = appState::returnToRecommendations) { Text("Back to recommendations") }
+    androidx.activity.compose.BackHandler(onBack = appState::returnToRecommendations)
+    Button(onClick = appState::returnToRecommendations) { Text(if (state.profilePlaybackReturn) "返回用户主页" else "Back to recommendations") }
+    CreatorProfileEntry(appState)
     Text(state.selected?.title ?: "Selected video", color = Color.White)
     state.error?.let { Text(it, color = Color(0xFFFFB4AB)) }
     if (showPlayer) PlayerOutput(appState.playerSession)
