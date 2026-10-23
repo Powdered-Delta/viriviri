@@ -7,7 +7,7 @@ import org.junit.Test
 class PlaybackSpeedControlTest {
   @Test
   fun supportedSpeedsAreFixedAndOrdered() {
-    assertEquals(listOf(0.75f, 1f, 1.25f, 1.5f, 2f), PlaybackSpeedControl.supportedSpeeds)
+    assertEquals(listOf(0.75f, 1f, 1.25f, 1.5f, 2f, 2.5f, 3f), PlaybackSpeedControl.supportedSpeeds)
   }
 
   @Test

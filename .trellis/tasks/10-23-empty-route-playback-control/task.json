@@ -3,7 +3,7 @@
   "name": "empty-route-playback-control",
   "title": "Empty-route scan and step playback controls",
   "description": "",
-  "status": "planning",
+  "status": "in_progress",
   "dev_type": "frontend",
   "scope": "app",
   "package": null,
@@ -21,6 +21,6 @@
   "children": [],
   "parent": null,
   "relatedFiles": [],
-  "notes": "Planning: two modes, scan and paused inspection (盯帧模式). User explicitly includes adjacent-frame steps within inspection; no separate frame entry or third mode. Scan-left rewind via repeated seeks and held-repeat confirmed. Proposed inspection zones: 30s / 5s / one frame. No runtime implementation or device validation yet.",
+  "notes": "Ordinary playback speed menu extended through 3x, including 2.5x; Windows build passed with tests skipped. Scan and paused inspection remain design-only. User confirmed reverse scan and held-repeat; inspection includes 30s / 5s / adjacent frame, no separate frame mode. Previous fixed scan 2x/4x proposal withdrawn due to 3x baseline conflict. No device validation.",
   "meta": {}
 }

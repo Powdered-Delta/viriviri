@@ -6,11 +6,20 @@ backward seeks, while scan-right temporarily boosts forward speed without pausin
 Step mode is the paused inspection mode (盯帧模式), with fixed time and adjacent-frame
 steps plus delayed held-repeat. User explicitly includes frames within step mode;
 remove the independent frame entry and third-mode assumption. Suggested mapping:
-scan 4x/2x; inspection top/middle/bottom 30s/5s/one frame. Final scan rates and
+inspection top/middle/bottom 30s/5s/one frame. Final scan rates and
 resume-on-exit policy are not yet frozen.
 Negative speed is unsupported by the current Media3 API; repeated seek is not
 smooth reverse decoding. Precise reverse frame stepping remains an independent
 technical gate. No runtime implementation or device validation yet.
+
+## Current narrow patch: ordinary playback through 3x
+User requests the ordinary speed menu extend to 3x. Add 2.5x and 3x using the
+existing common list so menu, selection and displayed label agree. Update the
+existing fixed-list expectation; do not add or run tests without a request.
+Compile on Windows with build-windows-debug.ps1 -SkipTests.
+The scan and inspection modes remain unimplemented. Previous fixed scan 2x/4x
+proposal is withdrawn because 2x would slow down a 3x base. Temporary scan state
+must restore the independent user base and display its effective speed separately.
 
 The following sections preserve earlier research; their one-shot-only and
 three-zone assumptions are superseded by this section and the linked draft.
