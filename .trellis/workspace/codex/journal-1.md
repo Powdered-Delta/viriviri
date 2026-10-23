@@ -71,3 +71,36 @@ Fixed six concrete callback/paging/scroll/return findings: immutable UID-session
 ### Next Steps
 
 - None - task complete
+
+
+## Session 3: Freeze profile pagination while upload plays
+
+**Date**: 2026-10-24
+**Task**: Freeze profile pagination while upload plays
+**Branch**: `feat/user-profile-avatar`
+
+### Summary
+
+Late static finding fixed: pending append/previous completion could shift a five-page window/reset saved scroll while playing. Selection now freezes uploads with independent request ID; paused state preserves original window and exact page, explicit Continue resumes after Back. Windows -SkipTests PASS59s. No tests/device/account writes; hardware pending. Final HEAD rebuild/archive follows this record. Branch independent.
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `e291a64c374d46ad4c1d9581d5f976b9ed15dfa1` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
