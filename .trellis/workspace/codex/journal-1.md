@@ -398,3 +398,69 @@ Comment thumbnails now open a scene-authored standalone viewer in front of left_
 ### Next Steps
 
 - None - task complete
+
+
+## Session 12: Animated independent image viewer
+
+**Date**: 2026-10-27
+**Task**: Animated independent image viewer
+**Branch**: `codex/account-engagement`
+
+### Summary
+
+GIF/APNG/animated WebP in retained independent panel; icon play/pause, exclusive visible RESUMED host, background stop and generation-safe decoder cleanup; untouched original save/share; bounded animation metadata/native frames and static fallback. Candidate Windows -SkipTests build passed after callback signature fix; final-HEAD build and SHA-256 archive follow, results in external artifact manifest. Manual acceptance pending; no tests, device or account actions, merge or push.
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `c88d075eae5583df191d048905fc1a0c6d5a4e31` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
+
+
+## Session 13: Accept animated viewer and assess comment preview interactions
+
+**Date**: 2026-10-27
+**Task**: Accept animated viewer and assess comment preview interactions
+**Branch**: `codex/account-engagement`
+
+### Summary
+
+User accepted installed cbee21e2; updated archived animation and base viewer acceptance plus artifact manifest. Assessed UX-013 P2: bounded inline child previews, comment-target like/unlike/count and semantic reply icons. PiliPlus HTTP and widget sources inspected; existing reply/thread routes reusable, comment voting needs own actor/aid/rpid ownership and rollback/unknown reconciliation. New task stays planning; no runtime code, build, tests, device actions or account writes in this turn. No merge or push.
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `c04a2171904298e62ceceb3d57054941dce2f5de` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete

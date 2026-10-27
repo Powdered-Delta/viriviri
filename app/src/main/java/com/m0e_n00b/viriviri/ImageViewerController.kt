@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.widget.ImageView
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -16,10 +17,11 @@ import java.net.URL
 
 internal data class ImageSource(val key: String, val url: String)
 internal data class ViewerImage(val bytes: ByteArray, val bitmap: Bitmap, val mime: String, val extension: String,
-    val width: Int, val height: Int)
+    val width: Int, val height: Int, val animation: ViewerAnimation? = null, val animationNotice: String? = null)
 internal data class ImageViewerState(val token: Long = 0, val source: ImageSource? = null,
     val image: ViewerImage? = null, val loading: Boolean = false, val error: String? = null,
-    val exporting: Boolean = false, val message: String? = null)
+    val exporting: Boolean = false, val message: String? = null, val playing: Boolean = true,
+    val activeHost: Long? = null)
 internal data class ImageViewerLease(val token: Long, val host: Long)
 
 /** One current original, no history. No account credentials, comment state, Surface or player. */
@@ -30,9 +32,11 @@ internal class ImageViewerController(private val context: Context, private val s
   private var hostSequence = 0L
   private var lease: ImageViewerLease? = null
   private var admission: () -> Boolean = { false }
+  private var hostOwner: Any? = null
+  private var imageView: ImageView? = null
   private var load: Job? = null
   private var export: Job? = null
-  private val downloads = Semaphore(2)
+  private val downloads = Semaphore(1)
   private val exports = Semaphore(1)
 
   fun open(source: ImageSource) {
@@ -43,14 +47,52 @@ internal class ImageViewerController(private val context: Context, private val s
   fun close() {
     load?.cancel(); load = null
     export?.cancel(); export = null
-    lease = null; admission = { false }
+    revokeHost()
+    state.value.image?.animation?.dispose()
     mutable.value = ImageViewerState(token = ++sequence)
   }
-  fun claim(token: Long, admitted: () -> Boolean): ImageViewerLease? =
+  fun claim(token: Long, owner: Any, admitted: () -> Boolean): ImageViewerLease? =
       if (state.value.token == token && state.value.source != null && admitted()) {
-        ImageViewerLease(token, ++hostSequence).also { lease = it; admission = admitted }
+        revokeHost()
+        ImageViewerLease(token, ++hostSequence).also {
+          lease = it; hostOwner = owner; admission = admitted
+          mutable.value = state.value.copy(activeHost = it.host)
+        }
       } else null
-  fun release(value: ImageViewerLease) { if (lease == value) { lease = null; admission = { false } } }
+  private fun revokeHost() {
+    state.value.image?.animation?.stop()
+    imageView?.setImageDrawable(null); imageView = null
+    lease = null; hostOwner = null; admission = { false }
+    mutable.value = state.value.copy(activeHost = null)
+  }
+  fun pauseHost(owner: Any) { if (hostOwner === owner) revokeHost() }
+  fun release(value: ImageViewerLease) { if (lease == value) revokeHost() }
+  fun bind(value: ImageViewerLease, view: ImageView) {
+    if (!valid(value)) return
+    val animation = state.value.image?.animation ?: return
+    if (imageView !== view) {
+      imageView?.setImageDrawable(null)
+      animation.stop()
+      imageView = view
+    }
+    if (view.drawable !== animation.drawable) view.setImageDrawable(animation.drawable)
+    if (state.value.playing) animation.play {
+      if (valid(value) && state.value.image?.animation === animation) {
+        mutable.value = state.value.copy(playing = false)
+      }
+    } else animation.stop()
+  }
+  fun unbind(value: ImageViewerLease, view: ImageView) {
+    if (lease == value && imageView === view) {
+      state.value.image?.animation?.stop()
+      view.setImageDrawable(null); imageView = null
+    }
+  }
+  fun togglePlayback(value: ImageViewerLease) {
+    if (!valid(value) || state.value.image?.animation == null) return
+    mutable.value = state.value.copy(playing = !state.value.playing)
+    imageView?.let { bind(value, it) }
+  }
   fun valid(value: ImageViewerLease) = lease == value && state.value.token == value.token && admission()
   fun close(value: ImageViewerLease) { if (valid(value)) close() }
   fun retry(value: ImageViewerLease) {
@@ -61,14 +103,21 @@ internal class ImageViewerController(private val context: Context, private val s
     load?.cancel()
     mutable.value = state.value.copy(loading = true, error = null)
     load = scope.launch {
-      try {
-        val image = downloads.withPermit { runInterruptible(Dispatchers.IO) { loadOriginalImage(source.url) } }
-        ensureActive()
-        if (state.value.token == token) mutable.value = state.value.copy(image = image, loading = false)
-      } catch (cancelled: CancellationException) { throw cancelled }
-      catch (failure: Exception) {
-        if (state.value.token == token) mutable.value = state.value.copy(loading = false,
-            error = failure.message?.take(120) ?: "图片加载失败")
+      downloads.withPermit {
+        var decoded: ViewerImage? = null
+        try {
+          // Keep ownership outside runInterruptible: cancellation can discard its return value.
+          runInterruptible(Dispatchers.IO) { decoded = loadOriginalImage(source.url) }
+          ensureActive()
+          if (state.value.token == token) {
+            mutable.value = state.value.copy(image = decoded, loading = false)
+            decoded = null // Ownership transfers only after generation validation.
+          }
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (failure: Exception) {
+          if (state.value.token == token) mutable.value = state.value.copy(loading = false,
+              error = failure.message?.take(120) ?: "图片加载失败")
+        } finally { decoded?.animation?.dispose() }
       }
     }
   }
@@ -156,5 +205,6 @@ private fun loadOriginalImage(raw: String): ViewerImage {
   if (Thread.currentThread().isInterrupted) throw InterruptedException()
   val bitmap = BitmapFactory.decodeByteArray(data, 0, data.size,
       BitmapFactory.Options().apply { inSampleSize = sample }) ?: throw IOException("图片解码失败")
-  return ViewerImage(data, bitmap, mime, extension, bounds.outWidth, bounds.outHeight)
+  val decoded = decodeViewerAnimation(data, mime, bounds.outWidth, bounds.outHeight, bitmap.width, bitmap.height)
+  return ViewerImage(data, bitmap, mime, extension, bounds.outWidth, bounds.outHeight, decoded.first, decoded.second)
 }

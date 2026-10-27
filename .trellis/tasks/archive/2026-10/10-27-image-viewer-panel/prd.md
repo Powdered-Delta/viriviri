@@ -20,3 +20,6 @@ Implementation and static review complete. Windows -SkipTests candidate build pa
 - Rail collision is recomputed from actual Panel after VR recreation (not a stale boolean); closing restores rail input. Generic existing stage guard treats any Panel hit as occlusion, including this one.
 - Comments Back closes viewer first; opening/closing does not remove comment list. 2D viewer is limited to content area, so global host-switch controls remain reachable. Hide input console on open, preserve text draft.
 - MediaStore pending rollback, no-target share query, URI read grants, serialized export worker, bounded memory/cache all inspected. Actual native behavior and visual comfort remain manual acceptance items.
+
+## Latest user acceptance — 2026-10-27
+User explicitly accepted installed cbee21e269fcbe29587fa1d0bb31d980261030cb. Build and user acceptance recorded separately; previous pending statements are historical. No assertion that every exceptional fixture/scenario was exercised.

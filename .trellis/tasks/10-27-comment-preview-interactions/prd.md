@@ -1,0 +1,30 @@
+# Comment inline thread preview and icon interactions — assessment
+
+## Status / scope
+Assessment only, P2, implementation not started. User accepted installed image-viewer APK cbee21e269fcbe29587fa1d0bb31d980261030cb on 2026-10-27. This proposed batch covers comment likes, reply actions and inline child previews, not video like/coin/favorite, dislike, comment upload, global icon redesign or a new panel. Existing restrictions persist: no automated tests/device actions/live account writes unless separately requested.
+
+## Current source evidence
+- VideoComment currently contains identity, content, reply count, emotes and pictures, but no like count, action or child previews. BilibiliEngagementApi.comments discards r.replies. Parsing currently enforces top-level root=0 and child root=current root, so nested rows must use a dedicated parent-aware parser rather than passing the top-level check unchanged.
+- EngagementScreen already has reply text actions, full-thread entry and bottom composer. EngagementController.thread retains one parent list/scroll snapshot; reply/post keep actual root and target parent. Reuse these routes and input system.
+- PiliPlus HTTP models (lib/models_new/reply/reply.dart, reply2reply/root.dart) retain like, action, replies. HTTP reply.dart.likeReply posts type, oid, rpid, action, csrf to /x/v2/reply/action. Action=1 likes and action=0 unlikes; UI zan_grpc.dart updates count/action on accepted success and uses outlined/filled thumbs with count. reply_item_grpc.dart displays bounded-height rich child previews and uses parent/child IDs for full thread.
+- Our write ledger is keyed UID:aid:action and syncLocks enumerates video-like/coin/favorite/comment/delete. It cannot safely represent independent comment likes by reusing action=like. Need a comment-target mutation contract and bounded reconciliation state, while preserving original scoped session and global write safety.
+
+## Recommended MVP
+1. Same batch, two coherent slices: (A) bounded preview parsing + current thread/reply route + icon row; (B) comment like/unlike protocol + per-comment feedback/reconciliation. Deliver one APK for joint acceptance after both, without opening unrelated UX items.
+2. Inline previews use only parent response replies, preserve server order, at most two child rows per root and two lines each. No per-row eager detail fetch / N+1, no recursive nesting. Display name, reply relationship when supplied, text/emotes; full original pictures remain in existing full-thread viewer. Missing child previews show only a truthful full-thread entry, never fake zero/no replies. Existing comment-row bound remains 100 plus bounded children per row.
+3. Preview click and footer enter the existing full thread for the real root; optional selected-child emphasis only when loaded, never claim arbitrary server-page location. Restore top-level scroll on return. The reply icon reuses the existing composer/target, while the separate total-replies footer opens the thread; no overlapping click owners. Preview child actions must validate membership under the displayed root and the current identity/window/lease.
+4. Comment like icon + true count; outlined unliked, filled/semantic highlight liked. Reply text action becomes a semantic reply/comment icon with accessible label and existing hit-target sizing. Show zero only when the API provides zero; unknown count/state remains unknown/disabled as appropriate. Numeric abbreviation retains exact count in accessibility text. No Flutter/font package dependency needed.
+5. One comment-state owner keyed account UID/session revision, aid/type and rpid. Main list, root, retained parent snapshot and child rows derive from that owner; no unrelated local boolean copied across composables and no reuse of video relation.liked. Shared count is public per comment; actor-like relation is account scoped. Bound receipts/overlays and clear account-specific state on identity change.
+6. Optimistic icon/count update with a pending target; block duplicate same-target writes (initially keep current global single-write serialization). Code=0 confirms local state, explicit rejection rolls back only that mutation, unknown transport result stays uncertain and does not blindly resend. Stale page responses/parent snapshots must not undo an accepted mutation; reconcile using fresh target reads when available. Reusing a hot-list omission as failure is forbidden. No normal refresh/check button.
+7. Reuse existing left_rail drawer and 2D component, comment pagination, input and media. No new Spatial object, scene placement, panel or video Surface. Root/thread content ownership must remain clear; this is not a broad EngagementController rewrite.
+
+## Risks / effort
+Medium scope. Read-only preview/icon work is small-to-medium; robust comment-like mutation state and parent-snapshot consistency are the main work. HTTP reference contract verified locally, but actual service permissions, risk controls, missing fields and account-specific state require subsequent user device acceptance. No runtime requests made during assessment. A denied write must remain a clear error, with no protocol bypass.
+
+## Proposed acceptance
+- Main and child comments show truthful like counts and correct own-like state; click like/unlike updates all appearances without duplicate requests or video-like changes.
+- Missing preview/count/action, deleted/hidden replies and no replies render honestly, without breaking the current page.
+- Preview/full-thread/reply target use real root and parent IDs; back restores loaded rows and scroll; pagination retry retains prior content.
+- Rapid like/close/switch video/account/host, failure/unknown result and stale read cannot leak state or undo newer accepted feedback.
+- Existing timestamp seeking, emotes, original/animated image viewer and composer continue working in both hosts.
+- No real account writes by agent, no added/run automated tests, no device actions during implementation; Windows -SkipTests build and final-commit APK archive only after a future implementation request. Build and user acceptance stay separate.

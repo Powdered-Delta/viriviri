@@ -1,0 +1,6 @@
+APNG Drawable 1.12.0 — com.linecorp:apng:1.12.0
+Copyright 2018 LINE Corporation
+https://github.com/line/apng-drawable
+Licensed under the Apache License, Version 2.0.
+See apng-drawable-LICENSE.txt and apng-drawable-NOTICE.txt in this directory.
+Library linked without source modifications. Native third-party attribution is preserved in NOTICE.

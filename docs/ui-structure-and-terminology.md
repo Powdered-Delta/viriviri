@@ -617,9 +617,9 @@ Relative depth：各面板静态位置不变，工作台 compositor index=4；vi
 `VideoMetadata` 在左栏和 2D Viewer 展示真实日期、BV、自制／转载及可用统计；详情缺失时只采用已有真实列表字段。
 `VideoRichText` 共享解析 `mm:ss`／`hh:mm:ss`，点击通过 `TextPlaybackTarget` 与 `seekText` 校验
 BV、cid、播放请求代次和实际时长，沿用现有 `PlayerSession`，保留播放／暂停意图。
-`CommentBody` 承接接口表情与图片；每条最多 48 个表情定义、9 张图片，图片可原位展开／收起，失败可重试。
+`CommentBody` 承接接口表情与图片；每条最多 48 个表情定义、9 张图片，点击缩略图打开独立查看器，失败可重试。
 图片复用 `AvatarImageLoader` 的引用计数、取消读取及采样解码，`commentImages` 为独立 24 项缓存；
-当前显示采样静态图，不播放 GIF 动画，不新增图片预览 panel。
+缩略图为采样静态图；原始动图在独立 `image_viewer_panel` 播放，见 5.7.0。
 
 [实现，app] `FollowButton` 位于 UP 资料行和用户主页，自身 UID 不展示；未登录调用既有账号入口。
 `FollowController` 按目标 UID、当前账号 UID、会话 revision 共享关系状态，最多保留 16 项读取状态，
@@ -928,7 +928,7 @@ SDK 0.13.2 的这些 typed registration 不执行追加的 config modifier；旧
 
 [实现] `CommentImageViewer` 由 MSE v16 授权，初始隐藏，宽 0.95 m、高 1.10 m。
 `bindImageViewerPanel` 将场景本地姿态挂到左轨，保持前方 8 cm；跟随左轨与幕布组移动。
-owner 为 `ImageViewerController`（来源、请求、导出状态）及宿主的 `syncImageViewerPanel`
+owner 为 `ImageViewerController`（来源、请求、导出、播放意图及独占 Drawable 绑定状态）及宿主的 `syncImageViewerPanel`
 （唯一空间可见性与命中 owner）。显示条件为图片来源存在且 DETAIL_RAIL 可见。
 打开时左轨的 Panel/Hittable 退出命中，关闭后恢复；查看器自身接收指针，不注册外围收起逻辑。
 默认排序为 UI 的 4 之前景层 5，无视频 Surface，无 PlayerSession 或媒体几何调用。
@@ -938,6 +938,10 @@ flowchart LR
   CommentBody -->|原图点击，原评论租约校验| openCommentImage
   openCommentImage --> ImageViewerController
   ImageViewerController -->|原始文件 + 有界预览| ImageViewerPanel
+  ImageViewerController -->|唯一解码资源| ViewerAnimation
+  ImageViewerPanel -->|播放/暂停图标| togglePlayback
+  togglePlayback --> ViewerAnimation
+  pauseHost -->|后台或隐藏时停止并撤销宿主| ViewerAnimation
   ImageViewerPanel -->|沉浸式| image_viewer_panel
   ImageViewerPanel -->|2D| PancakeScreen
   ImageViewerPanel -->|显式保存| saveViewerImage
@@ -950,13 +954,18 @@ flowchart LR
 每次打开更换 token，加载与导出可取消，迟到结果不得覆盖新图片。
 按钮以独占 RESUMED 宿主租约准入，分享回到同一宿主前再次校验；切视频、账号或评论窗口失效会关闭。
 关闭查看器保留评论组件、已加载内容与列表位置；2D/沉浸式共用控制器，不改变视频输出。
-GIF 预览是静态首帧；保存与分享保留原始字节及 MIME。
+`ViewerAnimation` 为 GIF／动态 WebP 接入系统解码器，为 APNG 接入 LINE 1.12.0 解码器。
+播放／暂停使用图标，保留暂停意图及当前帧；GIF／WebP 继续播放时系统从头开始，APNG 继续当前位置，有限循环结束可再次播放。
+宿主后台、隐藏或切换立即停止并解除旧 ImageView 绑定，关闭／换图释放 APNG native 帧资源。
+仅当前 RESUMED 且可见宿主驱动动画；暂停或后台保留有界解码资源，恢复前台依据既有播放意图。
+动画源画布限制 2048 边长／400 万像素，GIF／WebP 最多 1000 帧，APNG 最多 200 帧、预估及实际解码至多 64 MiB；超限／动画失败有静态回退提示。
+保存与分享保留原始字节及 MIME，静态回退不会把导出变成首帧。
 
 [实现] 保存通过 MediaStore 发布到 Pictures/ViriViri，写入期间 pending，失败或取消清理未完成项目。
 分享通过 FileProvider 暴露单独共享缓存目录，临时只读 URI 授权与系统 chooser。
 分享缓存最多 8 个文件 / 64 MiB，保留最近 24 小时文件供接收端读取，满时拒绝新增并提示。
 无分享应用、保存失败、原图加载失败均给出提示；系统分享完成与否由接收应用决定。
-当前只完成静态审查与构建验证，空间命中、系统保存和分享均待实机验收。
+当前版本 cbee21e2 已由用户明确反馈验收通过；Windows 构建通过与用户实机验收分别记录，未推断所有异常场景均逐项执行。
 
 ### 5.7.1 `videoSurfaceEntity` — 视频显示资源
 
@@ -1177,7 +1186,7 @@ SHORTS_COMMENTS  [契约]
 
 ## 7. 命名不一致与遗留项
 
-[实现] 评论原有“展开图片”已替换为点击缩略图打开独立原图查看器（见 5.7.0）；不再在评论行内扩展图片。原图、保存及分享的实机验收待完成。
+[实现] 评论原有“展开图片”已替换为点击缩略图打开独立原图查看器（见 5.7.0）；不再在评论行内扩展图片。原图与动图版本 cbee21e2 已收到用户验收通过反馈。
 
 [实现] 左栏点赞、投币、收藏和固定评论入口已由 `EngagementEntry` / `EngagementScreen` 接线；原不可用评论覆盖层已删除。
 

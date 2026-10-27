@@ -3,7 +3,7 @@
   "name": "image-viewer-panel",
   "title": "独立图片查看器：原图、保存及分享",
   "description": "独立原图查看器及双宿主接入，保存/分享与场景编排完成；SkipTests候选构建通过，待最终HEAD构建存档及人工验收。",
-  "status": "in_progress",
+  "status": "completed",
   "dev_type": "frontend",
   "scope": "image-viewer",
   "package": null,
@@ -11,7 +11,7 @@
   "creator": "codex",
   "assignee": "codex",
   "createdAt": "2026-10-27",
-  "completedAt": null,
+  "completedAt": "2026-10-27",
   "branch": "codex/account-engagement",
   "base_branch": "codex/account-engagement",
   "worktree_path": "C:\\Users\\N00b\\.codex\\worktrees\\account-engagement\\viriviri",
@@ -27,12 +27,15 @@
     "app/scenes/Composition/Main.scene",
     "docs/ui-structure-and-terminology.md"
   ],
-  "notes": "No tests/device actions. Build and manual acceptance tracked separately.",
+  "notes": "No tests/device actions. Build and manual acceptance tracked separately. Latest: user explicitly accepted installed cbee21e2 on 2026-10-27; prior pending notes are historical, no claim every edge case was exercised.",
   "meta": {
-    "acceptance_status": "pending_user_device_verification",
+    "acceptance_status": "user_accepted",
     "build_status": "candidate_skiptests_passed_final_head_build_to_archive",
     "tests": "not_added_or_run_per_user",
     "device_operations": "none",
-    "live_account_writes": "none"
+    "live_account_writes": "none",
+    "manual_acceptance": "USER_ACCEPTED",
+    "accepted_apk_commit": "cbee21e269fcbe29587fa1d0bb31d980261030cb",
+    "user_acceptance_date": "2026-10-27"
   }
 }

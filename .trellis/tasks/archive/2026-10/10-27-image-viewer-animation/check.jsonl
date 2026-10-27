@@ -1,0 +1,9 @@
+{"file": ".trellis/spec/frontend/image-viewer.md", "reason": "Animated viewer decoder, exclusive host lifecycle and unchanged original exports"}
+{"file": "app/src/main/java/com/m0e_n00b/viriviri/ImageViewerController.kt", "reason": "Animated viewer decoder, exclusive host lifecycle and unchanged original exports"}
+{"file": "app/src/main/java/com/m0e_n00b/viriviri/ViewerAnimation.kt", "reason": "Animated viewer decoder, exclusive host lifecycle and unchanged original exports"}
+{"file": "app/src/main/java/com/m0e_n00b/viriviri/ImageViewerPanel.kt", "reason": "Animated viewer decoder, exclusive host lifecycle and unchanged original exports"}
+{"file": "app/src/main/java/com/m0e_n00b/viriviri/SpatialVideoSampleActivity.kt", "reason": "Animated viewer decoder, exclusive host lifecycle and unchanged original exports"}
+{"file": "app/src/main/java/com/m0e_n00b/viriviri/PancakeActivity.kt", "reason": "Animated viewer decoder, exclusive host lifecycle and unchanged original exports"}
+{"file": "app/src/main/java/com/m0e_n00b/viriviri/ImageExport.kt", "reason": "Animated viewer decoder, exclusive host lifecycle and unchanged original exports"}
+{"file": "app/build.gradle.kts", "reason": "Animated viewer decoder, exclusive host lifecycle and unchanged original exports"}
+{"file": "docs/ui-structure-and-terminology.md", "reason": "Animated viewer decoder, exclusive host lifecycle and unchanged original exports"}

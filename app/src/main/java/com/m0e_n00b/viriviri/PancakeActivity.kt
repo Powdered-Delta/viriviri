@@ -31,6 +31,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
 class PancakeActivity : ComponentActivity() {
+  override fun onPause() {
+    ViriViriApplication.appState.imageViewer.pauseHost(this)
+    super.onPause()
+  }
+
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     setTheme(R.style.PanelAppThemeTransparent)

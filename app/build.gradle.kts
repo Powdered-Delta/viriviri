@@ -110,6 +110,7 @@ dependencies {
 
   // Compose Dependencies
   implementation("androidx.appcompat:appcompat:1.7.0")
+  implementation("com.linecorp:apng:1.12.0")
   implementation("androidx.compose.material:material")
   implementation("androidx.compose.material:material-icons-extended")
   implementation(libs.androidx.lifecycle.runtime.ktx)

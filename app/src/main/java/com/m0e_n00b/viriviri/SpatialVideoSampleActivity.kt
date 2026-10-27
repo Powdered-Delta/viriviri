@@ -34,6 +34,8 @@ import android.widget.SeekBar
 import android.widget.TextView
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.ComposeView
 import androidx.core.app.ActivityCompat
 import androidx.media3.common.MediaItem
@@ -148,6 +150,8 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
   private var spatialVideoPanelSceneObject: PanelSceneObject? = null
   @Volatile private var stageClosed = false
   @Volatile private var engagementHostResumed = false
+  private var imageViewerHostResumed by mutableStateOf(false)
+  private var imageViewerPanelVisible by mutableStateOf(false)
   private var productionVideoGeometry: PlaybackStageLayerGeometry? = null
   private var productionVideoGeneration = 0L
   private var productionVideoRegistered = false
@@ -699,6 +703,8 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
     val visible = ViriViriApplication.appState.imageViewer.state.value.source != null &&
         ::immersiveWorkbenchHost.isInitialized &&
         WorkbenchModule.DETAIL_RAIL in ImmersiveWorkbenchReducer.modules(immersiveWorkbenchHost.state)
+    imageViewerPanelVisible = visible
+    if (!visible) ViriViriApplication.appState.imageViewer.pauseHost(this)
     entity.setComponent(Visible(visible))
     val rail = Entity(R.id.video_selector_panel)
     val current = rail.tryGetComponent<Panel>()
@@ -1510,7 +1516,8 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
           composeViewCreator = { _, context ->
             ComposeView(context).apply {
               setContent {
-                ImageViewerPanel(ViriViriApplication.appState.imageViewer, onShare = { intent ->
+                ImageViewerPanel(ViriViriApplication.appState.imageViewer,
+                    hostKey = this@SpatialVideoSampleActivity, hostActive = imageViewerHostResumed && imageViewerPanelVisible, onShare = { intent ->
                   if (!engagementHostResumed || stageClosed || isFinishing || isDestroyed) false
                   else try { startActivity(intent); true }
                   catch (_: android.content.ActivityNotFoundException) { false }
@@ -1794,6 +1801,7 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
   override fun onResume() {
     super.onResume()
     engagementHostResumed = !stageClosed
+    imageViewerHostResumed = !stageClosed
     if (stageClosed) return
     if (productionVideoGeometry != null) spatialVideoPanelSceneObject?.let(::attachImmersiveOutput)
     else requestProductionStageFrame()
@@ -1809,11 +1817,15 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
 
   override fun onPause() {
     engagementHostResumed = false
+    imageViewerHostResumed = false
+    ViriViriApplication.appState.imageViewer.pauseHost(this)
     super.onPause()
   }
 
   override fun onDestroy() {
     engagementHostResumed = false
+    imageViewerHostResumed = false
+    ViriViriApplication.appState.imageViewer.pauseHost(this)
     stageClosed = true
     playbackStageController.close()
     productionVideoGeometry = null
