@@ -32,6 +32,7 @@ internal fun EngagementEntry(app: ViriViriAppState, palette: CinemaPalette,
     onOpen: ((EngagementIdentity, EngagementMode) -> Unit)? = null, includeComments: Boolean = true) {
   val s by app.engagement.state.collectAsState()
   val ui by app.state.collectAsState()
+  val context by app.videoContext.collectAsState()
   val controller = app.engagement
   val lifecycle = LocalLifecycleOwner.current.lifecycle
   val style = WorkbenchPanelStyle.fromPalette(palette)
@@ -40,6 +41,7 @@ internal fun EngagementEntry(app: ViriViriAppState, palette: CinemaPalette,
   key(id) {
     var sheet by remember { mutableStateOf<EngagementMode?>(null) }
     var amount by remember { mutableStateOf(1) }
+    var withLike by remember { mutableStateOf(false) }
     var recovery by remember { mutableStateOf(false) }
     var lease by remember { mutableStateOf<EngagementView?>(null) }
     DisposableEffect(id, lifecycle, allowed) {
@@ -65,7 +67,7 @@ internal fun EngagementEntry(app: ViriViriAppState, palette: CinemaPalette,
     fun choose(mode: EngagementMode) = act { value ->
       if (id?.uid == null) { controller.prepareEntry(value, mode); return@act }
       sheet = if (sheet == mode) null else mode
-      recovery = false; amount = 1
+      recovery = false; amount = 1; withLike = false
       if (sheet != null) controller.prepareEntry(value, mode)
     }
     LaunchedEffect(s.completed) {
@@ -93,7 +95,15 @@ internal fun EngagementEntry(app: ViriViriAppState, palette: CinemaPalette,
           act { value -> if (onOpen != null) onOpen(value.identity, EngagementMode.COMMENTS) else app.openEngagement(value.identity, EngagementMode.COMMENTS) }
         }
       }
-      if (id == null) Text("互动信息加载中", color = style.secondaryText)
+      if (id == null) {
+        val loading = context.videoId == ui.selected?.videoId && context.loadingDetails
+        Text(if (loading) "互动信息加载中" else "视频详情未就绪，互动暂不可用", color = style.secondaryText)
+        if (!loading && ui.selected != null) TextButton(onClick = {
+          val current = app.state.value
+          if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && current.selected?.videoId == ui.selected?.videoId &&
+              !current.engagementOpen && !current.accountOpen && !current.profileOpen) app.retryVideoContext()
+        }) { Text("重试视频详情", color = style.text) }
+      }
       if (s.relationLoading && s.busy.isEmpty()) Text("正在同步互动状态…", color = style.secondaryText)
       s.message?.let { Text(it, color = style.secondaryText) }
       if (s.relationError != null || (s.unknown.any { it == "like" || it == "favorite" } && !s.relationLoading && !s.foldersLoading)) {
@@ -108,7 +118,8 @@ internal fun EngagementEntry(app: ViriViriAppState, palette: CinemaPalette,
           }
           if (sheet == EngagementMode.COINS) {
             val maximum = if (known && s.coinLimit != null) (s.coinLimit!! - s.relation!!.coins).coerceIn(0, 2) else 0
-            Text("投币不可撤销，不会同时点赞。", color = style.secondaryText)
+            LaunchedEffect(maximum) { if (maximum > 0) amount = amount.coerceIn(1, maximum) }
+            Text("投币不可撤销。", color = style.secondaryText)
             when {
               "coin" in s.unknown -> {
                 Text("上次投币可能已经到账，已暂停再次投币。", color = style.text)
@@ -123,7 +134,11 @@ internal fun EngagementEntry(app: ViriViriAppState, palette: CinemaPalette,
                 }
               }
               !known -> Text("正在获取投币状态，加载失败可重试同步。", color = style.secondaryText)
-              s.coinLimit == null -> Text("暂未获取到本视频的投币上限。", color = style.secondaryText)
+              s.coinLimit == null -> {
+                val loading = context.videoId == id?.videoId && context.loadingDetails
+                Text(if (loading) "正在获取视频投币信息…" else "视频详情未就绪，暂不能确定投币上限。", color = style.secondaryText)
+                if (!loading) TextButton(enabled = idle, onClick = { act { app.retryVideoContext() } }) { Text("重试视频详情", color = style.text) }
+              }
               maximum == 0 -> Text("已达到本视频投币上限。", color = style.secondaryText)
               else -> {
                 Row { (1..maximum).forEach { n ->
@@ -133,7 +148,13 @@ internal fun EngagementEntry(app: ViriViriAppState, palette: CinemaPalette,
                     Text("$n 枚", color = style.text)
                   }
                 } }
-                Button(enabled = idle && amount in 1..maximum, colors = colors, onClick = { act { controller.coin(it, amount) } }) { Text("确认投 $amount 枚") }
+                if (s.relation?.liked != true) Row(verticalAlignment = Alignment.CenterVertically) {
+                  Checkbox(checked = withLike, enabled = idle, onCheckedChange = { withLike = it },
+                      colors = CheckboxDefaults.colors(checkedColor = style.accent, uncheckedColor = style.secondaryText))
+                  Text("同时点赞", color = style.text)
+                }
+                Button(enabled = idle && amount in 1..maximum, colors = colors,
+                    onClick = { act { controller.coin(it, amount, withLike) } }) { Text("确认投 $amount 枚") }
               }
             }
           } else {

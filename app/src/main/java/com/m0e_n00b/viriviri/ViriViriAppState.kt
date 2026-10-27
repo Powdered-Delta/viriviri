@@ -235,7 +235,8 @@ class ViriViriAppState(
   internal val avatars = AvatarImageLoader(scope)
   internal val commentImages = AvatarImageLoader(scope)
   internal val follows = FollowController(scope, accountController::engagementSession)
-  internal val engagement = EngagementController(scope, accountController::engagementSession, ::openAccountWorkspace)
+  internal val engagement = EngagementController(scope, accountController::engagementSession, ::openAccountWorkspace,
+      onAccepted = ::applyAcceptedEngagement)
 
   private val mutableImmersiveBrowseCommands = MutableSharedFlow<ImmersiveBrowseCommand>(extraBufferCapacity = 1)
   private var playbackRequestId = 0L
@@ -854,6 +855,18 @@ class ViriViriAppState(
     val next = selected.withPart(part)
     mutableState.value = current.copy(selected = next)
     startPlaybackResolution(next)
+  }
+
+  private fun applyAcceptedEngagement(id: EngagementIdentity, before: EngagementRelation, after: EngagementRelation) {
+    val account = accountController.state.value
+    val context = mutableVideoContext.value
+    if (mutableState.value.selected?.videoId != id.videoId || context.videoId != id.videoId ||
+        !context.detailsLoaded || account.account?.uid != id.uid || account.sessionRevision != id.revision) return
+    val likeDelta = (if (after.liked) 1 else 0) - (if (before.liked) 1 else 0)
+    val coinDelta = after.coins - before.coins
+    fun Long.adjust(delta: Int) = if (delta > 0 && this > Long.MAX_VALUE - delta) Long.MAX_VALUE else (this + delta).coerceAtLeast(0)
+    mutableVideoContext.value = context.copy(details = context.details.copy(
+        likes = context.details.likes?.adjust(likeDelta), coins = context.details.coins?.adjust(coinDelta)))
   }
 
   internal fun retryVideoContext() {

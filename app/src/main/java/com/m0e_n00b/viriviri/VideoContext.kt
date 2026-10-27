@@ -96,7 +96,9 @@ internal fun parseVideoContext(data: JSONObject): VideoContextDetails {
   }
   return VideoContextDetails(parts, season?.optString("title")?.takeIf { it.isNotBlank() }, sections, creator,
       (data.opt("aid") as? Number)?.let { runCatching { java.math.BigDecimal(it.toString()).longValueExact() }.getOrNull() }?.takeIf { it > 0 },
-      when (data.opt("copyright")?.toString()) { "1" -> 2; "2" -> 1; else -> null },
+      // PiliPlus: only reposts have a one-coin cap; absent copyright defaults to original.
+      // This runs only after a successful matching-BV view response, not on empty/loading state.
+      if (data.exactNonNegative("copyright") == 2L) 1 else 2,
       parseVideoDescription(data),
       data.exactNonNegative("pubdate")?.takeIf { it > 0 && it <= Long.MAX_VALUE / 1000 },
       data.optJSONObject("stat")?.exactNonNegative("view"),

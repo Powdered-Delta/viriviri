@@ -1,0 +1,2 @@
+Checked 359 identifiers against implementation roots. New unresolved: []
+Existing baseline unresolved: ['IsdkPanelDimensions', 'OUTER_DISMISS_SUPPRESSION_MS', 'PinyinCandidates', 'StageApplyResult', 'StageCoordinator', 'StageFrame', 'StageInput', 'StageLayout', 'StageRenderer', 'onStageTriggerHeld', 'solveStageLayout', 'videoSurface', 'window_2d']

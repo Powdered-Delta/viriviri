@@ -45,7 +45,8 @@ internal data class EngagementState(
 /** One bounded current-video workspace. All callbacks carry the displayed identity and resumed-host lease. */
 internal class EngagementController(private val scope: CoroutineScope,
     private val session: () -> EngagementSession?, private val login: () -> Unit,
-    private val api: BilibiliEngagementApi = BilibiliEngagementApi()) {
+    private val api: BilibiliEngagementApi = BilibiliEngagementApi(),
+    private val onAccepted: (EngagementIdentity, EngagementRelation, EngagementRelation) -> Unit = { _, _, _ -> }) {
   private val mutable = MutableStateFlow(EngagementState())
   val state = mutable.asStateFlow()
   private var generation = 0L
@@ -67,6 +68,45 @@ internal class EngagementController(private val scope: CoroutineScope,
   private val pending = mutableSetOf<String>()
   private val unknown = mutableSetOf<String>()
   private fun key(id: EngagementIdentity, action: String) = "${id.uid}:${id.aid}:$action"
+  private fun videoKey(id: EngagementIdentity) = "${id.uid}:${id.aid}"
+  private data class Receipt(val liked: Boolean? = null, val coins: Int? = null, val likedAt: Long = 0)
+  // Accepted writes survive view/host changes. A lagging GET must not undo code=0.
+  // Only touched fields are retained; unrelated favorite/like fields still follow fresh reads.
+  private val accepted = linkedMapOf<String, Receipt>()
+  private val unknownCoinTargets = mutableMapOf<String, Int>()
+  private fun rememberAccepted(id: EngagementIdentity, action: String, before: EngagementRelation, after: EngagementRelation) {
+    if (action !in setOf("like", "coin")) return
+    val k = videoKey(id)
+    val old = accepted.remove(k) ?: Receipt()
+    accepted[k] = when (action) {
+      "like" -> old.copy(liked = after.liked, likedAt = System.nanoTime())
+      else -> old.copy(coins = after.coins,
+          liked = if (after.liked != before.liked) after.liked else old.liked,
+          likedAt = if (after.liked != before.liked) System.nanoTime() else old.likedAt)
+    }
+    while (accepted.size > 16) accepted.remove(accepted.keys.first())
+  }
+  private fun mergeAccepted(id: EngagementIdentity, actual: EngagementRelation): EngagementRelation {
+    val k = videoKey(id)
+    val receipt = accepted[k] ?: return actual
+    // Short grace for reversible likes; later fresh reads can reflect changes in other clients.
+    // Coins cannot be undone: never lower a confirmed donated count with an older read.
+    val remaining = receipt.copy(
+        liked = receipt.liked?.takeIf { it != actual.liked && System.nanoTime() - receipt.likedAt < 30_000_000_000L },
+        coins = receipt.coins?.takeIf { it > actual.coins })
+    if (remaining.liked == null && remaining.coins == null) accepted.remove(k) else accepted[k] = remaining
+    return actual.copy(liked = remaining.liked ?: actual.liked, coins = remaining.coins ?: actual.coins)
+  }
+  private fun patchRelation(current: EngagementRelation?, target: EngagementRelation?, action: String): EngagementRelation? {
+    if (target == null) return current
+    if (current == null) return target
+    return when (action) {
+      "like" -> current.copy(liked = target.liked)
+      "coin" -> current.copy(coins = target.coins, liked = current.liked || target.liked)
+      "favorite" -> current.copy(favorite = target.favorite)
+      else -> current
+    }
+  }
   fun bind(videoId: String?, details: VideoContextDetails, account: AccountUiState) {
     val aid = details.aid
     val old = state.value.identity
@@ -92,6 +132,7 @@ internal class EngagementController(private val scope: CoroutineScope,
   fun claimEntry(id: EngagementIdentity, admitted: () -> Boolean): EngagementView? =
       if (!visible && current(id) && admitted()) EngagementView(id, ++leaseId, state.value.window, EngagementMode.OVERVIEW).also {
         entryAdmission = admitted; entryView = it
+        if (id.uid != null && !state.value.relationLoading) refreshRelation(id)
       } else null
   fun release(value: EngagementView) {
     if (view == value) { view = null; viewAdmission = { false } }
@@ -139,6 +180,8 @@ internal class EngagementController(private val scope: CoroutineScope,
     if (state.value.mode == EngagementMode.COMMENTS) loadComments(id, reset = true)
   }
   private fun refreshRelation(id: EngagementIdentity) {
+    // A re-entered host may claim while a sent POST still owns this video's result.
+    if (listOf("like", "coin", "favorite").any { key(id, it) in pending }) return
     val auth = capture(id) ?: return
     val request = ++relationRequest
     val canReconcile = pending.isEmpty()
@@ -149,10 +192,16 @@ internal class EngagementController(private val scope: CoroutineScope,
         val result = api.relation(id.aid, id.videoId, auth)
         if (current(id) && request == relationRequest) {
           val reconciledLike = canReconcile && pending.isEmpty() && unknown.remove(key(id, "like"))
-          val uncertainCoin = canReconcile && pending.isEmpty() && key(id, "coin") in unknown
-          mutable.value = state.value.copy(relation = result, relationError = null,
-              message = when { uncertainCoin -> "投币结果仍待确认，已读取当前记录；可在投币入口处理异常。"; reconciledLike -> "已同步当前点赞状态"; else -> state.value.message },
-              reconciled = state.value.reconciled + if (canReconcile && pending.isEmpty() && key(id,"coin") in unknown) setOf("coin") else emptySet())
+          val coinKey = key(id, "coin")
+          val coinTarget = unknownCoinTargets[coinKey]
+          val reconciledCoin = canReconcile && pending.isEmpty() && coinKey in unknown &&
+              coinTarget != null && result.coins >= coinTarget
+          if (reconciledCoin) { unknown.remove(coinKey); unknownCoinTargets.remove(coinKey) }
+          val uncertainCoin = coinKey in unknown
+          mutable.value = state.value.copy(relation = mergeAccepted(id, result), relationError = null,
+              message = when { uncertainCoin -> "投币结果仍待确认，已读取当前记录；不会重复提交。"; reconciledCoin -> "已同步投币记录"; reconciledLike -> "已同步当前点赞状态"; else -> state.value.message },
+              reconciled = if (!uncertainCoin) state.value.reconciled - "coin" else
+                state.value.reconciled + if (canReconcile && pending.isEmpty()) setOf("coin") else emptySet())
           syncLocks(id)
         }
       } catch (e: CancellationException) { throw e }
@@ -255,8 +304,8 @@ internal class EngagementController(private val scope: CoroutineScope,
         unknown = actions.filter { key(id,it) in unknown }.toSet())
   }
   private fun write(value: EngagementView, action: String,
-      optimisticRelation: EngagementRelation? = null, acceptedRelation: EngagementRelation? = null,
-      block: suspend (EngagementIdentity, EngagementSession) -> Unit) {
+      optimisticRelation: EngagementRelation? = null, coinTarget: Int? = null, likeTarget: Boolean? = null,
+      block: suspend (EngagementIdentity, EngagementSession) -> EngagementRelation?) {
     if (!valid(value)) return
     val id = value.identity
     if (id.uid == null) { login(); return }
@@ -289,18 +338,30 @@ internal class EngagementController(private val scope: CoroutineScope,
           ++commentRequest; commentsJob?.cancel()
           mutable.value = state.value.copy(commentsLoading = false)
         }
-        block(id, auth)
-        synchronize = true
+        val result = block(id, auth)
+        if (before.relation != null && result != null) rememberAccepted(id, action, before.relation, result)
+        // Like/coin code=0 owns local state, as in PiliPlus; do not immediately undo it
+        // with an eventually-consistent archive/relation read. Favorites/comments still reread.
+        synchronize = action !in setOf("like", "coin")
         if (current(id)) {
+          val relation = patchRelation(state.value.relation, result, action)
+          if (before.relation != null && relation != null && action in setOf("like", "coin")) onAccepted(id, before.relation, relation)
           mutable.value = state.value.copy(
-              relation = acceptedRelation ?: state.value.relation,
-              message = when (action) { "like" -> if (state.value.relation?.liked == true) "已点赞" else "已取消点赞"; "coin" -> "投币成功"; "favorite" -> "收藏夹已保存"; "comment" -> "评论已提交，正在读取列表"; else -> "操作已完成" },
+              relation = relation,
+              message = when (action) { "like" -> if (relation?.liked == true) "已点赞" else "已取消点赞"; "coin" -> if (likeTarget == true && relation?.liked != true) "投币成功，同时点赞未生效" else "投币成功"; "favorite" -> "收藏夹已保存"; "comment" -> "评论已提交，正在读取列表"; else -> "操作已完成" },
               commentMessage = if (action == "comment") "评论已提交，正在读取列表" else if (action == "delete") "评论已删除" else state.value.commentMessage,
               completed = state.value.completed + 1, completedAction = action,
               draft = if (action == "comment") "" else state.value.draft)
         }
       } catch (e: EngagementUnknown) {
         unknown += key; synchronize = true
+        if (action == "coin" && coinTarget != null) unknownCoinTargets[key] = coinTarget
+        // The fresh read must be allowed to settle an uncertain new like/unlike,
+        // rather than being masked by the previous accepted like receipt.
+        if (likeTarget != null) accepted[videoKey(id)]?.let { receipt ->
+          if (receipt.coins == null) accepted.remove(videoKey(id))
+          else accepted[videoKey(id)] = receipt.copy(liked = null)
+        }
         if (current(id)) mutable.value = state.value.copy(
             relation = if (optimisticRelation != null) before.relation else state.value.relation,
             message = "网络未返回明确结果，正在自动同步；不会重复提交。",
@@ -320,7 +381,8 @@ internal class EngagementController(private val scope: CoroutineScope,
           if (action in setOf("like", "coin", "favorite")) refreshRelation(id)
           if (action == "favorite") loadFolders(id)
           if (action in setOf("comment", "delete")) loadComments(id, reset = true)
-        } else if (synchronize) {
+        } else if (!current(id)) {
+          // Also recover a re-entered identity whose read was deferred while this POST ran.
           // An old completion only triggers fresh reads for the active identity; never publish its payload.
           state.value.identity?.takeIf { it.uid == id.uid && it.aid == id.aid }?.let { active ->
             refreshRelation(active)
@@ -333,12 +395,20 @@ internal class EngagementController(private val scope: CoroutineScope,
   fun like(value: EngagementView) {
     val relation = state.value.relation
     if (value.identity.uid != null && (relation == null || state.value.relationLoading || state.value.relationError != null)) return
-    write(value, "like", optimisticRelation = relation?.copy(liked = !relation.liked)) { id, auth -> api.like(id.aid, !relation!!.liked, auth) }
+    val target = relation?.copy(liked = !relation.liked)
+    write(value, "like", optimisticRelation = target, likeTarget = target?.liked) { id, auth ->
+      api.like(id.aid, !relation!!.liked, auth)
+      target
+    }
   }
-  fun coin(value: EngagementView, amount: Int) {
+  fun coin(value: EngagementView, amount: Int, withLike: Boolean = false) {
     val s = state.value
     if (s.relation == null || s.relationLoading || s.relationError != null || s.coinLimit == null || amount !in 1..(s.coinLimit - s.relation.coins)) return
-    write(value, "coin", acceptedRelation = s.relation.copy(coins = s.relation.coins + amount)) { id, auth -> api.coin(id.aid, amount, auth) }
+    val target = s.relation.coins + amount
+    write(value, "coin", coinTarget = target, likeTarget = true.takeIf { withLike }) { id, auth ->
+      val liked = api.coin(id.aid, amount, withLike, auth)
+      s.relation.copy(coins = target, liked = s.relation.liked || liked)
+    }
   }
   fun favorite(value: EngagementView) {
     val s = state.value
@@ -346,20 +416,23 @@ internal class EngagementController(private val scope: CoroutineScope,
     val before = s.folders.filter { it.contains }.map { it.id }.toSet()
     val add = s.selectedFolders - before; val remove = before - s.selectedFolders
     if (add.isEmpty() && remove.isEmpty()) return
-    write(value, "favorite", acceptedRelation = s.relation?.copy(favorite = s.selectedFolders.isNotEmpty())) { id, auth -> api.saveFolders(id.aid, add, remove, auth) }
+    write(value, "favorite") { id, auth ->
+      api.saveFolders(id.aid, add, remove, auth)
+      s.relation?.copy(favorite = s.selectedFolders.isNotEmpty())
+    }
   }
   fun post(value: EngagementView) {
     val s = state.value; val text = s.draft.trim(); val target = s.replyTarget ?: s.root
     if (text.isEmpty() || text.length > 1000 || s.inputDisabled || !s.commentsLoaded || s.commentsLoading || s.commentsError != null) return
-    write(value, "comment") { id, auth -> api.post(id.aid, text, target, auth) }
+    write(value, "comment") { id, auth -> api.post(id.aid, text, target, auth); null }
   }
   fun delete(value: EngagementView, comment: VideoComment) {
     if (!valid(value) || comment.uid != value.identity.uid || state.value.comments.none { it == comment }) return
-    write(value, "delete") { id, auth -> api.delete(id.aid, comment, auth) }
+    write(value, "delete") { id, auth -> api.delete(id.aid, comment, auth); null }
   }
   fun acknowledgeCoin(value: EngagementView) {
     if (!valid(value) || "coin" !in state.value.reconciled || state.value.relationLoading || state.value.relationError != null || state.value.relation == null) return
-    unknown.remove(key(value.identity,"coin")); syncLocks(value.identity)
+    unknown.remove(key(value.identity,"coin")); unknownCoinTargets.remove(key(value.identity,"coin")); syncLocks(value.identity)
     mutable.value = state.value.copy(message = "已结束此次未确认投币；请仅在核对后发起新操作")
   }
   fun acknowledgeComment(value: EngagementView) {

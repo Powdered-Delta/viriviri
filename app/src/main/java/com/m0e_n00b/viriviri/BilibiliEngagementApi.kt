@@ -144,8 +144,15 @@ internal class BilibiliEngagementApi {
   suspend fun like(aid: Long, on: Boolean, session: EngagementSession) {
     request("/x/web-interface/archive/like", mapOf("aid" to "$aid", "like" to if (on) "1" else "2"), session, true)
   }
-  suspend fun coin(aid: Long, amount: Int, session: EngagementSession) {
-    request("/x/web-interface/coin/add", mapOf("aid" to "$aid", "multiply" to "$amount", "select_like" to "0"), session, true)
+  /** Code 0 accepts the donation; an explicit data.like=false must not invent a successful like. */
+  suspend fun coin(aid: Long, amount: Int, withLike: Boolean, session: EngagementSession): Boolean {
+    val response = request("/x/web-interface/coin/add", mapOf("aid" to "$aid", "multiply" to "$amount",
+        "select_like" to if (withLike) "1" else "0"), session, true)
+    return when (val liked = response.optJSONObject("data")?.opt("like")) {
+      is Boolean -> liked
+      null, JSONObject.NULL -> withLike
+      else -> false // Malformed optional feedback must not fabricate a successful like.
+    }
   }
   suspend fun saveFolders(aid: Long, add: Set<Long>, remove: Set<Long>, session: EngagementSession) {
     request("/x/v3/fav/resource/batch-deal", mapOf("resources" to "$aid:2", "add_media_ids" to add.joinToString(","),

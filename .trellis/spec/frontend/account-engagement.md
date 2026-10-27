@@ -12,6 +12,10 @@ EngagementEntry -> EngagementController.claimEntry / prepareEntry / like / coin 
 openEngagementCanvas -> EngagementScreen. The detail lease is exclusive and lifecycle-bound.
 Account owner alone provides EngagementSession. VideoContextDetails carries real
 aid and nullable coinLimit from a matching BV view response.
+EngagementController.coin(view, amount, withLike=false) captures the expected cumulative
+count; BilibiliEngagementApi.coin(aid, amount, withLike, session): Boolean returns the
+accepted like feedback. onAccepted(identity, before, after) updates existing current-BV
+statistics through ViriViriAppState.applyAcceptedEngagement, only for matching UID/revision.
 
 ## 3. Contracts
 - Bind identity to BV, positive aid, actual account UID, sessionRevision and page
@@ -32,8 +36,14 @@ aid and nullable coinLimit from a matching BV view response.
 - EngagementView leases require a RESUMED host and current identity, mode, window
   and visibility. Revoke synchronously on closing; restore measured scroll before
   publishing a new host's positions. Late host and old-row callbacks cannot act.
-- Read relation only from actual like/coin/favorite fields. Coins require known
-  copyright cap minus actual donated count, choose amount explicitly, select_like=0.
+- Read relation only from actual like/coin/favorite fields. A successful matching-BV
+  view response determines cap like PiliPlus: copyright=2 means one, otherwise two
+  (including absent copyright); keep displayed copyright nullable instead of inventing
+  an original/repost label. Missing view metadata remains unavailable with details retry.
+  Subtract actual donated count; choose amount explicitly. The local coin selector
+  defaults simultaneous like off; pass select_like=1 only when explicitly selected.
+  Respect an explicit data.like=false; absent data.like follows the reference's
+  accepted requested-like result. Never send a separate automatic like POST.
   Reject fractional/malformed status, counters and IDs rather than coercing to zero.
   Folder membership needs complete per-video list with unique IDs and explicit fav_state. Compute
   add/remove from captured loaded baseline only; no create/delete folders.
@@ -59,10 +69,20 @@ aid and nullable coinLimit from a matching BV view response.
   Token each replaceable read; a canceled read cannot settle a newer loading state.
   Reads started during a pending write cannot reconcile its eventual unknown result.
   Invalidate relation/folder read tokens before writing; start fresh automatic reads
-  only after pending release on success or UNKNOWN. Old completions can trigger
-  fresh active-identity reads but cannot publish old payloads. Normal paths expose
-  no refresh/check/acknowledgment workflow. Coin/comment/delete uncertainty
-  requires a fresh read and exceptional owner acknowledgment, never automatic resend.
+  only after pending release on UNKNOWN or favorite/comment success. Confirmed
+  like/coin success updates touched fields immediately and does not start an eager
+  read that could undo code=0. At most 16 actor/aid receipts survive host/video changes:
+  mask stale likes for 30 seconds, and never lower accepted donated counts; discard
+  each field when a fresh read catches up. New uncertain like writes discard older
+  like receipts so the authoritative read can settle them. Host re-entry reads current
+  relation, but same-video pending writes defer that read until terminal completion.
+  Old completions can record their own receipt and trigger fresh active-identity reads
+  but cannot publish old payloads or aggregate deltas into another account/video.
+  Normal paths expose no refresh/check/acknowledgment workflow. Unknown coin reads
+  automatically clear uncertainty only when the actual donated count reaches the
+  captured pre-write count plus requested amount. Otherwise retain the fresh-read
+  plus exceptional owner acknowledgment boundary, never automatic resend.
+  Comment/delete uncertainty retains the existing explicit acknowledgment flow.
   A hot list omission does not prove comment failure; explain official-client check.
 
 ## 4. Error / Verification Matrix

@@ -1,0 +1,3 @@
+{"file": ".trellis/spec/frontend/account-engagement.md", "reason": "Identity, session, mutation and unknown-result contracts"}
+{"file": ".trellis/spec/frontend/component-guidelines.md", "reason": "Shared host UI ownership"}
+{"file": ".trellis/tasks/archive/2026-10/10-27-engagement-state-sync/prd.md", "reason": "Reference evidence, scope and manual acceptance"}

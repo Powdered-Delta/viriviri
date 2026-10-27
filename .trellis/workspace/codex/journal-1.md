@@ -299,3 +299,69 @@ Implemented P2 4/2/6/9 and profile follow/unfollow; comment-only left drawer, sh
 ### Next Steps
 
 - None - task complete
+
+
+## Session 9: UX-011 点赞投币状态同步与投币上限
+
+**Date**: 2026-10-27
+**Task**: UX-011 点赞投币状态同步与投币上限
+**Branch**: `codex/account-engagement`
+
+### Summary
+
+修复成功状态被滞后读取覆盖、PiliPlus投币上限及可选同时点赞；有界确认记录和未知投币目标核对。首轮Windows SkipTests构建通过，最终HEAD制品另存，待用户实机验收；未运行测试、未操作设备、未执行真实账号写操作。
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `bfe27d806f2afaf7930df03af5524bbeb0b01f8f` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
+
+
+## Session 10: UX-011 用户验收通过并归档
+
+**Date**: 2026-10-27
+**Task**: UX-011 用户验收通过并归档
+**Branch**: `codex/account-engagement`
+
+### Summary
+
+用户明确将dcebd622记为通过验收，已同步制品验收记录并归档UX-011任务；同时点赞已可选，一键三连记录为后续需求；原图和独立图片查看器未实现。仅文档，无构建、测试、设备或账号写操作。
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `dcebd622951f59472ca58f5f37f08cbf5bdf7cb8` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete

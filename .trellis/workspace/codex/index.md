@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 8
+- **Total Sessions**: 10
 - **Last Active**: 2026-10-27
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~301 | Active |
+| `journal-1.md` | ~367 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,8 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 10 | 2026-10-27 | UX-011 用户验收通过并归档 | `dcebd622951f59472ca58f5f37f08cbf5bdf7cb8` | `codex/account-engagement` |
+| 9 | 2026-10-27 | UX-011 点赞投币状态同步与投币上限 | `bfe27d806f2afaf7930df03af5524bbeb0b01f8f` | `codex/account-engagement` |
 | 8 | 2026-10-27 | P2 comments rich content and profile follow candidate | `e7109a8bfef1eb4512f7c5b77108054a0b5fed6e` | `codex/account-engagement` |
 | 7 | 2026-10-27 | P1 accepted; right rail empty-context default | `7251ff89` | `codex/account-engagement` |
 | 6 | 2026-10-27 | P1 candidate: workbench engagement and description | `d804b41405809522634e93180a0ba2cb9f68becc` | `codex/account-engagement` |
