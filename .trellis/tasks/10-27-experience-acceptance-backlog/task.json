@@ -2,7 +2,7 @@
   "id": "experience-acceptance-backlog",
   "name": "experience-acceptance-backlog",
   "title": "体验验收问题评估与后续排期",
-  "description": "P1 基本验收通过，新增 UX-011 点赞投币同步待办；授权 P2 原编号4/2/6/9，8及1暂缓",
+  "description": "P1基本通过且UX-011待办；P2 4/2/6/9及关注取关正在实现，8/1/10暂缓",
   "status": "planning",
   "dev_type": null,
   "scope": "experience-backlog",
@@ -27,11 +27,11 @@
   "relatedFiles": [
     "docs/experience-acceptance-backlog-2026-10-27.md"
   ],
-  "notes": "Latest user feedback supersedes blanket P1 acceptance: basically passed with like/coin synchronization residual UX-011. P2 first batch 4/2/6/9 authorized; assessment recorded in child; no implementation this turn. Additions owned by current conversation.",
+  "notes": "Current conversation owns P2 first batch 4/2/6/9 and authorized profile follow/unfollow. Comments only; video interaction sync UX-011 remains backlog. No tests/device/live writes.",
   "meta": {
     "p1_acceptance_status": "basically_accepted_with_UX011_residual",
     "addon_acceptance_status": "4237d890_built_pending_explicit_user_acceptance",
-    "p2_first_batch": "authorized_4_2_6_9_assessment_complete",
+    "p2_first_batch": "implementation_candidate_pending_build_and_user_acceptance",
     "deferred": "8 1 10"
   }
 }

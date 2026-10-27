@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 7
+- **Total Sessions**: 8
 - **Last Active**: 2026-10-27
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~268 | Active |
+| `journal-1.md` | ~301 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 8 | 2026-10-27 | P2 comments rich content and profile follow candidate | `e7109a8bfef1eb4512f7c5b77108054a0b5fed6e` | `codex/account-engagement` |
 | 7 | 2026-10-27 | P1 accepted; right rail empty-context default | `7251ff89` | `codex/account-engagement` |
 | 6 | 2026-10-27 | P1 candidate: workbench engagement and description | `d804b41405809522634e93180a0ba2cb9f68becc` | `codex/account-engagement` |
 | 5 | 2026-10-27 | Joint acceptance login and panel crash fixes | `0ca1a61` | `codex/account-engagement` |

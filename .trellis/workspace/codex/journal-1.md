@@ -266,3 +266,36 @@ Implementation prepared; final build/archive and add-on user acceptance tracked 
 ### Next Steps
 
 - Build/archive final HEAD, then await user acceptance of the add-on only. Other P2/P3 remain stopped.
+
+
+## Session 8: P2 comments rich content and profile follow candidate
+
+**Date**: 2026-10-27
+**Task**: P2 comments rich content and profile follow candidate
+**Branch**: `codex/account-engagement`
+
+### Summary
+
+Implemented P2 4/2/6/9 and profile follow/unfollow; comment-only left drawer, shared timestamps/emotes/pictures and real detail metadata. Precommit Windows SkipTests build and static checks passed. Final HEAD APK archive follows; user hardware/account acceptance pending. No tests, devices or real writes. UX-011/8/1/10 deferred.
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `e7109a8bfef1eb4512f7c5b77108054a0b5fed6e` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete

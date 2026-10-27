@@ -14,7 +14,7 @@ import androidx.activity.compose.setContent
 class MoviePanel : ComponentActivity() {
   override fun onCreate(savedInstanceBundle: Bundle?) {
     super.onCreate(savedInstanceBundle)
-    // UX: the original angled left panel remains video Detail in every Workbench route.
+    // UX: the original angled left panel owns Detail and its comment drawer.
     // The host passes its state explicitly; the panel itself must not reach for the singleton.
     setContent {
       ImmersiveLeftPanel(appState = ViriViriApplication.appState,

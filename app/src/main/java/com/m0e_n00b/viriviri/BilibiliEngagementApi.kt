@@ -26,7 +26,8 @@ internal class EngagementUnknown : Exception("操作结果未确认")
 internal data class EngagementRelation(val liked: Boolean, val coins: Int, val favorite: Boolean)
 internal data class FavoriteFolder(val id: Long, val title: String, val contains: Boolean)
 internal data class VideoComment(val id: Long, val root: Long, val uid: Long, val name: String,
-    val avatar: String?, val text: String, val created: Long?, val replies: Int?)
+    val avatar: String?, val text: String, val created: Long?, val replies: Int?,
+    val emotes: List<CommentEmote> = emptyList(), val pictures: List<CommentPicture> = emptyList())
 internal data class CommentPage(val comments: List<VideoComment>, val more: Boolean, val offset: String = "", val inputDisabled: Boolean = false, val inputHint: String? = null)
 
 /** Cookie-only web protocol. No app access_key, device fingerprint, redirects or POST retry. */
@@ -46,7 +47,8 @@ internal class BilibiliEngagementApi {
     URLEncoder.encode(it.key, "UTF-8") + "=" + URLEncoder.encode(it.value, "UTF-8")
   }
   private suspend fun request(path: String, fields: Map<String, String>, session: EngagementSession?,
-      write: Boolean = false): JSONObject = withContext(Dispatchers.IO) {
+      write: Boolean = false, referer: String = "https://www.bilibili.com/",
+      origin: String = "https://www.bilibili.com"): JSONObject = withContext(Dispatchers.IO) {
     val url = base + path + if (write || fields.isEmpty()) "" else "?" + encoded(fields)
     ensureActive()
     val form = if (write) encoded(fields + ("csrf" to (session ?: throw EngagementFailure("请先登录")).csrf(url))) else ""
@@ -58,8 +60,8 @@ internal class BilibiliEngagementApi {
         connection.connectTimeout = 15000; connection.readTimeout = 15000
         connection.instanceFollowRedirects = false
         connection.setRequestProperty("User-Agent", "Mozilla/5.0 AppleWebKit/537.36 Chrome/124.0.0.0 Safari/537.36")
-        connection.setRequestProperty("Referer", "https://www.bilibili.com/")
-        connection.setRequestProperty("Origin", "https://www.bilibili.com")
+        connection.setRequestProperty("Referer", referer)
+        connection.setRequestProperty("Origin", origin)
         session?.header(url)?.let { connection.setRequestProperty("Cookie", it) }
         if (write) {
           connection.requestMethod = "POST"; connection.doOutput = true
@@ -129,6 +131,15 @@ internal class BilibiliEngagementApi {
       val title = f.text("title") ?: throw EngagementFailure("收藏夹名称不完整，请刷新")
       add(FavoriteFolder(id, title, membership == 1L))
     } }
+  }
+  suspend fun userRelation(uid: Long, session: EngagementSession): Int {
+    val data = request("/x/relation", mapOf("fid" to "$uid"), session).getJSONObject("data")
+    return data.integer("attribute")?.takeIf { it in listOf(0L, 1L, 2L, 6L, 128L) }?.toInt()
+        ?: throw EngagementFailure("关注状态不完整，请重试")
+  }
+  suspend fun follow(uid: Long, on: Boolean, session: EngagementSession) {
+    request("/x/relation/modify", mapOf("fid" to "$uid", "act" to if (on) "1" else "2", "re_src" to "11"), session, true,
+        referer = "https://space.bilibili.com/$uid/", origin = "https://space.bilibili.com")
   }
   suspend fun like(aid: Long, on: Boolean, session: EngagementSession) {
     request("/x/web-interface/archive/like", mapOf("aid" to "$aid", "like" to if (on) "1" else "2"), session, true)
@@ -203,10 +214,12 @@ internal class BilibiliEngagementApi {
           (root != null && r.integer("root", true) != root) ||
           (root == null && r.has("root") && r.integer("root", true) != 0L))
         throw EngagementFailure("评论归属不匹配，请重试本页")
-      val text = r.optJSONObject("content")?.opt("message") as? String ?: throw EngagementFailure("评论正文不完整，请重试本页")
+      val content = r.optJSONObject("content") ?: throw EngagementFailure("评论正文不完整，请重试本页")
+      val text = content.opt("message") as? String ?: throw EngagementFailure("评论正文不完整，请重试本页")
       add(VideoComment(id, root ?: id, uid, m.text("uname").orEmpty(), m.text("avatar"), text,
           r.integer("ctime")?.takeIf { it in 1..(Long.MAX_VALUE / 1000) },
-          r.integer("rcount")?.takeIf { it in 0..Int.MAX_VALUE }?.toInt()))
+          r.integer("rcount")?.takeIf { it in 0..Int.MAX_VALUE }?.toInt(),
+          parseCommentEmotes(content), parseCommentPictures(content)))
     } }
     return CommentPage(comments.distinctBy { it.id }, more, nextOffset, disabled,
         control?.text(if (thread) "child_input_text" else "root_input_text"))

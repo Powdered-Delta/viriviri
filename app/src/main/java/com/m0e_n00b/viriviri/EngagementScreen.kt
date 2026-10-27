@@ -28,7 +28,8 @@ internal fun EngagementScreen(app: ViriViriAppState, palette: CinemaPalette) {
   val style = WorkbenchPanelStyle.fromPalette(palette)
   val lifecycle = LocalLifecycleOwner.current.lifecycle
   val id = s.identity
-  val selectedVideoId = app.state.value.selected?.videoId
+  val ui by app.state.collectAsState()
+  val selectedVideoId = ui.selected?.videoId
   key(id, s.window, s.mode) {
     val window = s.window
     val list = rememberLazyListState()
@@ -45,7 +46,10 @@ internal fun EngagementScreen(app: ViriViriAppState, palette: CinemaPalette) {
       }
       fun sync() {
         if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-          if (lease == null && id != null) lease = controller.claim(id)
+          if (lease == null && id != null) lease = controller.claim(id) {
+            lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && app.state.value.engagementOpen &&
+                app.state.value.selected?.videoId == id.videoId && !app.state.value.accountOpen && !app.state.value.profileOpen
+          }
         } else release()
       }
       val observer = LifecycleEventObserver { _, _ -> sync() }
@@ -75,7 +79,7 @@ internal fun EngagementScreen(app: ViriViriAppState, palette: CinemaPalette) {
       if (id == null && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) app.closeUnavailableEngagement(selectedVideoId)
       action { value ->
         controller.saveScroll(value, window, ListScrollPosition(list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset))
-        app.closeEngagement(value)
+        if (s.root != null) controller.thread(value, null) else app.closeEngagement(value)
       }
     }
     // Consume Back while restoring too, so the retained Viewer cannot navigate underneath the overlay.
@@ -83,19 +87,17 @@ internal fun EngagementScreen(app: ViriViriAppState, palette: CinemaPalette) {
     Surface(color = style.surface, modifier = Modifier.fillMaxSize()) {
       Column(Modifier.fillMaxSize().padding(12.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-          TextButton(onClick = close) { Text("返回视频", color = style.text) }
+          TextButton(onClick = close) { Text(if (s.root != null) "返回全部评论" else "返回详情", color = style.text) }
           TextButton(enabled = active != null && s.busy.isEmpty(), onClick = { action(controller::refresh) }) { Text("刷新评论", color = style.text) }
         }
         LazyColumn(state = list, modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
           item(key = "status") {
             Column {
               if (id == null) Text("视频标识尚未加载，请返回并重试视频详情。", color = style.text)
-              if (id != null && id.uid == null) TextButton(onClick = { action { app.openEngagementLogin(it) } }) { Text("登录后使用互动功能", color = style.text) }
-              if (s.busy.isNotEmpty()) Text("正在提交，请勿重复操作…", color = style.secondaryText)
-              s.message?.let { Text(it, color = style.text) }
-              if (s.unknown.isNotEmpty()) Text("有操作结果未确认。请先刷新并核对实际状态，不能直接重发。", color = style.text)
-              if (s.relationLoading) Text("正在加载互动状态…", color = style.secondaryText)
-              s.relationError?.let { Text(it, color = style.text) }
+              if (id != null && id.uid == null) TextButton(onClick = { action { app.openEngagementLogin(it) } }) { Text("登录后发表评论", color = style.text) }
+              if (s.busy.any { it in setOf("comment", "delete") }) Text("正在提交评论操作…", color = style.secondaryText)
+              s.commentMessage?.let { Text(it, color = style.text) }
+              if (s.unknown.any { it in setOf("comment", "delete") }) Text("有评论操作结果未确认，正在读取列表；不会直接重发。", color = style.text)
             }
           }
           when (s.mode) {
@@ -104,7 +106,8 @@ internal fun EngagementScreen(app: ViriViriAppState, palette: CinemaPalette) {
               item(key = "thread-header") {
                 Column {
                   s.root?.let { root ->
-                    Text("${root.name}：${root.text}", color = style.text)
+                    Text(root.name, color = style.text)
+                    CommentBody(root, app, palette, id?.videoId)
                     TextButton(onClick = { action { controller.thread(it, null) } }) { Text("返回全部评论", color = style.text) }
                   }
                   if (s.commentsLoaded && s.comments.isEmpty()) Text("暂无评论", color = style.text)
@@ -119,7 +122,7 @@ internal fun EngagementScreen(app: ViriViriAppState, palette: CinemaPalette) {
                       comment.created?.let { created -> Text(java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.CHINA).format(java.util.Date(created * 1000)), color = style.secondaryText) }
                     }
                   }
-                  Text(comment.text, color = style.text)
+                  CommentBody(comment, app, palette, id?.videoId)
                   Row {
                     TextButton(onClick = { action { controller.reply(it, comment) } }) { Text("回复", color = style.text) }
                     if (s.root == null && comment.replies != 0) TextButton(onClick = { action { controller.thread(it, comment) } }) { Text(comment.replies?.let { "查看 $it 条回复" } ?: "查看回复", color = style.text) }

@@ -37,10 +37,9 @@ internal fun VideoDescription(app: ViriViriAppState, palette: CinemaPalette) {
         context.details.description.isNullOrBlank() -> Text(stringResource(R.string.detail_no_description), color = style.secondaryText)
         else -> {
           val text = context.details.description.orEmpty()
-          Text(text, color = style.secondaryText,
+          VideoRichText(text, app, palette, context.videoId,
               modifier = if (expanded) Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState()) else Modifier,
               maxLines = if (expanded) Int.MAX_VALUE else 5,
-              overflow = TextOverflow.Ellipsis,
               onTextLayout = { if (!expanded) overflows = it.hasVisualOverflow })
           if (expanded || overflows) TextButton(onClick = { expanded = !expanded }) {
             Text(if (expanded) "收起简介" else "展开简介", color = style.text)

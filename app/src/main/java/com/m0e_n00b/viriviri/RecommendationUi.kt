@@ -131,8 +131,10 @@ fun RecommendationContent(
     onDismissWorkbench: (() -> Unit)? = null,
 ) {
   Box(modifier = Modifier.fillMaxSize()) {
+    // Immersive comments live in the left rail. Only the 2D viewer owns this overlay.
+    val commentsHere = state.engagementOpen && showViewerContent
     // Retain the 2D decoder output while account or profile UI covers it.
-    if ((!state.accountOpen && !state.profileOpen && !state.engagementOpen) || (showPlayer && showViewerContent && state.destination == ViriViriDestination.VIEWER)) {
+    if ((!state.accountOpen && !state.profileOpen && !commentsHere) || (showPlayer && showViewerContent && state.destination == ViriViriDestination.VIEWER)) {
       when (state.destination) {
         ViriViriDestination.RECOMMENDATIONS ->
             CenterContentWorkspace(
@@ -157,7 +159,7 @@ fun RecommendationContent(
         }
       }
     }
-    if (state.engagementOpen) {
+    if (commentsHere) {
       EngagementScreen(appState, palette)
     }
     if (state.profileOpen) {
@@ -815,6 +817,7 @@ private fun Viewer(state: ViriViriUiState, appState: ViriViriAppState, showPlaye
     Text(state.selected?.title ?: "Selected video", color = Color.White)
     state.error?.let { Text(it, color = Color(0xFFFFB4AB)) }
     if (showPlayer) PlayerOutput(appState.playerSession)
+    VideoMetadata(appState, CinemaPalette.DARK)
     VideoDescription(appState, CinemaPalette.DARK)
   }
 }

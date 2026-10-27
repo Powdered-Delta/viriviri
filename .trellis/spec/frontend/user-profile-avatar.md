@@ -126,3 +126,11 @@ video-detail owner; render authorName only as presentation.
 Wrong: replace Viewer with profile and create a fresh player on Back.
 Correct: retain output under overlay and let existing PlayerSession handle only
 explicit upload selection.
+## Profile follow action
+
+CreatorProfileEntry and UserProfileScreen share FollowButton / FollowController; comment
+UI never hosts that action. Stable target UID plus actual actor UID/session revision own
+relation state. Own profile hides follow, anonymous invokes account UI, unfollow confirms.
+Do not change profile list generations/return windows when relation changes, and do not
+invent follower totals from a local toggle. See account-engagement.md for write admission,
+unknown outcomes, reference endpoints and the bounded relation read cache.

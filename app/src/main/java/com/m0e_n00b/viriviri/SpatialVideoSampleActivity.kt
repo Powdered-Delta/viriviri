@@ -1197,8 +1197,10 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
       canvasHandler.post { traceStageInputTargets() }
       // Retained profile/login routes must be visible immediately after host handoff.
       // Do not apply Quiet Watch first: its slot callback closes account content.
-      if (ViriViriApplication.appState.state.value.let { it.selected == null || it.profileOpen || it.accountOpen || it.engagementOpen }) {
+      if (ViriViriApplication.appState.state.value.let { it.selected == null || it.profileOpen || it.accountOpen }) {
         dispatchPlaybackCanvas(PlaybackCanvasEvent.OpenBrowse)
+      } else if (ViriViriApplication.appState.state.value.engagementOpen) {
+        dispatchPlaybackCanvas(PlaybackCanvasEvent.OpenPlayback)
       } else immersivePlaybackCanvasHost.applyInitialState()
       setMrMode(scene.isSystemPassthroughEnabled())
       isFirstReadyDone = true
@@ -1732,8 +1734,10 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
     else requestProductionStageFrame()
     if (::immersivePlaybackCanvasHost.isInitialized) {
       // Retain the profile (or its anonymous login entry) across host handoff.
-      if (ViriViriApplication.appState.state.value.let { it.profileOpen || it.accountOpen || it.engagementOpen }) {
+      if (ViriViriApplication.appState.state.value.let { it.profileOpen || it.accountOpen }) {
         dispatchPlaybackCanvas(PlaybackCanvasEvent.OpenBrowse)
+      } else if (ViriViriApplication.appState.state.value.engagementOpen) {
+        dispatchPlaybackCanvas(PlaybackCanvasEvent.OpenPlayback)
       } else immersivePlaybackCanvasHost.applyCurrentState()
     }
   }
@@ -2057,9 +2061,11 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
   internal fun openEngagementCanvas(identity: EngagementIdentity, mode: EngagementMode) {
     if (!engagementHostResumed || stageClosed || isFinishing || isDestroyed) return
     val app = ViriViriApplication.appState
+    if (!::immersiveWorkbenchHost.isInitialized ||
+        WorkbenchModule.DETAIL_RAIL !in ImmersiveWorkbenchReducer.modules(immersiveWorkbenchHost.state) ||
+        app.state.value.accountOpen || app.state.value.profileOpen) return
     if (!app.openEngagement(identity, mode)) return
-    immersiveBrowseSession = ImmersiveBrowseSessionReducer.open(app.state.value.selected?.videoId)
-    dispatchPlaybackCanvas(PlaybackCanvasEvent.OpenBrowse)
+    // The already-visible detail rail owns the drawer; center content and canvas route stay intact.
   }
 
   fun openCreatorProfileCanvas() {
@@ -2126,8 +2132,8 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
     Log.d(WORKBENCH_TRACE_TAG, "applyPlaybackCanvasSlots slots=$visibleSlots")
     if (::immersiveWorkbenchHost.isInitialized) immersiveWorkbenchHost.applyCanvasSlots(visibleSlots)
     val appState = ViriViriApplication.appState
-    if (PanelSlot.BROWSE !in visibleSlots) { appState.closeAccountWorkspace(); appState.hideEngagement() }
-    if (PanelSlot.BROWSE !in visibleSlots && PanelSlot.TRANSPORT in visibleSlots && appState.state.value.selected != null) {
+    if (PanelSlot.BROWSE !in visibleSlots) appState.closeAccountWorkspace()
+    if (PanelSlot.BROWSE !in visibleSlots && PanelSlot.TRANSPORT in visibleSlots && appState.state.value.selected != null && !appState.state.value.engagementOpen) {
       appState.openWorkbenchEmpty()
     }
   }
@@ -2135,6 +2141,7 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
   private fun applyWorkbenchModules(visibleModules: Set<WorkbenchModule>) {
     Log.d(WORKBENCH_TRACE_TAG, "applyWorkbenchModules modules=$visibleModules")
     if (!::spatialPanelVisibilityController.isInitialized) return
+    if (WorkbenchModule.DETAIL_RAIL !in visibleModules) ViriViriApplication.appState.hideEngagement()
     val moduleEntities =
         mapOf(
             WorkbenchModule.NAVIGATION to Entity(R.id.mr_panel),

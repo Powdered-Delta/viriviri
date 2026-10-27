@@ -1,9 +1,10 @@
 # Account Engagement
 
 ## 1. Scope / Trigger
-Like/unlike, coins, membership in existing favorite folders, plain text top/thread
-comments, replies and deletion of own comments. Shared 2D/immersive UI. No follows,
-comment voting, media upload, private messages or folder management.
+Like/unlike, coins, membership in existing favorite folders, rich text top/thread
+comments, replies and deletion of own comments. Shared 2D/immersive UI. Follow/unfollow
+belongs to FollowController and profile actions, not the comment component. No comment
+voting, media upload, private messages or folder management.
 
 ## 2. Signatures
 EngagementEntry -> EngagementController.claimEntry / prepareEntry / like / coin / favorite
@@ -22,8 +23,10 @@ aid and nullable coinLimit from a matching BV view response.
   a deferred operation. Session strings redact credentials.
 - Like toggles directly in the existing detail strip/Viewer, with optimistic relation
   feedback and explicit-rejection rollback. Coins/favorites expand bounded inline
-  selectors in that same view; no generic action-form route. Comments retain their
-  center overlay. Use semantic Material icons and palette colors. Overlay routes are
+  selectors in that same view; no generic action-form route. Comments replace content
+  in the existing left detail rail in immersive mode, and keep the Viewer overlay in 2D.
+  The shared comment component must never include video like/coin/favorite controls or
+  display their relation loading/errors. Center content does not mount a second comment view. Use semantic Material icons and palette colors. Overlay routes are
   mutually exclusive. No scene entity, panel registration, Surface or player is
   introduced. Retain inherited profile return UID/window/scroll and media output.
 - EngagementView leases require a RESUMED host and current identity, mode, window
@@ -114,3 +117,31 @@ the asynchronous identity binder alone are too late to revoke an old callback.
 Release/rebind/open-comment clears both the lease and its captured predicate.
 Manual rapid-BV/route/background switching must verify no stale action is sent;
 no automated tests or device execution are authorized in this task.
+
+## P2 rich comments and profile follow
+
+VideoRichText is shared by description and comments. Parse bounded HTTP emote/picture
+metadata without inventing media; unknown emotes remain readable source text. Per comment:
+48 emote definitions, 9 pictures; commentImages uses the existing 24-entry ref-counted
+sampled loader. No animated GIF or new preview panel. Timestamp clicks carry BV/cid/request
+identity through ViriViriAppState.seekText, reject unresolved or out-of-duration positions,
+and use the existing PlayerSession; no new player/output or playback-branch dependency.
+
+EngagementController.claim requires a live RESUMED/route/video predicate, rechecked before
+mutation bytes. Hide invalidates immediately; comment Back restores the parent thread first,
+then closes only the drawer. ImmersiveLeftPanel retains its detail scroll while replaced.
+No BROWSE requirement for comments: actual detail module visibility owns dismissal; retain
+comments on 2D-to-immersive handoff with OpenPlayback instead of opening center content.
+Account changes rebuild comment mode and rows, never retain old-account drafts or media.
+
+FollowButton belongs to CreatorProfileEntry/UserProfileScreen. Hide on own UID, anonymous
+uses existing login, unfollow needs explicit confirmation, blocked targets are not silently
+unblocked. Protocol: reference userRelation GET /x/relation?fid; relationMod POST
+/x/relation/modify, act=1/2 and re_src=11, original cookie session and CSRF, space origin.
+Do not copy browser fingerprints or introduce access_key/session alternatives.
+FollowController binds target/actor/session revision; final write admission rechecks visible
+host and route/UID immediately before bytes. Ref-counted reads cancel without visible owners,
+16 cold states maximum. One follow write globally; never cancel a sent write on host change.
+At most 32 expected actor-target outcomes survive read/session eviction; new reads only clear
+an unresolved expectation when actual relation matches. Explicit failure remains visible;
+unknown is never automatically resent. No real requests during agent verification.

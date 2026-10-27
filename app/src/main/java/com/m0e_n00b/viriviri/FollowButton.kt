@@ -1,0 +1,68 @@
+package com.m0e_n00b.viriviri
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.material.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.m0e_n00b.spatialworkbench.compose.WorkbenchPanelStyle
+import com.m0e_n00b.spatialworkbench.core.CinemaPalette
+
+/** Profile action only. Caller provides a live UID/route predicate for final protocol admission. */
+@Composable
+internal fun FollowButton(app: ViriViriAppState, uid: Long, palette: CinemaPalette, admitted: () -> Boolean) {
+  val account by app.accountController.state.collectAsState()
+  val states by app.follows.states.collectAsState()
+  val lifecycle = LocalLifecycleOwner.current.lifecycle
+  val style = WorkbenchPanelStyle.fromPalette(palette)
+  val actor = account.account?.uid
+  if (uid <= 0 || actor == uid) return
+  val allowed = admitted()
+  val key = actor?.let { FollowKey(uid, it, account.sessionRevision) }
+  val liveAdmission by rememberUpdatedState(admitted)
+  androidx.compose.runtime.key(key, allowed) {
+    var confirm by remember { mutableStateOf(false) }
+    DisposableEffect(key, allowed, lifecycle) {
+      var release: (() -> Unit)? = null
+      fun sync() {
+        if (key != null && allowed && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+          if (release == null) release = app.follows.acquire(key)
+        } else { release?.invoke(); release = null }
+      }
+      val observer = LifecycleEventObserver { _, _ -> sync() }
+      lifecycle.addObserver(observer); sync()
+      onDispose { lifecycle.removeObserver(observer); release?.invoke() }
+    }
+    val value = states[key]
+    fun active() = liveAdmission() && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+    Column {
+      Button(enabled = allowed && (actor == null || (value?.attribute != null && !value.loading && !value.busy && value.error == null && !value.uncertain && value.attribute != 128)),
+          onClick = {
+            if (active()) {
+              if (actor == null) app.openAccountWorkspace()
+              else if (value?.following == true) confirm = true
+              else if (key != null) app.follows.change(key, true) { active() }
+            }
+          }, colors = ButtonDefaults.buttonColors(backgroundColor = style.accent, contentColor = style.accentContent)) {
+        Icon(if (value?.following == true) Icons.Default.Check else Icons.Default.PersonAdd, contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(when { actor == null -> "登录后关注"; value?.busy == true -> "正在提交…"; value?.loading == true || value == null -> "读取关注状态…";
+          value.attribute == 128 -> "已拉黑"; value.uncertain -> "关系待同步"; value.following -> if (value.attribute == 6) "已互关" else "已关注"; else -> "关注" })
+      }
+      if (confirm && key != null) Row {
+        TextButton(onClick = { if (active()) { confirm = false; app.follows.change(key, false) { active() } } }) { Text("确认取消关注", color = style.text) }
+        TextButton(onClick = { confirm = false }) { Text("保留关注", color = style.text) }
+      }
+      value?.message?.let { Text(it, color = style.secondaryText) }
+      value?.error?.let { Text(it, color = style.secondaryText) }
+      if (key != null && (value?.error != null || value?.uncertain == true)) TextButton(enabled = value?.busy != true && value?.loading != true,
+          onClick = { if (active()) app.follows.refresh(key) }) { Text("重试读取关注状态", color = style.text) }
+    }
+  }
+}

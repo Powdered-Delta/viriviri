@@ -34,9 +34,14 @@ internal fun ImmersiveLeftPanel(
     onOpenEngagement: ((EngagementIdentity, EngagementMode) -> Unit)? = null,
 ) {
   val state by appState.state.collectAsState()
-  // UX: the original angled left panel is always Detail; Search and VideoList belong to CenterContentPanel.
-  ImmersiveVideoDetailPanel(selected = state.selected, palette = palette, appState = appState,
-      onOpenCreator = onOpenCreator, onReturnProfile = onReturnProfile, onOpenEngagement = onOpenEngagement)
+  val detailScroll = androidx.compose.runtime.remember(state.selected?.videoId) { androidx.compose.foundation.ScrollState(0) }
+  if (state.engagementOpen && !state.accountOpen && !state.profileOpen) {
+    EngagementScreen(appState, palette)
+  } else {
+    ImmersiveVideoDetailPanel(selected = state.selected, palette = palette, appState = appState,
+        onOpenCreator = onOpenCreator, onReturnProfile = onReturnProfile, onOpenEngagement = onOpenEngagement,
+        detailScroll = detailScroll)
+  }
 }
 
 @Composable
@@ -47,6 +52,7 @@ private fun ImmersiveVideoDetailPanel(
     onOpenCreator: (() -> Unit)?,
     onReturnProfile: (() -> Unit)?,
     onOpenEngagement: ((EngagementIdentity, EngagementMode) -> Unit)?,
+    detailScroll: androidx.compose.foundation.ScrollState,
 ) {
   val style = WorkbenchPanelStyle.fromPalette(palette)
   val engagement by appState.engagement.state.collectAsState()
@@ -56,11 +62,11 @@ private fun ImmersiveVideoDetailPanel(
     // UX: the left panel is split into a scrollable body and one fixed comment footer; it has no header band.
     WorkbenchPanelShell(style = style) {
       Column(
-          modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
+          modifier = Modifier.weight(1f).verticalScroll(detailScroll),
       ) {
         WorkbenchSection(style = style) {
           WorkbenchTitle(selected?.title ?: stringResource(R.string.detail_no_video), style = style)
-          WorkbenchSecondaryText(videoMetrics(selected), style = style)
+          VideoMetadata(appState, palette)
           EngagementEntry(appState, palette, onOpenEngagement, includeComments = false)
         }
         CreatorProfileEntry(appState, palette, onOpenCreator)
@@ -83,22 +89,3 @@ private fun ImmersiveVideoDetailPanel(
     }
   }
 }
-
-@Composable
-private fun videoMetrics(selected: Recommendation?): String {
-  if (selected == null) return stringResource(R.string.detail_no_metrics)
-  return listOfNotNull(
-          selected.viewCount?.let { stringResource(R.string.detail_views, compactCount(it)) },
-          selected.durationSeconds?.let { formatTransportTimecode(it * 1_000L) },
-      )
-      .ifEmpty { listOf(stringResource(R.string.detail_no_metrics)) }
-      .joinToString(" · ")
-}
-
-private fun compactCount(value: Long?): String =
-    when {
-      value == null -> "--"
-      value >= 100_000_000L -> "%.1f亿".format(value / 100_000_000f)
-      value >= 10_000L -> "%.1f万".format(value / 10_000f)
-      else -> value.toString()
-    }

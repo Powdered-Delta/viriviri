@@ -97,6 +97,14 @@ internal fun CreatorProfileEntry(appState: ViriViriAppState, palette: CinemaPale
             color = style.secondaryText)
       }
     }
+    creator?.let { displayed ->
+      FollowButton(appState, displayed.uid, palette) {
+        val current = appState.state.value
+        val latest = current.selected
+        val currentCreator = appState.videoContext.value.takeIf { it.videoId == latest?.videoId }?.details?.creator?.uid ?: latest?.authorUid
+        !current.profileOpen && !current.accountOpen && !current.engagementOpen && latest?.videoId == selected?.videoId && currentCreator == displayed.uid
+      }
+    }
     if (creator == null && context.detailsError != null) {
       TextButton(onClick = appState::retryVideoContext) { Text("重试 UP 信息", color = style.text) }
     }
@@ -185,6 +193,11 @@ internal fun UserProfileScreen(appState: ViriViriAppState, palette: CinemaPalett
                   Text("UID ${state.uid}", color = style.secondaryText)
                   state.profile?.level?.let { Text("等级 $it", color = style.secondaryText) }
                 }
+              }
+              FollowButton(appState, state.uid, palette) {
+                val current = appState.state.value
+                current.profileOpen && !current.accountOpen && !current.engagementOpen &&
+                    appState.userProfiles.state.value.identity == identity && appState.userProfiles.state.value.uid == state.uid
               }
               state.profile?.biography?.let { Text(it, color = style.text) }
               state.profile?.verification?.let { Text(it, color = style.secondaryText) }

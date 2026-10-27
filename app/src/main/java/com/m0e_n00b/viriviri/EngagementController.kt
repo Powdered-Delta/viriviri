@@ -37,6 +37,7 @@ internal data class EngagementState(
     val unknown: Set<String> = emptySet(),
     val reconciled: Set<String> = emptySet(),
     val message: String? = null,
+    val commentMessage: String? = null,
     val completed: Long = 0,
     val completedAction: String? = null,
 )
@@ -51,6 +52,7 @@ internal class EngagementController(private val scope: CoroutineScope,
   @Volatile private var visible = false
   private var leaseId = 0L
   @Volatile private var view: EngagementView? = null
+  @Volatile private var viewAdmission: () -> Boolean = { false }
   private var entryView: EngagementView? = null
   private var entryAdmission: () -> Boolean = { false }
   private var folderRequest = 0L
@@ -74,24 +76,29 @@ internal class EngagementController(private val scope: CoroutineScope,
     }
     reads.cancel(); reads = SupervisorJob(); view = null; entryView = null; entryAdmission = { false }; parentComments = null; ++generation
     val identity = if (videoId != null && aid != null) EngagementIdentity(videoId, aid, account.account?.uid, account.sessionRevision, generation) else null
-    mutable.value = EngagementState(identity = identity, coinLimit = details.coinLimit)
+    mutable.value = EngagementState(identity = identity, coinLimit = details.coinLimit,
+        mode = if (visible) EngagementMode.COMMENTS else EngagementMode.OVERVIEW)
     if (identity != null) {
       syncLocks(identity)
       if (identity.uid != null) refreshRelation(identity)
+      if (visible) loadComments(identity)
     }
   }
   private fun current(id: EngagementIdentity) = state.value.identity == id
-  fun claim(id: EngagementIdentity): EngagementView? = if (visible && current(id)) EngagementView(id, ++leaseId, state.value.window, state.value.mode).also { view = it } else null
+  fun claim(id: EngagementIdentity, admitted: () -> Boolean): EngagementView? =
+      if (visible && current(id) && admitted()) EngagementView(id, ++leaseId, state.value.window, state.value.mode).also {
+        viewAdmission = admitted; view = it
+      } else null
   fun claimEntry(id: EngagementIdentity, admitted: () -> Boolean): EngagementView? =
       if (!visible && current(id) && admitted()) EngagementView(id, ++leaseId, state.value.window, EngagementMode.OVERVIEW).also {
         entryAdmission = admitted; entryView = it
       } else null
   fun release(value: EngagementView) {
-    if (view == value) view = null
+    if (view == value) { view = null; viewAdmission = { false } }
     if (entryView == value) { entryView = null; entryAdmission = { false } }
   }
   fun valid(value: EngagementView) = current(value.identity) &&
-      ((!visible && entryView == value && entryAdmission()) || (visible && view == value && state.value.window == value.window && state.value.mode == value.mode))
+      ((!visible && entryView == value && entryAdmission()) || (visible && view == value && viewAdmission() && state.value.window == value.window && state.value.mode == value.mode))
   fun prepareEntry(value: EngagementView, mode: EngagementMode) {
     if (!valid(value) || pending.isNotEmpty()) return
     if (value.identity.uid == null) { login(); return }
@@ -129,8 +136,6 @@ internal class EngagementController(private val scope: CoroutineScope,
   fun refresh(value: EngagementView) {
     if (!valid(value) || pending.isNotEmpty()) return
     val id = value.identity
-    if (id.uid != null) refreshRelation(id)
-    if (state.value.mode == EngagementMode.FAVORITES) loadFolders(id)
     if (state.value.mode == EngagementMode.COMMENTS) loadComments(id, reset = true)
   }
   private fun refreshRelation(id: EngagementIdentity) {
@@ -209,7 +214,7 @@ internal class EngagementController(private val scope: CoroutineScope,
           mutable.value = state.value.copy(comments = rows, commentsLoaded = true, commentsLoading = false, inputDisabled = result.inputDisabled, inputHint = result.inputHint, nextPage = before.nextPage + 1,
               offset = result.offset, more = result.more, window = before.window + if (shifted) 1 else 0,
               scroll = if (shifted) ListScrollPosition() else state.value.scroll,
-              message = if (shifted) "已向后移动评论窗口，仅保留最近 100 条；可刷新从头查看。" else state.value.message,
+              commentMessage = if (shifted) "已向后移动评论窗口，仅保留最近 100 条；可刷新从头查看。" else state.value.commentMessage,
               reconciled = state.value.reconciled + listOf("comment","delete").filter { canReconcile && pending.isEmpty() && key(id,it) in unknown })
         }
       } catch (e: CancellationException) { throw e }
@@ -258,11 +263,13 @@ internal class EngagementController(private val scope: CoroutineScope,
     val auth = capture(id)?.forAction { valid(value) } ?: return
     val key = key(id, action)
     if (pending.isNotEmpty() || key in unknown || pending.size + unknown.size >= 32) {
-      mutable.value = state.value.copy(message = when {
+      val explanation = when {
         pending.isNotEmpty() -> "另一项操作仍在提交，请稍候"
         key in unknown -> "上次操作结果仍待确认，不会重复提交"
         else -> "待确认操作过多，请先处理之前的异常操作"
-      })
+      }
+      mutable.value = state.value.copy(message = explanation,
+          commentMessage = if (action in setOf("comment", "delete")) explanation else state.value.commentMessage)
       return
     }
     val before = state.value
@@ -288,6 +295,7 @@ internal class EngagementController(private val scope: CoroutineScope,
           mutable.value = state.value.copy(
               relation = acceptedRelation ?: state.value.relation,
               message = when (action) { "like" -> if (state.value.relation?.liked == true) "已点赞" else "已取消点赞"; "coin" -> "投币成功"; "favorite" -> "收藏夹已保存"; "comment" -> "评论已提交，正在读取列表"; else -> "操作已完成" },
+              commentMessage = if (action == "comment") "评论已提交，正在读取列表" else if (action == "delete") "评论已删除" else state.value.commentMessage,
               completed = state.value.completed + 1, completedAction = action,
               draft = if (action == "comment") "" else state.value.draft)
         }
@@ -296,11 +304,13 @@ internal class EngagementController(private val scope: CoroutineScope,
         if (current(id)) mutable.value = state.value.copy(
             relation = if (optimisticRelation != null) before.relation else state.value.relation,
             message = "网络未返回明确结果，正在自动同步；不会重复提交。",
+            commentMessage = if (action in setOf("comment", "delete")) "网络未返回明确结果，正在读取评论；不会重复提交。" else state.value.commentMessage,
             reconciled = state.value.reconciled - action)
       } catch (e: Exception) {
         if (current(id)) mutable.value = state.value.copy(
             relation = if (optimisticRelation != null) before.relation else state.value.relation,
             selectedFolders = if (action == "favorite") before.folders.filter { it.contains }.map { it.id }.toSet() else state.value.selectedFolders,
+            commentMessage = if (action in setOf("comment", "delete")) readable(e) else state.value.commentMessage,
             message = readable(e))
       } finally {
         pending -= key
@@ -355,6 +365,6 @@ internal class EngagementController(private val scope: CoroutineScope,
   fun acknowledgeComment(value: EngagementView) {
     if (!valid(value) || state.value.unknown.any { it in setOf("comment", "delete") && it !in state.value.reconciled } || state.value.commentsLoading || state.value.commentsError != null || !state.value.commentsLoaded) return
     unknown.remove(key(value.identity,"comment")); unknown.remove(key(value.identity,"delete")); syncLocks(value.identity)
-    mutable.value = state.value.copy(draft = "", message = "已结束此次未确认操作；请仅在核对后发起新的操作")
+    mutable.value = state.value.copy(draft = "", commentMessage = "已结束此次未确认评论操作；请仅在核对后发起新的操作")
   }
 }

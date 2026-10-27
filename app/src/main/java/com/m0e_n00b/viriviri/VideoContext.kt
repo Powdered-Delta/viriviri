@@ -12,6 +12,13 @@ internal data class VideoContextDetails(
     val aid: Long? = null,
     val coinLimit: Int? = null,
     val description: String? = null,
+    val publishedAt: Long? = null,
+    val views: Long? = null,
+    val danmaku: Long? = null,
+    val likes: Long? = null,
+    val coins: Long? = null,
+    val favorites: Long? = null,
+    val copyright: Int? = null,
 )
 internal data class VideoContextState(
     val videoId: String? = null,
@@ -90,10 +97,21 @@ internal fun parseVideoContext(data: JSONObject): VideoContextDetails {
   return VideoContextDetails(parts, season?.optString("title")?.takeIf { it.isNotBlank() }, sections, creator,
       (data.opt("aid") as? Number)?.let { runCatching { java.math.BigDecimal(it.toString()).longValueExact() }.getOrNull() }?.takeIf { it > 0 },
       when (data.opt("copyright")?.toString()) { "1" -> 2; "2" -> 1; else -> null },
-      parseVideoDescription(data))
+      parseVideoDescription(data),
+      data.exactNonNegative("pubdate")?.takeIf { it > 0 && it <= Long.MAX_VALUE / 1000 },
+      data.optJSONObject("stat")?.exactNonNegative("view"),
+      data.optJSONObject("stat")?.exactNonNegative("danmaku"),
+      data.optJSONObject("stat")?.exactNonNegative("like"),
+      data.optJSONObject("stat")?.exactNonNegative("coin"),
+      data.optJSONObject("stat")?.exactNonNegative("favorite"),
+      data.exactNonNegative("copyright")?.takeIf { it in 1..2 }?.toInt())
 }
 
-/** Plain text only for UX-005; rich links/timestamps remain a separate feature. */
+internal fun JSONObject.exactNonNegative(key: String): Long? = (opt(key) as? Number)?.let {
+  runCatching { java.math.BigDecimal(it.toString()).longValueExact() }.getOrNull()?.takeIf { value -> value >= 0 }
+}
+
+/** Keep readable source text; shared rendering adds timestamps without changing its meaning. */
 private fun parseVideoDescription(data: JSONObject): String {
   val segments = data.optJSONArray("desc_v2")
   val structured = buildString {

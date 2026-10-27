@@ -1,1 +1,4 @@
-{"_example": "Fill with {\"file\": \"<path>\", \"reason\": \"<why>\"}. Put spec/research files only — no code paths. Run `python .trellis/scripts/get_context.py --mode packages` to list available specs. Delete this line once real entries are added."}
+{"file": ".trellis/spec/frontend/account-engagement.md", "reason": "comment-only host, protocol and mutation safety"}
+{"file": ".trellis/spec/frontend/user-profile-avatar.md", "reason": "UID, follow and profile return"}
+{"file": ".trellis/spec/frontend/component-guidelines.md", "reason": "shared components and unique input owner"}
+{"file": "docs/ui-structure-and-terminology.md", "reason": "actual panel ownership and routing"}

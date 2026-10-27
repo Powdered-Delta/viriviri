@@ -540,7 +540,7 @@ Spatial Compose 面板保留身份校验的页面内返回，不创建假 Activi
 沉浸式通过 `openCreatorProfileCanvas`、`openOwnProfileCanvas` 和 `openProfileReturnCanvas`
 打开既有 Browse 画布，投稿选择回到既有 Playback 画布。2D 返回沉浸式时，
 场景初始化和宿主恢复根据保留的主页／登录路由显示 Browse，避免主页数据还在但面板不可见。
-资料编辑、头像上传、私信、关注没有实现；账号互动见下一节。
+资料编辑、头像上传、私信没有实现；关注／取关见下一节，账号管理入口仍与主页入口分开。
 
 ### 4.3.3 账号互动与评论
 
@@ -552,8 +552,10 @@ Spatial Compose 面板保留身份校验的页面内返回，不创建假 Activi
 `EngagementView` 的评论 lease 还绑定 mode/window；详情 lease 校验当前身份与唯一入口所有者。
 
 `EngagementMode` 保留 `OVERVIEW`、`COINS`、`FAVORITES`、`COMMENTS` 标识；前三项不再进入独立表单页。
-`ViriViriUiState.engagementOpen` / `EngagementScreen` 目前承载评论；
-沉浸式 `openEngagementCanvas` 打开既有中心面板，2D 保留 Viewer 视频输出。
+`ViriViriUiState.engagementOpen` / `EngagementScreen` 只承载评论内容（列表、楼中楼、回复、删除、分页）。
+沉浸式 `openEngagementCanvas` 不改变中心路由，`ImmersiveLeftPanel` 在既有左栏内切换详情／评论抽屉；
+关闭恢复详情滚动位置。中心宿主 `RecommendationContent` 的 `showViewerContent=false` 时不挂载评论。
+2D Viewer 仍在现有覆盖区域展示共享评论，并保留视频输出。评论不提供视频点赞／投币／收藏。
 账号管理、主页、评论覆盖层互斥。互动不改变投稿返回 UID、列表窗口和位置，也不重建播放器。
 
 `BilibiliEngagementApi` 仅使用协议层 `EngagementSession` 的原始账号快照，cookies/CSRF 不进入 UI。
@@ -578,19 +580,40 @@ flowchart TD
     Unknown --> Read
     Unknown --> Recovery["仅异常投币：新读取后明确结束待确认状态"]
     Detail --> Comments["固定评论入口 / openEngagementCanvas"]
-    Comments --> Center["engagementOpen / EngagementScreen / 评论 lease"]
-    Center --> Back["closeEngagement / 既有播放画布"]
+    Comments --> Drawer["engagementOpen / ImmersiveLeftPanel / EngagementScreen"]
+    Drawer --> Rich["CommentBody / VideoRichText / 表情与图片"]
+    Drawer --> Thread["楼中楼 / 分页 / 回复 / 评论 lease"]
+    Thread --> Drawer
+    Drawer --> Back["closeEngagement / 原详情与滚动位置"]
+    Profile["CreatorProfileEntry / UserProfileScreen"] --> Follow["FollowButton / FollowController / UID关系"]
+    Follow --> FollowAPI["BilibiliEngagementApi / 会话快照 / 明确关注或取关"]
 ```
 
 Owner：`EngagementController` 负责数据与动作 lease，`ViriViriAppState` 负责评论路由。
-Parent/anchor：图标与选择区继承 `video_selector_panel` 或 2D Viewer；评论继承 `center_content_panel`。
-Visibility：选择区为当前详情内局部状态，评论沿用 Browse 与 `engagementOpen`。
+Parent/anchor：图标与选择区继承 `video_selector_panel` 或 2D Viewer；沉浸评论复用 `video_selector_panel`，
+2D 评论继承 Viewer 的覆盖区域。关注按钮继承 UP 资料行／中心用户主页。
+Visibility：选择区为当前详情内局部状态；评论以 `engagementOpen` 替换左栏内容，左栏隐藏时关闭。
+2D 往返沉浸且保留评论时进入 Playback，显示左栏抽屉而不打开中心评论。
+Input/hit-test ownership：评论仅由前台宿主取得带 mode/window 与实时路由校验的 lease；楼中楼返回主列表，再返回详情。
 Input/hit-test：各既有面板内 Compose 消费输入；无新场景命中对象。
 Relative depth：各面板静态位置不变，工作台 compositor index=4；video-surface ownership：无。
 
 [实现，app] `VideoDescription` 在左栏与 2D Viewer 复用 `VideoContextState` / `VideoContextDetails.description`。
 `parseVideoContext` 承接 desc_v2 原文（缺失时回退 desc）；加载、失败重试、真实空简介分开显示，
 长文支持五行折叠及有界滚动展开。详情请求既有代次与当前 BV 检查阻止旧视频串内容。
+`VideoMetadata` 在左栏和 2D Viewer 展示真实日期、BV、自制／转载及可用统计；详情缺失时只采用已有真实列表字段。
+`VideoRichText` 共享解析 `mm:ss`／`hh:mm:ss`，点击通过 `TextPlaybackTarget` 与 `seekText` 校验
+BV、cid、播放请求代次和实际时长，沿用现有 `PlayerSession`，保留播放／暂停意图。
+`CommentBody` 承接接口表情与图片；每条最多 48 个表情定义、9 张图片，图片可原位展开／收起，失败可重试。
+图片复用 `AvatarImageLoader` 的引用计数、取消读取及采样解码，`commentImages` 为独立 24 项缓存；
+当前显示采样静态图，不播放 GIF 动画，不新增图片预览 panel。
+
+[实现，app] `FollowButton` 位于 UP 资料行和用户主页，自身 UID 不展示；未登录调用既有账号入口。
+`FollowController` 按目标 UID、当前账号 UID、会话 revision 共享关系状态，最多保留 16 项读取状态，
+无可见引用时取消读取。关注直接提交，取关明确确认；已拉黑仅显示状态，不隐式解黑。
+写入使用原会话快照及实时前台／路由／UID准入；旧完成不能发布新身份。提交后只读校准，
+未知结果不自动重发；最多 32 条未确认关系记录，达到上限拒绝新写入而不丢弃旧记录。
+不实现特别关注、分组、关注列表页或私信；评论组件不承载关注按钮。
 时间戳与富文本跳转仍待后续实现。
 
 布局及目标架构仍参见 [immersive-ui-low-code-architecture.md](immersive-ui-low-code-architecture.md)、
@@ -638,25 +661,26 @@ GlobalNavigation（Compose，MRPanel 宿主）
 ### 5.2 `video_selector_panel` — 左 Detail rail
 
 ```text
-ImmersiveLeftPanel → ImmersiveVideoDetailPanel（Compose，MoviePanel 宿主）
-└── WorkbenchPanelShell（无 header）
-    ├── Column(weight=1, verticalScroll)          ← 唯一可滚动主体
+ImmersiveLeftPanel（MoviePanel；既有 video_selector_panel）
+├── engagementOpen → EngagementScreen（评论抽屉；无视频互动控件）
+│   ├── CommentBody → VideoRichText + 表情 + 可展开图片
+│   └── 楼中楼 / 回复输入 / 分页 / 返回详情
+└── 否则 → ImmersiveVideoDetailPanel → WorkbenchPanelShell（保留详情滚动）
+    ├── Column(weight=1, verticalScroll)
     │   ├── WorkbenchSection
-    │   │   ├── WorkbenchTitle        标题 / "未选择视频"
-    │   │   ├── WorkbenchSecondaryText 播放量 · 时长
-    │   │   └── EngagementEntry        [点赞图标直接切换 | 原位投币确认 | 原位收藏夹选择]
-    │   ├── CreatorProfileEntry        UserAvatar + 昵称（稳定 UID 可用时点击进入主页）
-    │   ├── TextButton                返回用户主页（profilePlaybackReturn 时）
-    │   └── WorkbenchSection
-    │       └── WorkbenchSecondaryText "暂无视频简介"
-    └── WorkbenchFooterAction  评论     ← 固定底部，不随主体滚动
-
+    │   │   ├── WorkbenchTitle
+    │   │   ├── VideoMetadata（真实统计、日期、BV、自制／转载）
+    │   │   └── EngagementEntry（点赞／投币／收藏）
+    │   ├── CreatorProfileEntry → UserAvatar + 昵称主页入口 + FollowButton
+    │   ├── TextButton（投稿播放时返回用户主页）
+    │   └── VideoDescription → VideoRichText（加载／错误／空态与长文展开）
+    └── WorkbenchFooterAction（评论）
 ```
 
 ### 5.3 `center_content_panel` — 中心工作区
 
 `ImmersiveCenterContentPanel` 固定以 `showViewerContent = false` 调用
-`RecommendationPanel`，即**中心面板承载列表、搜索、账号、用户主页或互动，不承载视频输出**。
+`RecommendationPanel`，即**中心面板承载列表、搜索、账号、用户主页；评论位于左栏，不承载视频输出**。
 
 收起归属分两层：
 

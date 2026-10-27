@@ -2,10 +2,10 @@
   "id": "experience-p2-batch-one",
   "name": "experience-p2-batch-one",
   "title": "P2 第一批相关性评估：详情、评论抽屉、富文本及媒体",
-  "description": "原编号4/2/6/9已授权，相关性评估完成；共一批验收、三切片实现，尚未开始实现",
-  "status": "planning",
+  "description": "P2 4/2/6/9和UP关注取关实现完成；Windows SkipTests构建通过，待最终HEAD制品和用户验收",
+  "status": "in_progress",
   "dev_type": null,
-  "scope": "UX-004 UX-002 UX-006 UX-009",
+  "scope": "UX-004 UX-002 UX-006 UX-009 FOLLOW",
   "package": null,
   "priority": "P2",
   "creator": "codex",
@@ -23,6 +23,13 @@
   "relatedFiles": [
     "docs/experience-acceptance-backlog-2026-10-27.md"
   ],
-  "notes": "Owned by this conversation. Planning assessment complete; UX-008/001 deferred; new UX-011 like/coin synchronization recorded only.",
-  "meta": {}
+  "notes": "Shared comment-only drawer, rich timestamps/media, real metadata and profile-only follow/unfollow complete. Precommit build passed; final HEAD archive report authoritative. No tests/device/live writes. Remains in_progress pending user acceptance. UX-011/8/1/10 deferred.",
+  "meta": {
+    "acceptance_status": "pending_user_manual_acceptance",
+    "build_status": "precommit_skiptests_passed_final_head_archive_required",
+    "tests": "not_added_or_run_per_user",
+    "device_operations": "none",
+    "live_account_writes": "none",
+    "limits": "sampled static images; no GIF animation, follow groups or special follow"
+  }
 }

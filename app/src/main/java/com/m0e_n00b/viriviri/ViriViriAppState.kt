@@ -233,6 +233,8 @@ class ViriViriAppState(
 
   internal val userProfiles = UserProfileController(scope, provider)
   internal val avatars = AvatarImageLoader(scope)
+  internal val commentImages = AvatarImageLoader(scope)
+  internal val follows = FollowController(scope, accountController::engagementSession)
   internal val engagement = EngagementController(scope, accountController::engagementSession, ::openAccountWorkspace)
 
   private val mutableImmersiveBrowseCommands = MutableSharedFlow<ImmersiveBrowseCommand>(extraBufferCapacity = 1)
@@ -295,6 +297,7 @@ class ViriViriAppState(
       combine(state, accountController.state, videoContext) { ui, account, context -> Triple(ui.selected?.videoId, account, context) }
           .collect { (video, account, context) ->
             engagement.bind(video, if (context.videoId == video) context.details else VideoContextDetails(), account)
+            follows.bind(account.account?.uid, account.sessionRevision)
           }
     }
     refreshRecommendations()
@@ -472,6 +475,24 @@ class ViriViriAppState(
     if (normalized.isNotBlank()) submitSearch(normalized, mutableState.value.searchOptions)
   }
 
+  internal fun textPlaybackTarget(videoId: String?): TextPlaybackTarget? {
+    val selected = state.value.selected?.takeIf { it.videoId == videoId } ?: return null
+    return TextPlaybackTarget(selected.videoId, selected.contentId, playbackRequestId)
+  }
+
+  internal fun seekText(target: TextPlaybackTarget, seconds: Long): Boolean {
+    val ui = state.value
+    val selected = ui.selected ?: return false
+    if (target.videoId != selected.videoId || target.contentId != selected.contentId ||
+        target.request != playbackRequestId || ui.isResolvingPlayback || ui.error != null) return false
+    val player = playerSession.player
+    val duration = player.duration
+    if (seconds < 0 || seconds > Long.MAX_VALUE / 1000 || duration <= 0 || seconds * 1000 >= duration) return false
+    // Existing session owns seek and media output. seekTo preserves playWhenReady.
+    player.seekTo(seconds * 1000)
+    return true
+  }
+
   internal fun openEngagement(id: EngagementIdentity, mode: EngagementMode): Boolean {
     if (mode != EngagementMode.COMMENTS) return false
     if (mutableState.value.selected?.videoId != id.videoId || !engagement.open(id, mode)) return false
@@ -484,12 +505,10 @@ class ViriViriAppState(
   internal fun closeEngagement(view: EngagementView) {
     if (!engagement.valid(view)) return
     hideEngagement()
-    mutableImmersiveBrowseCommands.tryEmit(ImmersiveBrowseCommand.RETURN_TO_PLAYBACK)
   }
   internal fun closeUnavailableEngagement(expectedVideoId: String?) {
     if (!state.value.engagementOpen || state.value.selected?.videoId != expectedVideoId || engagement.state.value.identity != null) return
     hideEngagement()
-    mutableImmersiveBrowseCommands.tryEmit(ImmersiveBrowseCommand.RETURN_TO_PLAYBACK)
   }
   internal fun hideEngagement() {
     if (!mutableState.value.engagementOpen) return
