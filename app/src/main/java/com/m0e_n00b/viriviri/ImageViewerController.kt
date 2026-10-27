@@ -1,0 +1,160 @@
+package com.m0e_n00b.viriviri
+
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+
+internal data class ImageSource(val key: String, val url: String)
+internal data class ViewerImage(val bytes: ByteArray, val bitmap: Bitmap, val mime: String, val extension: String,
+    val width: Int, val height: Int)
+internal data class ImageViewerState(val token: Long = 0, val source: ImageSource? = null,
+    val image: ViewerImage? = null, val loading: Boolean = false, val error: String? = null,
+    val exporting: Boolean = false, val message: String? = null)
+internal data class ImageViewerLease(val token: Long, val host: Long)
+
+/** One current original, no history. No account credentials, comment state, Surface or player. */
+internal class ImageViewerController(private val context: Context, private val scope: CoroutineScope) {
+  private val mutable = MutableStateFlow(ImageViewerState())
+  val state = mutable.asStateFlow()
+  private var sequence = 0L
+  private var hostSequence = 0L
+  private var lease: ImageViewerLease? = null
+  private var admission: () -> Boolean = { false }
+  private var load: Job? = null
+  private var export: Job? = null
+  private val downloads = Semaphore(2)
+  private val exports = Semaphore(1)
+
+  fun open(source: ImageSource) {
+    close()
+    mutable.value = ImageViewerState(token = ++sequence, source = source, loading = true)
+    fetch(mutable.value.token)
+  }
+  fun close() {
+    load?.cancel(); load = null
+    export?.cancel(); export = null
+    lease = null; admission = { false }
+    mutable.value = ImageViewerState(token = ++sequence)
+  }
+  fun claim(token: Long, admitted: () -> Boolean): ImageViewerLease? =
+      if (state.value.token == token && state.value.source != null && admitted()) {
+        ImageViewerLease(token, ++hostSequence).also { lease = it; admission = admitted }
+      } else null
+  fun release(value: ImageViewerLease) { if (lease == value) { lease = null; admission = { false } } }
+  fun valid(value: ImageViewerLease) = lease == value && state.value.token == value.token && admission()
+  fun close(value: ImageViewerLease) { if (valid(value)) close() }
+  fun retry(value: ImageViewerLease) {
+    if (valid(value) && !state.value.loading && state.value.image == null) fetch(value.token)
+  }
+  private fun fetch(token: Long) {
+    val source = state.value.source ?: return
+    load?.cancel()
+    mutable.value = state.value.copy(loading = true, error = null)
+    load = scope.launch {
+      try {
+        val image = downloads.withPermit { runInterruptible(Dispatchers.IO) { loadOriginalImage(source.url) } }
+        ensureActive()
+        if (state.value.token == token) mutable.value = state.value.copy(image = image, loading = false)
+      } catch (cancelled: CancellationException) { throw cancelled }
+      catch (failure: Exception) {
+        if (state.value.token == token) mutable.value = state.value.copy(loading = false,
+            error = failure.message?.take(120) ?: "图片加载失败")
+      }
+    }
+  }
+  fun save(value: ImageViewerLease) = export(value, share = null)
+  fun share(value: ImageViewerLease, launch: (Intent) -> Boolean) = export(value, share = launch)
+  private fun export(value: ImageViewerLease, share: ((Intent) -> Boolean)?) {
+    if (!valid(value) || state.value.exporting) return
+    val image = state.value.image ?: return
+    mutable.value = state.value.copy(exporting = true, message = null)
+    export = scope.launch {
+      try {
+        if (share == null) {
+          exports.withPermit { runInterruptible(Dispatchers.IO) { saveViewerImage(context, image) } }
+          ensureActive()
+          if (state.value.token == value.token) mutable.value = state.value.copy(message = "已保存到 Pictures/ViriViri")
+        } else {
+          val intent = exports.withPermit { runInterruptible(Dispatchers.IO) { viewerShareIntent(context, image) } }
+          ensureActive()
+          // Launch only from the original, still RESUMED host; never resolve a new Activity here.
+          if (valid(value)) {
+            val launched = share(intent)
+            mutable.value = state.value.copy(message = if (launched) "已打开系统分享；完成与否以接收应用为准" else "无法打开图片分享，请确认系统有可接收图片的应用")
+          }
+        }
+      } catch (cancelled: CancellationException) { throw cancelled }
+      catch (failure: Exception) {
+        if (state.value.token == value.token) mutable.value = state.value.copy(message = failure.message?.take(120) ?: "图片导出失败")
+      } finally {
+        if (state.value.token == value.token) mutable.value = state.value.copy(exporting = false)
+      }
+    }
+  }
+}
+
+/** Original-source bytes are bounded independently from thumbnail decoding. */
+private fun loadOriginalImage(raw: String): ViewerImage {
+  var url = URL(normalizedThumbnailUrl(raw) ?: throw IOException("无效图片地址"))
+  var bytes: ByteArray? = null
+  repeat(6) {
+    if (bytes != null) return@repeat
+    if (url.protocol != "https") throw IOException("图片需要 HTTPS 地址")
+    if (Thread.currentThread().isInterrupted) throw InterruptedException()
+    val connection = url.openConnection() as HttpURLConnection
+    try {
+      connection.connectTimeout = 8000; connection.readTimeout = 12000
+      connection.instanceFollowRedirects = false
+      connection.setRequestProperty("User-Agent", "ViriViri/0.1")
+      connection.setRequestProperty("Referer", "https://www.bilibili.com/")
+      val code = connection.responseCode
+      if (code in listOf(301, 302, 303, 307, 308)) {
+        url = URL(url, connection.getHeaderField("Location") ?: throw IOException("图片跳转地址缺失"))
+      } else {
+        if (code !in 200..299) throw IOException("图片请求失败（HTTP $code）")
+        val maximum = 24 * 1024 * 1024
+        if (connection.contentLengthLong > maximum) throw IOException("图片超过 24 MiB，无法打开")
+        bytes = connection.inputStream.use { input ->
+          val output = ByteArrayOutputStream()
+          val buffer = ByteArray(16384)
+          while (true) {
+            if (Thread.currentThread().isInterrupted) throw InterruptedException()
+            val count = input.read(buffer)
+            if (count < 0) break
+            if (output.size() + count > maximum) throw IOException("图片超过 24 MiB，无法打开")
+            output.write(buffer, 0, count)
+          }
+          output.toByteArray()
+        }
+      }
+    } finally { connection.disconnect() }
+  }
+  val data = bytes ?: throw IOException("图片跳转次数过多")
+  val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+  BitmapFactory.decodeByteArray(data, 0, data.size, bounds)
+  if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw IOException("图片格式无法识别")
+  val mime = bounds.outMimeType ?: throw IOException("图片类型缺失")
+  val extension = when (mime) {
+    "image/jpeg" -> "jpg"; "image/png" -> "png"; "image/webp" -> "webp"
+    "image/gif" -> "gif"; "image/bmp", "image/x-ms-bmp" -> "bmp"
+    "image/heif", "image/heic" -> "heic"; "image/avif" -> "avif"
+    else -> throw IOException("暂不支持该图片格式")
+  }
+  var sample = 1
+  while (bounds.outWidth / sample > 2048 || bounds.outHeight / sample > 2048 ||
+      (bounds.outWidth.toLong() / sample) * (bounds.outHeight / sample) > 4_000_000L) sample *= 2
+  if (Thread.currentThread().isInterrupted) throw InterruptedException()
+  val bitmap = BitmapFactory.decodeByteArray(data, 0, data.size,
+      BitmapFactory.Options().apply { inSampleSize = sample }) ?: throw IOException("图片解码失败")
+  return ViewerImage(data, bitmap, mime, extension, bounds.outWidth, bounds.outHeight)
+}

@@ -224,6 +224,9 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
   private var danmakuOverlayEntity: Entity? = null
   private var stageBackdropEntity: Entity? = null
   private var centerContentEntity: Entity? = null
+  private var imageViewerEntity: Entity? = null
+  private var imageViewerAuthoredPose: Pose? = null
+  private var imageViewerObserver: Job? = null
   private var inputMethodPanelEntity: Entity? = null
   private var grabBarEntity: Entity? = null
   /** Grouping anchor: stage + all workbench panels hang off it (Scheme A root). */
@@ -449,6 +452,9 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
             if (transition.returnToPlayback) dispatchPlaybackCanvas(PlaybackCanvasEvent.OpenPlayback)
           }
         }
+    imageViewerObserver = activityScope.launch {
+      ViriViriApplication.appState.imageViewer.state.collect { syncImageViewerPanel() }
+    }
     browseCommandObserver =
         activityScope.launch {
           ViriViriApplication.appState.immersiveBrowseCommands.collect { command ->
@@ -480,6 +486,8 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
       environmentGLXF = composition.getNodeByName("MediaRoom").entity
       // UX: the one scene-authored center panel hosts Search/List only and never owns video output.
       centerContentEntity = composition.getNodeByName("WorkbenchCenterContent").entity
+      imageViewerEntity = composition.getNodeByName("CommentImageViewer").entity
+      imageViewerAuthoredPose = imageViewerEntity?.getComponent<Transform>()?.transform
       outerDismissEntity = composition.getNodeByName("WorkbenchOuterDismiss").entity
       environmentGLXF?.let {
         val environmentMesh = it.getComponent<Mesh>()
@@ -488,6 +496,7 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
         )
       }
       bindCenterContentPanel()
+      bindImageViewerPanel()
       canvasHandler.post { hideOuterDismissHitLayer() }
       // Layer ordering is configured at registration, including asynchronously created panels.
       if (::immersiveWorkbenchHost.isInitialized) {
@@ -504,6 +513,7 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
         mrPanelRegistration(),
         modePanelRegistration(),
         centerContentPanelRegistration(),
+        imageViewerPanelRegistration(),
         inputMethodPanelRegistration(),
         stageBackdropPanelRegistration(),
         danmakuOverlayPanelRegistration(),
@@ -674,6 +684,31 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
     )
   }
 
+  private fun bindImageViewerPanel() {
+    val entity = imageViewerEntity ?: return
+    val authored = imageViewerAuthoredPose ?: return
+    entity.setComponent(TransformParent(Entity(R.id.video_selector_panel)))
+    // Restore the scene-authored LOCAL pose after TransformParent preserves world placement.
+    entity.setComponent(Transform(authored))
+    syncImageViewerPanel()
+  }
+
+  /** The sole Spatial visibility/hit owner for the viewer and its covered rail. */
+  private fun syncImageViewerPanel() {
+    val entity = imageViewerEntity ?: return
+    val visible = ViriViriApplication.appState.imageViewer.state.value.source != null &&
+        ::immersiveWorkbenchHost.isInitialized &&
+        WorkbenchModule.DETAIL_RAIL in ImmersiveWorkbenchReducer.modules(immersiveWorkbenchHost.state)
+    entity.setComponent(Visible(visible))
+    val rail = Entity(R.id.video_selector_panel)
+    val current = rail.tryGetComponent<Panel>()
+    val hit = if (visible) MeshCollision.NoCollision else Panel(R.id.video_selector_panel).hittable
+    if (current != null && current.hittable != hit) {
+      rail.setComponent(Panel(R.id.video_selector_panel, hit))
+      rail.setComponent(Hittable(hit))
+    }
+  }
+
   /**
    * Takes the scene-authored `WorkbenchOuterDismiss` slab OUT of hit testing.
    *
@@ -807,6 +842,7 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
     BACKDROP,
     DANMAKU,
     UI_PANEL,
+    IMAGE_VIEWER,
   }
 
   /** One UI panel that takes part in the backdrop-order candidates. */
@@ -874,6 +910,7 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
           BackdropOrderLayer.BACKDROP -> BACKDROP_LAYER_Z_INDEX
           BackdropOrderLayer.DANMAKU -> DANMAKU_LAYER_Z_INDEX
           BackdropOrderLayer.UI_PANEL -> UI_PANEL_LAYER_Z_INDEX
+          BackdropOrderLayer.IMAGE_VIEWER -> UI_PANEL_LAYER_Z_INDEX + 1
         }
   }
 
@@ -965,6 +1002,7 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
                 ::inputMethodPanelSettings,
             )
         )
+        add(BackdropOrderPanelTarget("image_viewer_panel", { imageViewerEntity }, ::imageViewerPanelSettings))
         add(BackdropOrderPanelTarget("grab_bar_panel", { grabBarEntity }, ::grabBarPanelSettings))
         if (BuildConfig.DEBUG) {
           add(
@@ -1172,6 +1210,7 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
               )
           )
       bindCenterContentPanel()
+      bindImageViewerPanel()
       // Right rail mirrors the left rail: stage-local transform + parented to the stage.
       Entity(R.id.mode_panel)
           .setComponents(
@@ -1455,6 +1494,32 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
             }
           },
           settingsCreator = { centerContentPanelSettings() },
+      )
+
+  private fun imageViewerPanelSettings(): PanelSettings =
+      UIPanelSettings(
+          shape = QuadShapeOptions(width = 0.95f, height = 1.10f),
+          display = DpDisplayOptions(width = 486f, height = 563f, dpi = 512),
+          rendering = uiPanelRenderOptions(),
+          style = PanelStyleOptions(themeResourceId = R.style.PanelAppThemeTransparent),
+      ).withLayerOrder(BackdropOrderLayer.IMAGE_VIEWER)
+
+  private fun imageViewerPanelRegistration(): PanelRegistration =
+      ComposeViewPanelRegistration(
+          R.id.image_viewer_panel,
+          composeViewCreator = { _, context ->
+            ComposeView(context).apply {
+              setContent {
+                ImageViewerPanel(ViriViriApplication.appState.imageViewer, onShare = { intent ->
+                  if (!engagementHostResumed || stageClosed || isFinishing || isDestroyed) false
+                  else try { startActivity(intent); true }
+                  catch (_: android.content.ActivityNotFoundException) { false }
+                  catch (_: SecurityException) { false }
+                })
+              }
+            }
+          },
+          settingsCreator = { imageViewerPanelSettings() },
       )
 
   private fun inputMethodPanelSettings(): PanelSettings =
@@ -1763,6 +1828,8 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
     browseSelectionObserver = null
     browseCommandObserver?.cancel()
     browseCommandObserver = null
+    imageViewerObserver?.cancel()
+    imageViewerObserver = null
     canvasHandler.removeCallbacks(transportTimelineUpdater)
     canvasHandler.removeCallbacksAndMessages(null)
     if (::spatialPanelVisibilityController.isInitialized) spatialPanelVisibilityController.clear()
@@ -2171,6 +2238,7 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
           visibleModules.isNotEmpty(),
       )
     }
+    syncImageViewerPanel()
   }
 
   private fun WorkbenchModule.toPanelSlot(): PanelSlot =

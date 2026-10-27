@@ -76,10 +76,14 @@ internal fun EngagementScreen(app: ViriViriAppState, palette: CinemaPalette) {
       }
     }
     val close = {
-      if (id == null && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) app.closeUnavailableEngagement(selectedVideoId)
-      action { value ->
-        controller.saveScroll(value, window, ListScrollPosition(list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset))
-        if (s.root != null) controller.thread(value, null) else app.closeEngagement(value)
+      if (app.imageViewer.state.value.source != null) {
+        action { app.closeImageViewer() }
+      } else {
+        if (id == null && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) app.closeUnavailableEngagement(selectedVideoId)
+        action { value ->
+          controller.saveScroll(value, window, ListScrollPosition(list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset))
+          if (s.root != null) controller.thread(value, null) else app.closeEngagement(value)
+        }
       }
     }
     // Consume Back while restoring too, so the retained Viewer cannot navigate underneath the overlay.
@@ -107,7 +111,7 @@ internal fun EngagementScreen(app: ViriViriAppState, palette: CinemaPalette) {
                 Column {
                   s.root?.let { root ->
                     Text(root.name, color = style.text)
-                    CommentBody(root, app, palette, id?.videoId)
+                    CommentBody(root, app, palette, id?.videoId) { picture -> action { app.openCommentImage(it, root, picture) } }
                     TextButton(onClick = { action { controller.thread(it, null) } }) { Text("返回全部评论", color = style.text) }
                   }
                   if (s.commentsLoaded && s.comments.isEmpty()) Text("暂无评论", color = style.text)
@@ -122,7 +126,7 @@ internal fun EngagementScreen(app: ViriViriAppState, palette: CinemaPalette) {
                       comment.created?.let { created -> Text(java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.CHINA).format(java.util.Date(created * 1000)), color = style.secondaryText) }
                     }
                   }
-                  CommentBody(comment, app, palette, id?.videoId)
+                  CommentBody(comment, app, palette, id?.videoId) { picture -> action { app.openCommentImage(it, comment, picture) } }
                   Row {
                     TextButton(onClick = { action { controller.reply(it, comment) } }) { Text("回复", color = style.text) }
                     if (s.root == null && comment.replies != 0) TextButton(onClick = { action { controller.thread(it, comment) } }) { Text(comment.replies?.let { "查看 $it 条回复" } ?: "查看回复", color = style.text) }

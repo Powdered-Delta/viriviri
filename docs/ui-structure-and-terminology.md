@@ -88,6 +88,7 @@ graph TD
 
     Stage --> Surface["videoSurfaceEntity<br/>SDK 视频面板 · 默认网格与合成层"]
     Stage --> LeftRail["video_selector_panel<br/>左 Detail rail · yaw -45°"]
+    LeftRail --> ImageViewer["CommentImageViewer / image_viewer_panel<br/>原图查看 · 前方 8 cm · 独立 UI"]
     Stage --> RightRail["mode_panel<br/>右 Context rail · yaw +45°"]
     Stage --> Transport["controls_id<br/>TRANSPORT · pitch 20°"]
     Stage --> Nav["mr_panel<br/>SYSTEM_TOOLBAR · pitch -40°（向下朝用户）"]
@@ -146,6 +147,7 @@ UI 面板只 reshape，不重挂 Compose 或 resize Display；像素预算固定
 | `spatialized_video_panel` | 媒体舞台 `MediaStage` | (0, `currentStageAnchorOffsetY()`, 0) | — | `workbenchRoot` |
 | `videoSurfaceEntity` | [实现] compositor 视频轴载体；bounds 网格不写颜色/深度 | (0, 0, `entityLocalZForSurface(videoSurfaceBaseLocalZ)`) | — | MediaStage |
 | `video_selector_panel` | 左侧 Detail rail | (-`railX`, 0, `railLocalZ`) ≈ (-1.05, 0, -1.05) | yaw `-45°` | MediaStage |
+| `image_viewer_panel` | [实现] 独立图片查看器 `CommentImageViewer` | (0, 0, -0.08)，由 MSE 授权 | 继承左轨 | `video_selector_panel` |
 | `mode_panel` | 右侧 Context rail | (+`railX`, 0, `railLocalZ`) ≈ (+1.05, 0, -1.05) | yaw `+45°` | MediaStage |
 | `controls_id` | 播放控制 `Transport` | (0, -0.78, -0.66) | pitch `20°` | MediaStage |
 | `mr_panel` | 全局导航 / 系统工具条（`PanelSlot.SYSTEM_TOOLBAR`） | (0, 0.72, -0.52) | pitch `-40°`（向下朝用户；原 `+8°` 是后仰，2026-10-20 修正） | MediaStage |
@@ -185,6 +187,7 @@ MR/VR 切换也不重新发布视频 ISDK 面板尺寸。曾启用 LineTest 的�
 app/scenes/Composition/Main.scene
 ├── MediaRoom              -> projref:MediaRoom/Main.metaspatialobj     环境模型
 ├── WorkbenchCenterContent -> panel '@id/center_content_panel'          中心面板占位
+├── CommentImageViewer     -> panel '@id/image_viewer_panel'           独立图片查看器（默认隐藏）
 └── WorkbenchOuterDismiss  -> projref:WorkbenchOuterDismiss/...         惰性节点（运行时不可命中 + 隐藏）
 ```
 
@@ -220,10 +223,10 @@ app/scenes/Composition/Main.scene
 > `CinemaTheme.create()` 声明了 `media_stage_anchor`、`transport_anchor`、`system_toolbar_anchor`、
 > `browse_anchor`、`context_anchor`、`focus_anchor`、`action_sheet_anchor`、`pip_dock_anchor`、
 > `shorts_*_anchor`、`focus_content_top_right` 等名字，
-> 而 `app/scenes/Composition/Main.scene` 只有 3 个节点（`MediaRoom` / `WorkbenchCenterContent` /
-> `WorkbenchOuterDismiss`）—— **交集为空**。因此这些 anchor 名目前解析不到任何东西；
+> 而 `app/scenes/Composition/Main.scene` 当前有 4 个节点（`MediaRoom` / `WorkbenchCenterContent` /
+> `WorkbenchOuterDismiss` / `CommentImageViewer`）—— **交集为空**。因此这些 anchor 名目前解析不到任何东西；
 > 它们不是"已授权的锚点"，而是尚未落地的目标命名。
-> 另外，10 个注册面板中**只有 `center_content_panel` 是场景授权的**，其余（含手工构建的
+> 另外，当前 DEBUG 的 11 个注册面板中 **`center_content_panel` 与 `image_viewer_panel` 是场景授权的**，其余（含手工构建的
 > 视频 `PanelSceneObject`）都由 Kotlin 创建，全 Activity 共 **14 处**运行时 `Entity.create*`
 > 用于静态布局 —— 这是与本文 §8 维护约定第 1 条的既存偏差。
 > 详见 [immersive-theme-runtime-design.md](immersive-theme-runtime-design.md) §3.2。
@@ -243,6 +246,7 @@ app/scenes/Composition/Main.scene
 | `mode_panel` | Right Context rail | `ComposeViewPanelRegistration` | `ImmersiveRightPanel` | 0.70 × 0.90 | 361 × 464 @800 |
 | `mr_panel` | System toolbar / Global nav | `IntentPanelRegistration`(`MRPanel`) | `GlobalNavigation` | 1.24 × 0.30 | 520 × 128 @600 |
 | `center_content_panel` | Center workspace | `ComposeViewPanelRegistration` | `ImmersiveCenterContentPanel` | `centerWidth` × `centerHeight` | 768 × 615 @512 |
+| `image_viewer_panel` | [实现] Image viewer | `ComposeViewPanelRegistration` | `ImageViewerPanel` | 0.95 × 1.10 | 486 × 563 @512 |
 | `input_method_panel` | Input console | `ComposeViewPanelRegistration` | `ImmersiveInputMethodPanel` | 1.62 × 0.68 | 832 × 348 @512 |
 | `stage_backdrop_panel` | Stage backdrop | `ComposeViewPanelRegistration` | `StageBackdrop` | `PlaybackStageGeometry.viewport`，完整舞台宽高 × 共享 scale | 固定 1280×720 dp @160，与物理 16:9 匹配 |
 | `danmaku_overlay_panel` | Danmaku overlay | `ComposeViewPanelRegistration` | `DanmakuOverlay` | `PlaybackStageGeometry.viewport`，完整 viewport，不跟视频比例变化 | 固定 1280×720 dp @160，保留 UI 资源 |
@@ -904,7 +908,8 @@ videoPanelConfig → 视频 1
 settingsCreator → withLayerOrder → PanelSettings.toPanelConfigOptions
                                   ├── 压暗层 2
                                   ├── 弹幕 3（configureDanmakuLayer）
-                                  └── 工作台 UI 4（Activity / Intent / XML / Compose）
+                                  ├── 工作台 UI 4（Activity / Intent / XML / Compose）
+                                  └── 独立图片查看器 5（ImageViewerPanel）
 ```
 
 SDK 0.13.2 的这些 typed registration 不执行追加的 config modifier；旧版注册回调方案
@@ -918,6 +923,40 @@ SDK 0.13.2 的这些 typed registration 不执行追加的 config modifier；旧
 `danmakuBaseline` 计入字形上下边界和半描边宽，Canvas 再裁剪保证大字号不侵入预留区。
 字体与测量缓存共同使用 `DANMAKU_TEXT_SIZE_PX` / `DANMAKU_OUTLINE_WIDTH_PX`，
 只调整文字像素和排布，不改变面板 shape、Surface、曲率、B 策略或视频更新频率。
+
+### 5.7.0 `image_viewer_panel` — 独立图片查看器
+
+[实现] `CommentImageViewer` 由 MSE v16 授权，初始隐藏，宽 0.95 m、高 1.10 m。
+`bindImageViewerPanel` 将场景本地姿态挂到左轨，保持前方 8 cm；跟随左轨与幕布组移动。
+owner 为 `ImageViewerController`（来源、请求、导出状态）及宿主的 `syncImageViewerPanel`
+（唯一空间可见性与命中 owner）。显示条件为图片来源存在且 DETAIL_RAIL 可见。
+打开时左轨的 Panel/Hittable 退出命中，关闭后恢复；查看器自身接收指针，不注册外围收起逻辑。
+默认排序为 UI 的 4 之前景层 5，无视频 Surface，无 PlayerSession 或媒体几何调用。
+
+```mermaid
+flowchart LR
+  CommentBody -->|原图点击，原评论租约校验| openCommentImage
+  openCommentImage --> ImageViewerController
+  ImageViewerController -->|原始文件 + 有界预览| ImageViewerPanel
+  ImageViewerPanel -->|沉浸式| image_viewer_panel
+  ImageViewerPanel -->|2D| PancakeScreen
+  ImageViewerPanel -->|显式保存| saveViewerImage
+  ImageViewerPanel -->|显式分享| viewerShareIntent
+  viewerShareIntent --> ImageFileProvider
+```
+
+[实现] 原图来源为评论接口图片地址，缩略图仍走 `commentImages`；查看器只保留一个当前原图，
+文件上限 24 MiB，预览边长最多 2048，至多 400 万像素；不保留用户图片历史。
+每次打开更换 token，加载与导出可取消，迟到结果不得覆盖新图片。
+按钮以独占 RESUMED 宿主租约准入，分享回到同一宿主前再次校验；切视频、账号或评论窗口失效会关闭。
+关闭查看器保留评论组件、已加载内容与列表位置；2D/沉浸式共用控制器，不改变视频输出。
+GIF 预览是静态首帧；保存与分享保留原始字节及 MIME。
+
+[实现] 保存通过 MediaStore 发布到 Pictures/ViriViri，写入期间 pending，失败或取消清理未完成项目。
+分享通过 FileProvider 暴露单独共享缓存目录，临时只读 URI 授权与系统 chooser。
+分享缓存最多 8 个文件 / 64 MiB，保留最近 24 小时文件供接收端读取，满时拒绝新增并提示。
+无分享应用、保存失败、原图加载失败均给出提示；系统分享完成与否由接收应用决定。
+当前只完成静态审查与构建验证，空间命中、系统保存和分享均待实机验收。
 
 ### 5.7.1 `videoSurfaceEntity` — 视频显示资源
 
@@ -1068,6 +1107,7 @@ SHORTS_COMMENTS  [契约]
 | 右轨默认标签 | `ImmersiveRightPanel` / `tabSelection` / `VideoContextState.detailsLoaded` | [实现] 当前 BV 成功详情无多 P／合集条目时默认相关推荐，主动选择优先 |
 | 账号页选择 | `ViriViriUiState.accountOpen` / `AccountScreen` | [实现] 复用中心内容宿主 |
 | 用户主页选择 | `profileOpen` / `UserProfileScreen` | [实现] 复用中心内容宿主，覆盖 UI 并保留视频输出 |
+| 图片查看 | `ImageViewerController` / `ImageViewerPanel` / `ImageViewerLease` | [实现] 独立来源/请求/宿主租约，沉浸式独立 panel、2D 覆盖层，无视频输出 |
 | 账号互动 | `EngagementEntry` / `EngagementMode` / `EngagementScreen` | [实现] 图标与选择区位于详情内；engagementOpen 只承载评论覆盖层，无视频输出 |
 | 互动数据与请求 | `EngagementController` / `EngagementIdentity` / `EngagementView` / `BilibiliEngagementApi` | [实现] 账号/视频/宿主绑定、分页、显式写入及未确认结果 |
 | 用户数据与投稿 | `UserProfileController` / `UserProfileState` | [实现] UID、取消失效、分页窗口与滚动位置 |
@@ -1136,6 +1176,8 @@ SHORTS_COMMENTS  [契约]
 ---
 
 ## 7. 命名不一致与遗留项
+
+[实现] 评论原有“展开图片”已替换为点击缩略图打开独立原图查看器（见 5.7.0）；不再在评论行内扩展图片。原图、保存及分享的实机验收待完成。
 
 [实现] 左栏点赞、投币、收藏和固定评论入口已由 `EngagementEntry` / `EngagementScreen` 接线；原不可用评论覆盖层已删除。
 

@@ -7,6 +7,7 @@ entities:
         - ref:MediaRoom
         - ref:WorkbenchCenterContent
         - ref:WorkbenchOuterDismiss
+        - ref:CommentImageViewer
     tag: Scene
   com.meta.models.SceneNode:
   - components:
@@ -71,5 +72,26 @@ entities:
       com.meta.components.Visibility:
         visible: true
     tag: WorkbenchOuterDismiss
+  - components:
+      com.meta.components.Animatable: {}
+      com.meta.components.Name:
+        name: CommentImageViewer
+      com.meta.components.PointerNodeInverseComponent: {}
+      com.meta.components.SceneNode:
+        rotation.format: Euler
+        scale:
+        - 0.949999988079071
+        - 1.1000000238418579
+        - 1
+        translation:
+        - 0
+        - 0
+        - -0.079999998211860657
+        componentVersion: 1
+      com.meta.components.Visibility: {}
+      com.meta.spatial.toolkit.Panel:
+        panel: '@id/image_viewer_panel'
+      com.meta.spatial.toolkit.PanelDimensions: {}
+    tag: CommentImageViewer
 metadata:
   version: 1.35

@@ -234,6 +234,8 @@ class ViriViriAppState(
   internal val userProfiles = UserProfileController(scope, provider)
   internal val avatars = AvatarImageLoader(scope)
   internal val commentImages = AvatarImageLoader(scope)
+  internal val imageViewer = ImageViewerController(context.applicationContext, scope)
+  private var imageOrigin: Pair<EngagementIdentity, Long>? = null
   internal val follows = FollowController(scope, accountController::engagementSession)
   internal val engagement = EngagementController(scope, accountController::engagementSession, ::openAccountWorkspace,
       onAccepted = ::applyAcceptedEngagement)
@@ -300,6 +302,14 @@ class ViriViriAppState(
             engagement.bind(video, if (context.videoId == video) context.details else VideoContextDetails(), account)
             follows.bind(account.account?.uid, account.sessionRevision)
           }
+    }
+    scope.launch {
+      combine(state, engagement.state) { ui, comments -> ui to comments }.collect { (ui, comments) ->
+        val origin = imageOrigin
+        if (imageViewer.state.value.source != null && (origin == null || !ui.engagementOpen ||
+            ui.accountOpen || ui.profileOpen || ui.selected?.videoId != origin.first.videoId ||
+            comments.identity != origin.first || comments.window != origin.second)) closeImageViewer()
+      }
     }
     refreshRecommendations()
     refreshHotSearch()
@@ -503,6 +513,18 @@ class ViriViriAppState(
     mutableState.value = mutableState.value.copy(engagementOpen = true, profileOpen = false)
     return true
   }
+  internal fun openCommentImage(view: EngagementView, comment: VideoComment, picture: CommentPicture) {
+    if (!state.value.engagementOpen || !engagement.valid(view) || picture !in comment.pictures) return
+    val comments = engagement.state.value
+    if (comments.root != comment && comments.comments.none { it == comment }) return
+    inputController.hide()
+    imageOrigin = view.identity to view.window
+    imageViewer.open(ImageSource("${view.identity.generation}:${comment.id}:${picture.url}", picture.url))
+  }
+  internal fun closeImageViewer() {
+    imageOrigin = null
+    if (imageViewer.state.value.source != null) imageViewer.close()
+  }
   internal fun closeEngagement(view: EngagementView) {
     if (!engagement.valid(view)) return
     hideEngagement()
@@ -512,6 +534,7 @@ class ViriViriAppState(
     hideEngagement()
   }
   internal fun hideEngagement() {
+    closeImageViewer()
     if (!mutableState.value.engagementOpen) return
     inputController.hide()
     engagement.closeView()

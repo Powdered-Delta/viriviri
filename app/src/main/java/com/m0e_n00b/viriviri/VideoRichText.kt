@@ -97,7 +97,7 @@ internal fun VideoRichText(text: String, app: ViriViriAppState, palette: CinemaP
 /** Images share existing sampled decoding and a separate 24-entry, ref-counted cache. */
 @Composable
 private fun ContentImage(app: ViriViriAppState, url: String, label: String, palette: CinemaPalette,
-    modifier: Modifier, fallback: String = "图片加载失败，点击重试") {
+    modifier: Modifier, fallback: String = "图片加载失败，点击重试", onOpen: (() -> Unit)? = null) {
   val states by app.commentImages.states.collectAsState()
   val normalized = normalizedThumbnailUrl(url)
   val state = states[normalized]
@@ -107,8 +107,8 @@ private fun ContentImage(app: ViriViriAppState, url: String, label: String, pale
     val release = app.commentImages.acquire(normalized)
     onDispose { release() }
   }
-  Box(modifier.background(style.surfaceStrong).clickable(enabled = state == ThumbnailState.Failed) {
-    app.commentImages.retry(normalized); attempt++
+  Box(modifier.background(style.surfaceStrong).clickable(enabled = onOpen != null || state == ThumbnailState.Failed) {
+    if (onOpen != null) onOpen() else { app.commentImages.retry(normalized); attempt++ }
   }, contentAlignment = Alignment.Center) {
     when (state) {
       is ThumbnailState.Ready -> Image(state.bitmap.asImageBitmap(), label, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
@@ -119,21 +119,17 @@ private fun ContentImage(app: ViriViriAppState, url: String, label: String, pale
 }
 
 @Composable
-internal fun CommentBody(comment: VideoComment, app: ViriViriAppState, palette: CinemaPalette, videoId: String?) {
-  var expanded by remember(comment.id) { mutableStateOf<Int?>(null) }
-  val style = WorkbenchPanelStyle.fromPalette(palette)
+internal fun CommentBody(comment: VideoComment, app: ViriViriAppState, palette: CinemaPalette, videoId: String?,
+    onOpenImage: (CommentPicture) -> Unit) {
   Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
     VideoRichText(comment.text, app, palette, videoId, emotes = comment.emotes)
     comment.pictures.forEachIndexed { index, picture ->
       val ratio = if (picture.width != null && picture.height != null) picture.width.toFloat() / picture.height else 16f / 9f
       Column(Modifier.fillMaxWidth()) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
-          val maximum = if (expanded == index) 420.dp else 160.dp
-          val height = (maxWidth / ratio.coerceIn(0.1f, 10f)).coerceIn(48.dp, maximum)
-          ContentImage(app, picture.url, "评论图片 ${index + 1}", palette, Modifier.fillMaxWidth().height(height))
-        }
-        TextButton(onClick = { expanded = if (expanded == index) null else index }) {
-          Text(if (expanded == index) "收起图片" else "展开图片 ${index + 1}", color = style.text)
+          val height = (maxWidth / ratio.coerceIn(0.1f, 10f)).coerceIn(48.dp, 160.dp)
+          ContentImage(app, picture.url, "查看评论原图 ${index + 1}", palette, Modifier.fillMaxWidth().height(height),
+              fallback = "缩略图加载失败，点击查看原图", onOpen = { onOpenImage(picture) })
         }
       }
     }
