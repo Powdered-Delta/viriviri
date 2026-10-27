@@ -598,3 +598,11 @@ User basically accepted installed 3a356759 except reported back tooltip; uninsta
 ### Next Steps
 
 - None - task complete
+
+## Session 18: Final back navigation acceptance and main integration
+
+**Date**: 2026-10-28
+**Branch**: `codex/account-engagement`
+**Accepted APK commit**: `036f0de489f4931c4e8d0c9b5a47fafee944ce7d`
+
+User confirms back tooltip removed, back navigation and list-position recovery normal; acceptance passed and main merge explicitly authorized. Record the latest result in the archived tooltip task and backlog, preserving earlier build/installation/pending history. Fast-forward main after this documentation-only record; retain feature/profile branches and APK archive. Runtime/build inputs remain identical to the accepted commit; reuse its passed Windows -SkipTests build. No tests, device operations, real account writes or remote push this turn. Existing main untracked files are preserved; no path collisions with incoming files.

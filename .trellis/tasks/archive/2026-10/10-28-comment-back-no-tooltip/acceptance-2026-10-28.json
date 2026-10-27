@@ -1,0 +1,18 @@
+{
+  "date": "2026-10-28",
+  "acceptedInstalledCommit": "036f0de489f4931c4e8d0c9b5a47fafee944ce7d",
+  "userFeedback": "验收通过，返回按钮的 tooltip 已经去掉，返回和位置恢复正常，记录存档吧，可以合并回main了",
+  "hardwareAcceptance": "PASSED_USER_CONFIRMED",
+  "checks": [
+    "返回按钮悬停 tooltip 已移除",
+    "返回正常",
+    "位置恢复正常"
+  ],
+  "priorAcceptance": "Other checks basically passed as previously recorded; no claim all exceptional scenarios were tested",
+  "build": "Existing final-commit Windows -SkipTests build PASSED; unchanged runtime reused",
+  "mergeToMainAuthorized": true,
+  "testsRunThisTurn": false,
+  "deviceOperationsThisTurn": false,
+  "accountWritesThisTurn": false,
+  "remotePushed": false
+}

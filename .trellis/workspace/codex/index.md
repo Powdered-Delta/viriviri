@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 17
+- **Total Sessions**: 18
 - **Last Active**: 2026-10-28
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~600 | Active |
+| `journal-1.md` | ~608 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 18 | 2026-10-28 | Final back navigation acceptance and main integration | `036f0de489f4931c4e8d0c9b5a47fafee944ce7d` (accepted APK) | `codex/account-engagement` |
 | 17 | 2026-10-28 | Record basic acceptance and consolidate local engagement history | `a8906d88f823100dc077aeba9d7965cc347adbec` | `codex/account-engagement` |
 | 16 | 2026-10-28 | Remove comment back hover tooltip | `b284fbf9a99c3caa273c2f259189d95ef34d0097` | `codex/account-engagement` |
 | 15 | 2026-10-28 | Compact comment editor and input readout | `1eb79fc4f695adf64f47795df9310681ea9d5e9e` | `codex/account-engagement` |

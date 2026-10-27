@@ -25,6 +25,19 @@
   "meta": {
     "build": "PASSED -SkipTests for 31e2415d",
     "hardware_acceptance": "PENDING",
-    "installed": false
+    "installed": false,
+    "latest_acceptance": {
+      "date": "2026-10-28",
+      "commit": "036f0de489f4931c4e8d0c9b5a47fafee944ce7d",
+      "hardware_acceptance": "PASSED_USER_CONFIRMED",
+      "installed": true,
+      "checks": [
+        "back tooltip removed",
+        "back navigation normal",
+        "list position restored"
+      ],
+      "user_feedback": "验收通过，返回按钮的 tooltip 已经去掉，返回和位置恢复正常，记录存档吧，可以合并回main了",
+      "merge_to_main_authorized": true
+    }
   }
 }
