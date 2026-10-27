@@ -6,6 +6,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.*
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material.icons.filled.Toll
@@ -113,8 +115,14 @@ internal fun EngagementEntry(app: ViriViriAppState, palette: CinemaPalette,
       if (sheet != null) Surface(color = style.surface, modifier = Modifier.fillMaxWidth().border(1.dp, style.border)) {
         Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
           Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text(if (sheet == EngagementMode.COINS) "投币" else "选择收藏夹", color = style.text)
-            TextButton(onClick = { sheet = null; recovery = false }) { Text("关闭", color = style.text) }
+            Text(if (sheet == EngagementMode.COINS) "投币" else "选择收藏夹", color = style.text, modifier = Modifier.weight(1f))
+            if (sheet == EngagementMode.FAVORITES) {
+              val changed = s.selectedFolders != s.folders.filter { it.contains }.map { it.id }.toSet()
+              PanelIconButton(Icons.Filled.Save, "保存收藏夹选择", style, busy = "favorite" in s.busy,
+                  enabled = idle && changed && s.foldersLoaded && !s.foldersLoading && s.foldersError == null && "favorite" !in s.unknown,
+                  onClick = { act(controller::favorite) })
+              PanelIconButton(Icons.Filled.Close, "关闭收藏管理", style, onClick = { sheet = null; recovery = false })
+            } else TextButton(onClick = { sheet = null; recovery = false }) { Text("关闭", color = style.text) }
           }
           if (sheet == EngagementMode.COINS) {
             val maximum = if (known && s.coinLimit != null) (s.coinLimit!! - s.relation!!.coins).coerceIn(0, 2) else 0
@@ -174,9 +182,6 @@ internal fun EngagementEntry(app: ViriViriAppState, palette: CinemaPalette,
                 }
               }
             }
-            val changed = s.selectedFolders != s.folders.filter { it.contains }.map { it.id }.toSet()
-            Button(enabled = idle && changed && s.foldersLoaded && !s.foldersLoading && s.foldersError == null && "favorite" !in s.unknown,
-                colors = colors, onClick = { act(controller::favorite) }) { Text("保存收藏夹选择") }
           }
         }
       }

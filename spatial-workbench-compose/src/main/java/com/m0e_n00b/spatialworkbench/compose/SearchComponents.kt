@@ -481,6 +481,7 @@ fun CinemaInputConsole(
     style: InputConsoleStyle = DefaultInputConsoleStyle,
     inputUnavailable: Boolean = false,
     onRetryInput: () -> Unit = {},
+    readout: (@Composable () -> Unit)? = null,
 ) {
   val focusRequester = remember { FocusRequester() }
   // Number of candidates that fit in the collapsed strip; the remainder show expanded.
@@ -512,7 +513,7 @@ fun CinemaInputConsole(
               style = style,
               modifier = Modifier.fillMaxWidth(),
           )
-        }
+        } else readout?.invoke()
       },
       mainArea = {
         // Composition and candidate bands are width-aligned to the middle LETTER column

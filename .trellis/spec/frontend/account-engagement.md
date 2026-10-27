@@ -186,6 +186,11 @@ per root and nonrecursive. Mutation receipts cap 128; unresolved records count t
 - Missing/invalid optional like/action -> unknown, never zero/false; action 0/2 means unliked, 1 liked.
 - Top row root must be zero when supplied; child root must match actual parent root. Invalid optional
   preview is omitted without breaking a valid parent; full rows/root retain strict aid/type/UID checks.
+  Read-only nested previews may omit/null root: inherit the validated enclosing root only
+  in that context. Explicit root conflicts, malformed IDs, aid/type/UID conflicts are still
+  rejected; full thread rows still require actual root. Preview actions open the validated
+  parent thread, never mutate the optional preview directly. Scan at most 10 source entries
+  for two valid unique previews in source order; key Compose rows by parent/child rpid.
 - Active identity/window/host lease and actual displayed row membership required before POST bytes.
 - Code=0 confirms optimistic count/icon, explicit rejection rolls back; one global write at a time.
 - Read stamps plus 30-second accepted receipt grace prevent stale reads from undoing feedback;
@@ -216,3 +221,16 @@ Wrong: remember a like boolean inside each composable or copy a retained root sn
 Correct: all appearances derive from CommentVotes; cached row content only identifies the target.
 Wrong: infer a failed POST from absence on a thread page and resend.
 Correct: preserve uncertainty; retry reading the real target without resubmitting.
+
+
+## Compact comment and favorite presentation (2026-10-28)
+EngagementScreen owns local composerExpanded keyed by identity/window/mode. Default
+is a single-line entry; input/reply expands the same editor. Collapse finishes/releases
+its input connection and retains controller draft/reply target. Host pause collapses;
+window replacement uses existing parent/draft restoration. Comment admission guards
+also apply to queued keyboard commands. Back/refresh use semantic icon buttons, with
+one top-level back action. Back explicitly disables its hover tooltip while retaining its accessible Chinese label; other icon hover labels remain. Enter never submits a comment.
+EngagementEntry FAVORITES save/close sit at the upper-right. Save uses unchanged
+idle/changed/loaded/loading/error/unknown gates and controller.favorite; closing
+only dismisses the selector. No coin/like protocol or ledger changes. Both hosts
+use these same composables; keyboard pose and panel registrations are unchanged.

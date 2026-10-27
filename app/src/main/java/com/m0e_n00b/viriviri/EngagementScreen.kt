@@ -9,6 +9,14 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ThumbUp
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Keyboard
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.material.icons.automirrored.outlined.Reply
 import androidx.compose.ui.Alignment
@@ -43,8 +51,15 @@ internal fun EngagementScreen(app: ViriViriAppState, palette: CinemaPalette) {
     var lease by remember { mutableStateOf<EngagementView?>(null) }
     var restored by remember { mutableStateOf(false) }
     var deletion by remember { mutableStateOf<VideoComment?>(null) }
+    val handle = remember { InputFieldHandle() }
+    var composerExpanded by remember { mutableStateOf(false) }
+    var input by remember { mutableStateOf(TextFieldValue(s.draft)) }
+    LaunchedEffect(s.draft) { if (input.text != s.draft) input = TextFieldValue(s.draft) }
     DisposableEffect(id, window, lifecycle) {
       fun release() {
+        handle.dismiss()
+        input = input.copy(composition = null)
+        composerExpanded = false
         lease?.let { value ->
           if (restored) controller.saveScroll(value, window, ListScrollPosition(list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset))
           controller.release(value)
@@ -76,6 +91,12 @@ internal fun EngagementScreen(app: ViriViriAppState, palette: CinemaPalette) {
           .distinctUntilChanged().collect { controller.saveScroll(value, window, it) }
     }
     val active = lease?.takeIf { restored && controller.valid(it) }
+    LaunchedEffect(composerExpanded, active) {
+      if (composerExpanded && active != null) {
+        withFrameNanos { }
+        handle.internal()
+      }
+    }
     fun action(block: (EngagementView) -> Unit) {
       active?.takeIf { lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && controller.valid(it) }?.let { value ->
         controller.saveScroll(value, window, ListScrollPosition(list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset))
@@ -89,6 +110,7 @@ internal fun EngagementScreen(app: ViriViriAppState, palette: CinemaPalette) {
         if (id == null && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) app.closeUnavailableEngagement(selectedVideoId)
         action { value ->
           controller.saveScroll(value, window, ListScrollPosition(list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset))
+          handle.dismiss()
           if (s.root != null) controller.thread(value, null) else app.closeEngagement(value)
         }
       }
@@ -97,9 +119,11 @@ internal fun EngagementScreen(app: ViriViriAppState, palette: CinemaPalette) {
     HostBackHandler(onBack = close)
     Surface(color = style.surface, modifier = Modifier.fillMaxSize()) {
       Column(Modifier.fillMaxSize().padding(12.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-          TextButton(onClick = close) { Text(if (s.root != null) "返回全部评论" else "返回详情", color = style.text) }
-          TextButton(enabled = active != null && s.busy.isEmpty(), onClick = { action(controller::refresh) }) { Text("刷新评论", color = style.text) }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+          PanelIconButton(Icons.AutoMirrored.Filled.ArrowBack, if (s.root != null) "返回全部评论" else "返回详情", style, showTooltip = false, onClick = close)
+          Text(if (s.root != null) "楼中楼" else "评论", color = style.text, modifier = Modifier.weight(1f))
+          PanelIconButton(Icons.Filled.Refresh, "刷新评论", style, enabled = active != null && s.busy.isEmpty(),
+              onClick = { action { handle.dismiss(); composerExpanded = false; controller.refresh(it) } })
         }
         LazyColumn(state = list, modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
           item(key = "status") {
@@ -121,9 +145,8 @@ internal fun EngagementScreen(app: ViriViriAppState, palette: CinemaPalette) {
                     CommentBody(root, app, palette, id?.videoId) { picture -> action { app.openCommentImage(it, root, picture) } }
                     CommentActions(root, s, active != null, style,
                         onLike = { action { controller.likeComment(it, root) } },
-                        onReply = { action { controller.reply(it, root) } },
+                        onReply = { action { controller.reply(it, root); composerExpanded = true } },
                         onRetry = { action { controller.retryCommentVote(it, root) } })
-                    TextButton(onClick = { action { controller.thread(it, null) } }) { Text("返回全部评论", color = style.text) }
                   }
                   if (s.commentsLoaded && s.comments.isEmpty()) Text("暂无评论", color = style.text)
                 }
@@ -140,10 +163,10 @@ internal fun EngagementScreen(app: ViriViriAppState, palette: CinemaPalette) {
                   CommentBody(comment, app, palette, id?.videoId) { picture -> action { app.openCommentImage(it, comment, picture) } }
                   CommentActions(comment, s, active != null, style,
                       onLike = { action { controller.likeComment(it, comment) } },
-                      onReply = { action { controller.reply(it, comment) } },
+                      onReply = { action { controller.reply(it, comment); composerExpanded = true } },
                       onRetry = { action { controller.retryCommentVote(it, comment) } })
                   if (s.root == null) {
-                    for (child in comment.previews) {
+                    for (child in comment.previews) key(comment.id, child.id) {
                       Column(Modifier.fillMaxWidth().background(style.surfaceStrong).padding(horizontal = 8.dp)) {
                         val parent = if (child.parent == comment.id) comment
                           else comment.previews.firstOrNull { it.id == child.parent }
@@ -187,25 +210,44 @@ internal fun EngagementScreen(app: ViriViriAppState, palette: CinemaPalette) {
         }
         if (s.mode == EngagementMode.COMMENTS) {
           Column(Modifier.fillMaxWidth()) {
-            s.inputHint?.let { Text(it, color = style.secondaryText) }
-            if (s.inputDisabled) Text("该视频暂不允许发表评论。", color = style.text)
-            s.replyTarget?.let { target ->
-              Row { Text("回复 ${target.name}", color = style.text); if (target != s.root) TextButton(onClick = { action { controller.reply(it, null) } }) { Text("取消回复", color = style.text) } }
+            if (!composerExpanded) {
+              TextButton(enabled = active != null && !s.inputDisabled, modifier = Modifier.fillMaxWidth(),
+                  onClick = { action { composerExpanded = true } }) {
+                Icon(Icons.Filled.Edit, "展开回复栏", tint = style.secondaryText)
+                Spacer(Modifier.width(8.dp))
+                Text(s.draft.ifBlank { s.replyTarget?.let { "回复 ${it.name}" } ?: s.inputHint ?: "写一条评论…" },
+                    color = style.secondaryText, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+              }
+              if (s.inputDisabled) Text("该视频暂不允许发表评论。", color = style.secondaryText)
+            } else {
+              Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(s.replyTarget?.let { "回复 ${it.name}" } ?: "发表评论", color = style.text,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                if (s.replyTarget != null && s.replyTarget != s.root) PanelIconButton(Icons.Filled.Close, "取消回复对象", style,
+                    onClick = { action { controller.reply(it, null) } })
+                PanelIconButton(Icons.Filled.Keyboard, "系统键盘", style, enabled = active != null,
+                    onClick = { action { handle.system() } })
+                PanelIconButton(Icons.Filled.ExpandMore, "收起回复栏（保留草稿）", style,
+                    onClick = { handle.dismiss(); composerExpanded = false })
+                PanelIconButton(Icons.AutoMirrored.Filled.Send, if (s.replyTarget == null) "发表评论" else "发送回复", style,
+                    busy = "comment" in s.busy,
+                    enabled = active != null && s.busy.isEmpty() && "comment" !in s.unknown && s.draft.isNotBlank() &&
+                        !s.inputDisabled && s.commentsLoaded && !s.commentsLoading && s.commentsError == null,
+                    onClick = { action { handle.dismiss(); controller.post(it) } })
+              }
+              s.inputHint?.let { Text(it, color = style.secondaryText, style = MaterialTheme.typography.caption) }
+              if (s.inputDisabled) Text("该视频暂不允许发表评论。", color = style.text)
+              AppInputField("comment-${id?.generation}", input, { value -> action {
+                    controller.draft(it, value.text)
+                    val accepted = controller.state.value.draft
+                    input = if (accepted == value.text) value else TextFieldValue(accepted, androidx.compose.ui.text.TextRange(accepted.length))
+                  } },
+                  app.inputController, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp, max = 90.dp).border(1.dp, style.border).padding(8.dp),
+                  options = InputFieldOptions(InputFieldKind.TEXT, singleLine = false), imeAction = ImeAction.None, handle = handle,
+                  readoutLabel = s.replyTarget?.let { "回复 ${it.name}" } ?: "发表评论",
+                  admitted = { lease?.let { restored && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && controller.valid(it) } == true },
+                  textStyle = TextStyle(color = style.text), cursorColor = style.text, onEditorAction = {})
             }
-            val handle = remember { InputFieldHandle() }
-            TextButton(onClick = { action { handle.system() } }) { Text("系统键盘", color = style.secondaryText) }
-            var input by remember { mutableStateOf(TextFieldValue(s.draft)) }
-            LaunchedEffect(s.draft) { if (input.text != s.draft) input = TextFieldValue(s.draft) }
-            AppInputField("comment-${id?.generation}", input, { value -> action {
-                  controller.draft(it, value.text)
-                  val accepted = controller.state.value.draft
-                  input = if (accepted == value.text) value else TextFieldValue(accepted, androidx.compose.ui.text.TextRange(accepted.length))
-                } },
-                app.inputController, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp, max = 90.dp).border(1.dp, style.border).padding(8.dp),
-                options = InputFieldOptions(InputFieldKind.TEXT), imeAction = ImeAction.Default, handle = handle,
-                textStyle = TextStyle(color = style.text), cursorColor = style.text, onEditorAction = {})
-            Button(enabled = active != null && s.busy.isEmpty() && "comment" !in s.unknown && s.draft.isNotBlank() && !s.inputDisabled && s.commentsLoaded && !s.commentsLoading && s.commentsError == null,
-                onClick = { action { controller.post(it); app.inputController.hide() } }) { Text(if (s.replyTarget == null) "发表评论" else "发送回复") }
           }
         }
       }

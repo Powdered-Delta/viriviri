@@ -29,7 +29,10 @@ data class InputUiState(
     val epoch: Long = 0,
 )
 
-/** UI-thread owner of one editor. It never stores the document or passwords. */
+/** A bounded, transient projection, never an editable document or a password. */
+data class InputReadout(val label: String, val value: androidx.compose.ui.text.input.TextFieldValue)
+
+/** UI-thread owner of one editor. Only opted-in non-sensitive fields expose a readout. */
 class AppInputController(
     context: Context,
     private val onStateChanged: (InputUiState) -> Unit = {},
@@ -39,6 +42,8 @@ class AppInputController(
   private val worker = Executors.newSingleThreadExecutor { runnable -> Thread(runnable, "InputEngine") }.asCoroutineDispatcher()
   private val mutableState = MutableStateFlow(InputUiState())
   val state = mutableState.asStateFlow()
+  private val mutableReadout = MutableStateFlow<InputReadout?>(null)
+  val readout = mutableReadout.asStateFlow()
   private var failed = false
   private val engine = suppliedEngine ?: WolvicInputEngine(context)
   private val composer = InputComposer(object : InputEngine {
@@ -53,7 +58,8 @@ class AppInputController(
     }
   })
   private data class Target(val owner: Any, val id: String, val options: InputFieldOptions,
-      val action: () -> Unit, val system: () -> Unit)
+      val action: () -> Unit, val system: () -> Unit,
+      val readout: () -> InputReadout?, val admitted: () -> Boolean)
   private data class Binding(val target: Target, val connection: InputConnection, val info: EditorInfo)
   private data class Command(val binding: Binding, val generation: Long, val action: InputAction)
   private var target: Target? = null
@@ -93,25 +99,39 @@ class AppInputController(
     }
   }
 
-  private fun valid(command: Command) = binding === command.binding && generation == command.generation
-  private fun publish(value: InputUiState) { mutableState.value = value; onStateChanged(value) }
+  private fun valid(command: Command) = binding === command.binding && generation == command.generation && command.binding.target.admitted()
+  private fun publish(value: InputUiState) {
+    mutableState.value = value
+    if (!value.visible || value.mode != InputMode.INTERNAL) mutableReadout.value = null
+    onStateChanged(value)
+  }
+
+  fun refreshReadout(owner: Any) {
+    val current = target?.takeIf { it.owner === owner } ?: return
+    mutableReadout.value = if (state.value.visible && state.value.mode == InputMode.INTERNAL &&
+        current.options.kind == InputFieldKind.TEXT && current.admitted()) current.readout() else null
+  }
 
   fun activate(owner: Any, id: String, options: InputFieldOptions, mode: InputMode,
-      action: () -> Unit, requestSystem: () -> Unit) {
+      action: () -> Unit, requestSystem: () -> Unit,
+      readout: () -> InputReadout? = { null }, admitted: () -> Boolean = { true }) {
+    if (!admitted()) return
     if (target?.owner !== owner || state.value.mode != mode) {
       binding?.let { edit(it) { finishComposingText() } }
       binding = null
+      mutableReadout.value = null
       generation++
       publish(InputUiState(targetId = id, mode = mode, visible = mode == InputMode.INTERNAL,
           direct = options.direct, kind = options.kind, epoch = generation,
           session = InputSession(language = if (options.direct) InputLanguage.ENGLISH else preferredLanguage,
               sensitive = options.kind == InputFieldKind.PASSWORD)))
     } else if (!state.value.visible && mode == InputMode.INTERNAL) publish(state.value.copy(visible = true))
-    target = Target(owner, id, options, action, requestSystem)
+    target = Target(owner, id, options, action, requestSystem, readout, admitted)
+    refreshReadout(owner)
   }
 
   fun connect(owner: Any, connection: InputConnection, info: EditorInfo): Any? {
-    val active = target?.takeIf { it.owner === owner } ?: return null
+    val active = target?.takeIf { it.owner === owner && it.admitted() } ?: return null
     val result = Binding(active, connection, info)
     binding = result
     generation++
@@ -147,7 +167,7 @@ class AppInputController(
 
   fun dispatch(action: InputAction, epoch: Long = state.value.epoch) {
     if (epoch != state.value.epoch) return
-    val current = binding ?: return
+    val current = binding?.takeIf { it.target.admitted() } ?: return
     if (state.value.direct && action == InputAction.CycleLanguage) return
     if (current.target.options.kind == InputFieldKind.NUMBER &&
         (action is InputAction.Text && !action.text.all(Char::isDigit) || action == InputAction.Space)) return

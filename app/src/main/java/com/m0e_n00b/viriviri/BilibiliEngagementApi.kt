@@ -221,25 +221,32 @@ internal class BilibiliEngagementApi {
         control?.text(if (thread) "child_input_text" else "root_input_text"),
         if (thread) parseComment(d.getJSONObject("root"), aid, null, 1, previews = false) else null)
   }
-  private fun parseComment(r: JSONObject, aid: Long, root: Long?, page: Int, previews: Boolean): VideoComment {
+  private fun parseComment(r: JSONObject, aid: Long, root: Long?, page: Int, previews: Boolean,
+      nestedPreview: Boolean = false): VideoComment {
     val m = r.optJSONObject("member") ?: throw EngagementFailure("评论作者不完整，请重试本页")
     val id = r.integer("rpid", true)?.takeIf { it > 0 } ?: throw EngagementFailure("评论标识不完整，请重试本页")
     val uid = m.integer("mid", true)?.takeIf { it > 0 } ?: throw EngagementFailure("评论作者标识不完整，请重试本页")
+    // A nested preview already belongs to the enclosing validated root. Compact preview
+    // payloads may omit root; full thread rows and explicit conflicting roots remain strict.
+    val omittedPreviewRoot = nestedPreview && (!r.has("root") || r.isNull("root"))
     if ((r.has("mid") && r.integer("mid", true) != uid) ||
         (r.has("oid") && r.integer("oid", true) != aid) || (r.has("type") && r.integer("type") != 1L) ||
-        (root != null && (r.integer("root", true) != root || id == root)) ||
+        (root != null && ((!omittedPreviewRoot && r.integer("root", true) != root) || id == root)) ||
         (root == null && r.has("root") && r.integer("root", true) != 0L))
       throw EngagementFailure("评论归属不匹配，请重试本页")
     val content = r.optJSONObject("content") ?: throw EngagementFailure("评论正文不完整，请重试本页")
     val message = content.opt("message") as? String ?: throw EngagementFailure("评论正文不完整，请重试本页")
-    val children = if (previews) buildList {
+    val children = if (previews) buildList<VideoComment> {
       val rows = r.optJSONArray("replies")
-      for (i in 0 until minOf(rows?.length() ?: 0, 2)) {
-        // An optional invalid preview cannot invalidate its otherwise valid parent page.
+      // Cap displayed valid rows, not raw slots: a malformed or duplicate first entry
+      // must not consume the preview allowance. Bound scanning as well as retention.
+      for (i in 0 until minOf(rows?.length() ?: 0, 10)) {
         val child = rows?.optJSONObject(i) ?: continue
-        runCatching { parseComment(child, aid, id, 1, previews = false) }.getOrNull()?.let { add(it) }
+        val parsed = runCatching { parseComment(child, aid, id, 1, previews = false, nestedPreview = true) }.getOrNull() ?: continue
+        if (none { it.id == parsed.id }) add(parsed)
+        if (size == 2) break
       }
-    }.distinctBy { it.id } else emptyList()
+    } else emptyList()
     return VideoComment(id, root ?: id, uid, m.text("uname").orEmpty(), m.text("avatar"), message,
         r.integer("ctime")?.takeIf { it in 1..(Long.MAX_VALUE / 1000) },
         r.integer("rcount")?.takeIf { it in 0..Int.MAX_VALUE }?.toInt(),

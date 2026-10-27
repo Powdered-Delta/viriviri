@@ -18,6 +18,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.platform.PlatformTextInputInterceptor
 import androidx.compose.ui.platform.PlatformTextInputMethodRequest
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.*
@@ -30,6 +31,8 @@ class InputFieldHandle {
   internal var request: ((InputMode) -> Unit)? = null
   fun internal() { request?.invoke(InputMode.INTERNAL) }
   fun system() { request?.invoke(InputMode.SYSTEM) }
+  internal var dismissRequest: (() -> Unit)? = null
+  fun dismiss() { dismissRequest?.invoke() }
 }
 
 /** The field owns TextFieldValue; the console only obtains a lifecycle-bound InputConnection. */
@@ -47,11 +50,29 @@ fun AppInputField(
     textStyle: TextStyle = TextStyle.Default,
     cursorColor: Color = Color.White,
     onEditorAction: () -> Unit = {},
+    readoutLabel: String? = null,
+    admitted: () -> Boolean = { true },
     decorationBox: @Composable (innerTextField: @Composable () -> Unit) -> Unit = { it() },
 ) {
   val owner = remember(controller, id) { Any() }
   val focus = remember { FocusRequester() }
   val keyboard = LocalSoftwareKeyboardController.current
+  val focusManager = LocalFocusManager.current
+  val currentValue by rememberUpdatedState(value)
+  val currentLabel by rememberUpdatedState(readoutLabel)
+  val allowed by rememberUpdatedState(admitted)
+  val readout = remember(owner, options) { {
+    // Only an explicit TEXT opt-in; cap the projection independently of caller validation.
+    currentLabel?.takeIf { options.kind == InputFieldKind.TEXT }?.let { label ->
+      val document = currentValue.text
+      val limit = if (document.length > 1000 && document[999].isHighSurrogate()) 999 else 1000
+      val text = document.take(limit)
+      fun clamp(range: androidx.compose.ui.text.TextRange) = androidx.compose.ui.text.TextRange(
+          range.start.coerceIn(0, text.length), range.end.coerceIn(0, text.length))
+      InputReadout(label.take(80), TextFieldValue(text, clamp(currentValue.selection), currentValue.composition?.let(::clamp)))
+    }
+  } }
+  SideEffect { controller.refreshReadout(owner) }
   val action by rememberUpdatedState(onEditorAction)
   val changed by rememberUpdatedState(onValueChange)
   val snapshot by controller.state.collectAsState()
@@ -60,14 +81,22 @@ fun AppInputField(
   // the interceptor and restarts the upstream platform session.
   val mode = requestedMode
   fun request(mode: InputMode) {
+    if (!allowed()) return
     requestedMode = mode
     if (mode == InputMode.INTERNAL) keyboard?.hide()
-    controller.activate(owner, id, options, mode, { action() }, { handle.system() })
+    controller.activate(owner, id, options, mode, { action() }, { handle.system() }, readout, { allowed() })
     focus.requestFocus()
   }
   DisposableEffect(handle, owner, options) {
     handle.request = { request(it) }
-    onDispose { handle.request = null; controller.release(owner) }
+    handle.dismissRequest = {
+      if (controller.isActiveOwner(owner)) {
+        controller.release(owner)
+        keyboard?.hide()
+        focusManager.clearFocus(force = true)
+      }
+    }
+    onDispose { handle.request = null; handle.dismissRequest = null; controller.release(owner) }
   }
   LaunchedEffect(requestedMode, snapshot.mode, snapshot.targetId) {
     if (controller.isActiveOwner(owner) && requestedMode == InputMode.SYSTEM && snapshot.mode == InputMode.SYSTEM) {
@@ -116,7 +145,7 @@ fun AppInputField(
             request(InputMode.INTERNAL)
           }
         }.focusRequester(focus).onFocusChanged {
-          if (it.isFocused) controller.activate(owner, id, options, requestedMode, { action() }, { handle.system() })
+          if (it.isFocused) controller.activate(owner, id, options, requestedMode, { action() }, { handle.system() }, readout, { allowed() })
         },
         textStyle = textStyle,
         singleLine = options.singleLine,

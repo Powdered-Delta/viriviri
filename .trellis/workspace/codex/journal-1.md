@@ -499,3 +499,102 @@ Implemented two-row child previews, shared comment vote/count ownership, optimis
 - None - task complete
 
 UX-013 final static follow-up: resume a comment GET invalidated by voting using its original visible window and exact page/cursor after terminal completion; preserve content and scroll. Rebuild final committed APK with -SkipTests. Prior 26f03d86 build passed; superseded by follow-up build/archive. Manual acceptance remains pending; no tests/device/account operations.
+
+
+## Session 15: Compact comment editor and input readout
+
+**Date**: 2026-10-28
+**Task**: Compact comment editor and input readout
+**Branch**: `codex/account-engagement`
+
+### Summary
+
+Comment back/refresh icons; collapsed draft composer; bounded opt-in read-only preview in existing input console; upper-right favorite save/close; nested preview root omission/valid-row selection/key isolation. Windows -SkipTests candidate passed; final-HEAD rebuild/archive follows. Hardware acceptance pending, exact preview symptom requires manual confirmation. No tests, devices, real account writes, merge or push.
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `1eb79fc4f695adf64f47795df9310681ea9d5e9e` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
+
+
+## Session 16: Remove comment back hover tooltip
+
+**Date**: 2026-10-28
+**Task**: Remove comment back hover tooltip
+**Branch**: `codex/account-engagement`
+
+### Summary
+
+Back arrow opts out of hover registration and tooltip Popup; accessible Chinese label, click and other icons unchanged. Static review/diff check passed. Final-HEAD Windows -SkipTests build and artifact archive follows. No tests/devices/live writes, merge or push; manual acceptance pending.
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `b284fbf9a99c3caa273c2f259189d95ef34d0097` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
+
+
+## Session 17: Record basic acceptance and consolidate local engagement history
+
+**Date**: 2026-10-28
+**Task**: Record basic acceptance and consolidate local engagement history
+**Branch**: `codex/account-engagement`
+
+### Summary
+
+User basically accepted installed 3a356759 except reported back tooltip; uninstalled 31e2415d tooltip fix remains hardware pending. Preserve acceptance evidence; next squash local account-only history to eight functional commits with backup/map/tree equality. No tests/devices/live writes/main merge/push. Final rewritten-HEAD Windows -SkipTests APK archive follows.
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `a8906d88f823100dc077aeba9d7965cc347adbec` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete

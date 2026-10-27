@@ -8,8 +8,8 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 14
-- **Last Active**: 2026-10-27
+- **Total Sessions**: 17
+- **Last Active**: 2026-10-28
 <!-- @@@/auto:current-status -->
 
 ---
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~499 | Active |
+| `journal-1.md` | ~600 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,9 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 17 | 2026-10-28 | Record basic acceptance and consolidate local engagement history | `a8906d88f823100dc077aeba9d7965cc347adbec` | `codex/account-engagement` |
+| 16 | 2026-10-28 | Remove comment back hover tooltip | `b284fbf9a99c3caa273c2f259189d95ef34d0097` | `codex/account-engagement` |
+| 15 | 2026-10-28 | Compact comment editor and input readout | `1eb79fc4f695adf64f47795df9310681ea9d5e9e` | `codex/account-engagement` |
 | 14 | 2026-10-27 | UX-013 bounded comment previews and vote/reply icons | `fb2793846fad3ded471589cea0487268f8a6af3c` | `codex/account-engagement` |
 | 13 | 2026-10-27 | Accept animated viewer and assess comment preview interactions | `c04a2171904298e62ceceb3d57054941dce2f5de` | `codex/account-engagement` |
 | 12 | 2026-10-27 | Animated independent image viewer | `c88d075eae5583df191d048905fc1a0c6d5a4e31` | `codex/account-engagement` |

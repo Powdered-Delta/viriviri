@@ -575,9 +575,15 @@ Spatial Compose 面板保留身份校验的页面内返回，不创建假 Activi
 正常路径没有刷新核对或确认已核对步骤。
 评论与删除保留原异常安全边界。未确认账本按原账号/aid/动作保留，旧完成不能发布到新身份。
 评论窗口最多 100 条，另保留一个父列表快照；每主楼最多两条、每条两行预览，不递归或逐条请求。
+只读嵌套预览缺少 root 时沿用已校验的外层主楼，显式冲突仍拒绝；完整楼中楼及写目标校验不放宽。
+最多扫描前10项以保留两条有效且不同的预览，坏项／重复项不占名额；渲染按真实父／子评论标识分别 key。
 `CommentVotes` 由 `EngagementController` 独占，`CommentActions` 从同一状态投影主列表／楼中楼主楼和子评论的
 真实点赞计数、本人点赞与提交／异常状态；未提供计数用未知占位，不伪造零。预览文字／作者与“查看全部回复”
-进入真实主楼，回复图标只设置既有输入框目标。预览不直接加载原图，完整楼中楼仍使用既有查看器。
+进入真实主楼，回复图标设置既有输入框目标并展开回复栏。预览不直接加载原图，完整楼中楼仍使用既有查看器。
+[实现] `EngagementScreen` 的回复栏默认收拢成一行；展开／收起由身份及列表窗口内的局部 `composerExpanded` 拥有。
+收起保留草稿和当前回复对象，释放输入连接；宿主暂停时收拢，切换窗口仍遵守原父列表草稿恢复。
+返回／刷新为顶部图标，楼中楼不再重复显示文本返回；`PanelIconButton` 保留中文无障碍语义；返回按钮关闭悬停提示，其他图标仍使用原有无焦点悬停提示。
+收藏选择区仍由 `EngagementEntry` 拥有，保存／关闭图标位于右上角，保存条件及请求协议保持原实现。
 评论点赞与视频点赞使用独立目标，复用全局 pending 和原账号快照；提交前重验当前评论／宿主 lease。
 最多 128 条确认／异常记录和原全局 32 条未确认账本，旧读取有代次，成功有 30 秒同步宽限，
 父列表返回使用当前共享状态。未知结果仅从既有楼中楼接口读取实际目标；目标不在原页不代表失败，
@@ -588,7 +594,9 @@ flowchart TD
     Detail["EngagementEntry / 视频上下文"] --> EntryLease["claimEntry / 当前身份与宿主"]
     EntryLease --> Like["点赞图标直接切换 / 即时反馈"]
     EntryLease --> Choices["原详情内展开 COINS 或 FAVORITES"]
-    Choices --> Submit["确认数量或保存收藏夹"]
+    Choices --> Submit["确认数量或右上角图标保存收藏夹"]
+    Drawer --> Composer["composerExpanded / 默认一行 / 回复或输入展开"]
+    Composer --> Editor["AppInputField / 唯一编辑源 / 收起保留草稿"]
     Like --> Write["原账号快照 / 全局 pending / 显式 POST"]
     Submit --> Write
     Write --> Accepted["接口确认 / 关闭选择区"]
@@ -864,11 +872,19 @@ id 与触发位置均不变。同一时刻只允许一个设置浮层。
 AppInputController 管理唯一活动编辑目标及 INTERNAL / SYSTEM 输入模式，
 仅当 InputUiState 有活动目标、visible 为真且模式为 INTERNAL 时显示；不依赖搜索路由。
 Compose 按键不请求编辑焦点，字段卸载时释放连接。2D 宿主复用同一内容。
+[实现] `AppInputField.readoutLabel` 仅对评论 TEXT 字段启用；字段向 `AppInputController` 提供
+有界只读 `InputReadout`（最多1000 UTF-16单位、标签80，截断不拆代理对），通过独立 flow 交给
+`AppInputConsole`，不进入 `InputUiState`／全局状态。`InputTextReadout` 显示可横向浏览、自动跟随光标的文字预览，
+选区着色、组词下划线，不是输入框，不接管编辑或焦点。密码及登录字段不启用。
+隐藏／断连／字段释放／系统键盘接管时清除预览，旧宿主不能释放新宿主的编辑焦点；
+评论字段与排队输入都校验当前 lease。多行 Enter 只完成组词或换行，发送仍须显式点击发送图标。
 
 ```text
 AppInputField（字段拥有 TextFieldValue / 光标 / 选区）
     ↓ 生命周期绑定的 InputConnection
 AppInputController ← AppInputConsole ← ImmersiveInputMethodPanel / PancakeActivity
+    ├── InputReadout（字段只读投影）→ InputTextReadout → CinemaInputConsole.header
+    ├── InputUiState（连接／组词／可见性，不含文档）
     ↓ InputComposer → InputEngine → WolvicInputEngine
     ├── 简体拼音：google_pinyin.db（离线）
     ├── 英文：直接输入
@@ -876,7 +892,7 @@ AppInputController ← AppInputConsole ← ImmersiveInputMethodPanel / PancakeAc
 
 AppInputConsole → CinemaInputConsole（showQueryField = false）
 └── SpatialPanelShell
-    ├── header（字段位于其原有宿主）
+    ├── header：InputTextReadout（仅评论显式启用；只读文字预览／光标／选区／组词下划线）
     ├── mainArea
     │   ├── 合成区（中列；资源错误时提供重试及系统输入法）
     │   ├── SearchCandidateStrip / 展开候选覆盖层

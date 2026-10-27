@@ -1,0 +1,30 @@
+{
+  "id": "comment-back-no-tooltip",
+  "name": "comment-back-no-tooltip",
+  "title": "Remove comment back hover tooltip",
+  "description": "",
+  "status": "completed",
+  "dev_type": "frontend",
+  "scope": "comment-back-tooltip",
+  "package": null,
+  "priority": "P2",
+  "creator": "codex",
+  "assignee": "codex",
+  "createdAt": "2026-10-28",
+  "completedAt": "2026-10-28",
+  "branch": "codex/account-engagement",
+  "base_branch": "codex/account-engagement",
+  "worktree_path": "C:\\Users\\N00b\\.codex\\worktrees\\account-engagement\\viriviri",
+  "commit": "b284fbf9a99c3caa273c2f259189d95ef34d0097",
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "build": "PASSED -SkipTests for 31e2415d",
+    "hardware_acceptance": "PENDING",
+    "installed": false
+  }
+}

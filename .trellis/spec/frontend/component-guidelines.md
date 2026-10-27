@@ -39,8 +39,10 @@ fun BrowseScreen(
 
 AppInputField bridges Compose TextFieldValue to a lifecycle-bound InputConnection
 using InterceptPlatformTextInput (Compose 1.7.3). The owning field is the only
-document source. AppInputController retains only the active connection and input
-session; passwords never enter ViriViriUiState, prediction, history or logs.
+document source. AppInputController retains the active connection/input session and
+an explicitly opted-in bounded read-only InputReadout for comment TEXT fields only.
+The readout is a separate transient flow, never a second document or global UI state;
+passwords never enter it, ViriViriUiState, prediction, history or logs.
 
 InputComposer and InputEngine contracts live in spatial-workbench-core. The
 input-method-engine Android library contains Wolvic-derived Pinyin lookup and
@@ -219,3 +221,28 @@ completed-result LRU. Failed images retry explicitly, not on recomposition.
 Limit downloads to four and decode one bounded HTTP response per image.
 Collection arc.author/owner and stat populate the same video card contract;
 never substitute the current BV cover for another episode with missing art.
+
+
+### Compact composer and input readout contract (2026-10-28)
+
+1. Scope: AppInputField.readoutLabel explicitly opts in TEXT fields. InputReadout
+   contains at most 1000 UTF-16 units (safe surrogate boundary), label <=80, selection
+   and composition ranges clamped to text. Other fields do not opt in.
+2. Ownership: the original TextFieldValue/InputConnection alone edits the draft;
+   AppInputConsole renders InputTextReadout in CinemaInputConsole.readout, a header
+   composable slot. This horizontally scrollable readout follows the caret and cannot focus, submit or edit. No new panel.
+3. Lifecycle: owner-bound dismiss releases/finishes composition before clearing focus;
+   an old owner cannot clear the new host's focus. Hide, disconnect, release and SYSTEM
+   handoff clear the projection. Commands and opt-in readout recheck live admission.
+4. Validation/error: reject stale identity/window/route/host lease. Missing opt-in or
+   non-TEXT kind yields no readout. Composition stays underlined and caret/selection
+   are derived from the source. Multiline comment Enter composes or inserts a newline;
+   only the explicit send icon calls post. No automatic retries of writes.
+5. Good/base/bad: collapse/reopen retains draft and selection in the current window;
+   an empty draft shows its target/hint; stale keyboard callbacks after host handoff
+   cannot edit/send. Account/window replacement follows the existing draft boundary.
+6. Verification: static trace field -> controller -> shared console -> both hosts,
+   git diff --check and Windows -SkipTests build. User forbids automated tests/devices
+   and live account writes; manual caret/IME/host acceptance remains pending.
+7. Wrong/correct: do not mount a second editable text field in the keyboard or copy
+   its text back to the document. Render a bounded opt-in read-only projection instead.
