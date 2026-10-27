@@ -31,7 +31,7 @@ import com.m0e_n00b.spatialworkbench.core.CinemaPalette
 @Composable
 internal fun VideoRichText(text: String, app: ViriViriAppState, palette: CinemaPalette, videoId: String?,
     modifier: Modifier = Modifier, emotes: List<CommentEmote> = emptyList(), maxLines: Int = Int.MAX_VALUE,
-    onTextLayout: (TextLayoutResult) -> Unit = {}) {
+    onTextLayout: (TextLayoutResult) -> Unit = {}, onOpen: (() -> Unit)? = null) {
   val style = WorkbenchPanelStyle.fromPalette(palette)
   val lifecycle = LocalLifecycleOwner.current.lifecycle
   val target = app.textPlaybackTarget(videoId)
@@ -75,7 +75,7 @@ internal fun VideoRichText(text: String, app: ViriViriAppState, palette: CinemaP
   Column(modifier) {
     Text(rendered, color = style.secondaryText, maxLines = maxLines, overflow = TextOverflow.Ellipsis,
         inlineContent = inline, onTextLayout = { layout = it; onTextLayout(it) },
-        modifier = Modifier.fillMaxWidth().pointerInput(rendered, target, maxLines) {
+        modifier = Modifier.fillMaxWidth().pointerInput(rendered, target, maxLines, onOpen) {
           detectTapGestures { position ->
             val measured = layout ?: return@detectTapGestures
             val line = measured.getLineForVerticalPosition(position.y)
@@ -83,10 +83,11 @@ internal fun VideoRichText(text: String, app: ViriViriAppState, palette: CinemaP
             val offset = measured.getOffsetForPosition(position)
             if (offset >= rendered.length || !measured.getBoundingBox(offset).contains(position) ||
                 offset >= measured.getLineEnd(line, visibleEnd = true)) return@detectTapGestures
-            rendered.getStringAnnotations("video-time", offset, offset).firstOrNull()?.item?.toLongOrNull()?.let { seek(it) }
+            val seconds = rendered.getStringAnnotations("video-time", offset, offset).firstOrNull()?.item?.toLongOrNull()
+            if (seconds != null) seek(seconds) else onOpen?.invoke()
           }
         }.semantics {
-          customActions = times.take(20).map { link ->
+          customActions = listOfNotNull(onOpen?.let { open -> CustomAccessibilityAction("查看楼中楼") { open(); true } }) + times.take(20).map { link ->
             CustomAccessibilityAction("跳转至 ${text.substring(link.start, link.end)}") { seek(link.seconds) }
           }
         })

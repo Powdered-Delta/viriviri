@@ -20,6 +20,7 @@ internal data class EngagementState(
     val foldersError: String? = null,
     val selectedFolders: Set<Long> = emptySet(),
     val comments: List<VideoComment> = emptyList(),
+    val commentVotes: Map<Long, CommentVote> = emptyMap(),
     val commentsLoading: Boolean = false,
     val commentsError: String? = null,
     val commentsLoaded: Boolean = false,
@@ -58,6 +59,8 @@ internal class EngagementController(private val scope: CoroutineScope,
   private var entryAdmission: () -> Boolean = { false }
   private var folderRequest = 0L
   private var parentComments: EngagementState? = null
+  private val commentVotes = CommentVotes()
+  private var voteReadJob: Job? = null
   private var reads = SupervisorJob()
   private var relationJob: Job? = null
   private var relationRequest = 0L
@@ -116,6 +119,7 @@ internal class EngagementController(private val scope: CoroutineScope,
     }
     reads.cancel(); reads = SupervisorJob(); view = null; entryView = null; entryAdmission = { false }; parentComments = null; ++generation
     val identity = if (videoId != null && aid != null) EngagementIdentity(videoId, aid, account.account?.uid, account.sessionRevision, generation) else null
+    commentVotes.bind(identity)
     mutable.value = EngagementState(identity = identity, coinLimit = details.coinLimit,
         mode = if (visible) EngagementMode.COMMENTS else EngagementMode.OVERVIEW)
     if (identity != null) {
@@ -252,11 +256,14 @@ internal class EngagementController(private val scope: CoroutineScope,
     if (id.uid != null && auth == null) return
     val request = ++commentRequest
     val canReconcile = pending.isEmpty()
+    val voteStamp = commentVotes.stamp()
     mutable.value = before.copy(commentsLoading = true, commentsError = null)
     commentsJob = launchRead {
       try {
         val result = api.comments(id.aid, before.nextPage, before.offset, before.root?.id, auth)
         if (current(id) && request == commentRequest && state.value.window == before.window) {
+          val resolved = commentVotes.observe(id, listOfNotNull(result.root) + result.comments, voteStamp)
+          resolved.forEach { unknown.remove(commentVoteKey(id, it)) }
           val all = (state.value.comments + result.comments).distinctBy { it.id }
           val shifted = all.size > 100
           val rows = all.takeLast(100)
@@ -265,6 +272,7 @@ internal class EngagementController(private val scope: CoroutineScope,
               scroll = if (shifted) ListScrollPosition() else state.value.scroll,
               commentMessage = if (shifted) "已向后移动评论窗口，仅保留最近 100 条；可刷新从头查看。" else state.value.commentMessage,
               reconciled = state.value.reconciled + listOf("comment","delete").filter { canReconcile && pending.isEmpty() && key(id,it) in unknown })
+          publishCommentVotes(id)
         }
       } catch (e: CancellationException) { throw e }
       catch (e: Exception) { if (current(id) && request == commentRequest && state.value.window == before.window) mutable.value = state.value.copy(commentsError = readable(e), inputDisabled = state.value.inputDisabled || (e as? EngagementFailure)?.commentsClosed == true) }
@@ -282,6 +290,7 @@ internal class EngagementController(private val scope: CoroutineScope,
           more = previous.more, root = previous.root, replyTarget = previous.replyTarget, draft = previous.draft,
           inputDisabled = previous.inputDisabled, inputHint = previous.inputHint, scroll = previous.scroll,
           window = state.value.window + 1, commentsLoading = false)
+      publishCommentVotes(value.identity)
       return
     }
     if (comment != null) {
@@ -300,7 +309,8 @@ internal class EngagementController(private val scope: CoroutineScope,
   }
   private fun syncLocks(id: EngagementIdentity) {
     val actions = listOf("like", "coin", "favorite", "comment", "delete")
-    if (current(id)) mutable.value = state.value.copy(busy = actions.filter { action -> pending.any { it.endsWith(":$action") } }.toSet(),
+    if (current(id)) mutable.value = state.value.copy(busy = actions.filter { action -> pending.any { it.endsWith(":$action") } }.toSet() +
+        if (pending.any { ":comment-like:" in it }) setOf("commentLike") else emptySet(),
         unknown = actions.filter { key(id,it) in unknown }.toSet())
   }
   private fun write(value: EngagementView, action: String,
@@ -389,6 +399,84 @@ internal class EngagementController(private val scope: CoroutineScope,
             if (action == "favorite") loadFolders(active)
           }
         }
+      }
+    }
+  }
+  private fun commentVoteKey(id: EngagementIdentity, rpid: Long) = key(id, "comment-like:$rpid")
+  private fun displayed(comment: VideoComment) = state.value.root == comment || state.value.comments.any { it == comment }
+  private fun publishCommentVotes(id: EngagementIdentity) {
+    if (!current(id)) return
+    val rows = listOfNotNull(state.value.root) + state.value.comments + (parentComments?.comments ?: emptyList())
+    mutable.value = state.value.copy(commentVotes = commentVotes.snapshot(id, rows))
+  }
+  fun likeComment(value: EngagementView, comment: VideoComment) {
+    if (!valid(value) || !displayed(comment)) return
+    val id = value.identity
+    if (id.uid == null) { login(); return }
+    val key = commentVoteKey(id, comment.id)
+    if (pending.isNotEmpty() || key in unknown || pending.size + unknown.size >= 32) {
+      mutable.value = state.value.copy(commentMessage = when {
+        pending.isNotEmpty() -> "另一项操作仍在提交，请稍候"
+        key in unknown -> "这条评论的点赞结果仍待确认，不会重复提交"
+        else -> "待确认操作过多，请先处理之前的异常操作"
+      })
+      return
+    }
+    val auth = capture(id)?.forAction { valid(value) && displayed(comment) } ?: return
+    if (!commentVotes.begin(id, comment)) return
+    val desired = commentVotes.desired(id, comment)
+    pending += key
+    val resumePage = state.value.commentsLoading
+    // Keep loaded pages and scroll; invalidate reads begun before this mutation.
+    ++commentRequest; commentsJob?.cancel()
+    mutable.value = state.value.copy(commentsLoading = false)
+    syncLocks(id); publishCommentVotes(id)
+    scope.launch {
+      var uncertain = false
+      try {
+        if (!valid(value) || !displayed(comment)) throw EngagementFailure("页面或账号已变化，操作未发送")
+        api.likeComment(id.aid, comment.id, desired, auth)
+        commentVotes.finish(id, comment)
+      } catch (_: EngagementUnknown) {
+        uncertain = true; unknown += key
+        commentVotes.finish(id, comment, unknown = true)
+      } catch (e: Exception) {
+        commentVotes.finish(id, comment, error = readable(e))
+      } finally {
+        pending -= key
+        state.value.identity?.let { active -> syncLocks(active); publishCommentVotes(active) }
+        if (current(id) && visible && state.value.window == value.window && resumePage) loadComments(id)
+        if (uncertain && current(id) && displayed(comment)) readCommentVote(id, comment)
+      }
+    }
+  }
+  fun retryCommentVote(value: EngagementView, comment: VideoComment) {
+    if (valid(value) && displayed(comment)) readCommentVote(value.identity, comment)
+  }
+  private fun readCommentVote(id: EngagementIdentity, comment: VideoComment) {
+    if (!current(id) || pending.isNotEmpty() || voteReadJob?.isActive == true ||
+        commentVoteKey(id, comment.id) !in unknown) return
+    val auth = capture(id) ?: return
+    val stamp = commentVotes.stamp()
+    commentVotes.reading(id, comment, true); publishCommentVotes(id)
+    voteReadJob = launchRead {
+      try {
+        // Only the known thread endpoint is used. A root is in data.root; a child may
+        // be absent from its former page. Absence is never treated as a failed write.
+        val page = api.comments(id.aid, if (comment.id == comment.root) 1 else comment.sourcePage,
+            "", comment.root, auth)
+        if (current(id)) {
+          val rows = listOfNotNull(page.root) + page.comments
+          val resolved = commentVotes.observe(id, rows, stamp)
+          resolved.forEach { unknown.remove(commentVoteKey(id, it)) }
+          if (comment.id !in resolved) commentVotes.reading(id, comment, false,
+              "暂未确认目标点赞状态；可重试读取，不会重发点赞")
+        }
+      } catch (e: CancellationException) { throw e }
+      catch (e: Exception) { if (current(id)) commentVotes.reading(id, comment, false, readable(e)) }
+      finally {
+        commentVotes.reading(id, comment, false)
+        publishCommentVotes(id)
       }
     }
   }

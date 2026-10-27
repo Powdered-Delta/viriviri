@@ -7,6 +7,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ThumbUp
+import androidx.compose.material.icons.outlined.ThumbUp
+import androidx.compose.material.icons.automirrored.outlined.Reply
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.TextStyle
@@ -112,6 +119,10 @@ internal fun EngagementScreen(app: ViriViriAppState, palette: CinemaPalette) {
                   s.root?.let { root ->
                     Text(root.name, color = style.text)
                     CommentBody(root, app, palette, id?.videoId) { picture -> action { app.openCommentImage(it, root, picture) } }
+                    CommentActions(root, s, active != null, style,
+                        onLike = { action { controller.likeComment(it, root) } },
+                        onReply = { action { controller.reply(it, root) } },
+                        onRetry = { action { controller.retryCommentVote(it, root) } })
                     TextButton(onClick = { action { controller.thread(it, null) } }) { Text("返回全部评论", color = style.text) }
                   }
                   if (s.commentsLoaded && s.comments.isEmpty()) Text("暂无评论", color = style.text)
@@ -127,9 +138,29 @@ internal fun EngagementScreen(app: ViriViriAppState, palette: CinemaPalette) {
                     }
                   }
                   CommentBody(comment, app, palette, id?.videoId) { picture -> action { app.openCommentImage(it, comment, picture) } }
+                  CommentActions(comment, s, active != null, style,
+                      onLike = { action { controller.likeComment(it, comment) } },
+                      onReply = { action { controller.reply(it, comment) } },
+                      onRetry = { action { controller.retryCommentVote(it, comment) } })
+                  if (s.root == null) {
+                    for (child in comment.previews) {
+                      Column(Modifier.fillMaxWidth().background(style.surfaceStrong).padding(horizontal = 8.dp)) {
+                        val parent = if (child.parent == comment.id) comment
+                          else comment.previews.firstOrNull { it.id == child.parent }
+                        TextButton(enabled = active != null, onClick = { action { controller.thread(it, comment) } }) {
+                          Text(if (parent != null) "${child.name} 回复 ${parent.name}" else child.name, color = style.text)
+                        }
+                        VideoRichText(child.text, app, palette, id?.videoId, emotes = child.emotes, maxLines = 2,
+                            onOpen = { action { controller.thread(it, comment) } })
+                        if (child.pictures.isNotEmpty()) Text("含图片 · 进入楼中楼查看", color = style.secondaryText)
+                      }
+                    }
+                    if (comment.previews.isNotEmpty() || comment.replies != 0) TextButton(enabled = active != null,
+                        onClick = { action { controller.thread(it, comment) } }) {
+                      Text(comment.replies?.let { "查看全部 $it 条回复" } ?: "查看回复", color = style.text)
+                    }
+                  }
                   Row {
-                    TextButton(onClick = { action { controller.reply(it, comment) } }) { Text("回复", color = style.text) }
-                    if (s.root == null && comment.replies != 0) TextButton(onClick = { action { controller.thread(it, comment) } }) { Text(comment.replies?.let { "查看 $it 条回复" } ?: "查看回复", color = style.text) }
                     if (comment.uid == id?.uid) TextButton(enabled = active != null && s.busy.isEmpty() && "delete" !in s.unknown,
                         onClick = { action { deletion = comment } }) { Text("删除", color = style.text) }
                   }
@@ -178,6 +209,41 @@ internal fun EngagementScreen(app: ViriViriAppState, palette: CinemaPalette) {
           }
         }
       }
+    }
+  }
+}
+
+/** The same controls project one controller-owned vote in parent and full-thread rows. */
+@Composable
+private fun CommentActions(comment: VideoComment, state: EngagementState, active: Boolean,
+    style: WorkbenchPanelStyle, onLike: () -> Unit, onReply: () -> Unit, onRetry: () -> Unit) {
+  val vote = state.commentVotes[comment.id] ?: CommentVote(comment.likeCount, comment.liked)
+  val anonymous = state.identity?.uid == null
+  val count = vote.count?.toString() ?: "—"
+  Column {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+      TextButton(enabled = active && state.busy.isEmpty() && !vote.uncertain &&
+          (anonymous || vote.liked != null), onClick = onLike,
+          modifier = Modifier.heightIn(min = 48.dp).semantics {
+            contentDescription = (if (vote.liked == true) "取消评论点赞" else "点赞评论") +
+                (vote.count?.let { "，$it 个赞" } ?: "，点赞数未知")
+          }) {
+        if (vote.pending) CircularProgressIndicator(Modifier.size(20.dp), color = style.accent, strokeWidth = 2.dp)
+        else Icon(if (vote.liked == true) Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp,
+            contentDescription = null, tint = if (vote.liked == true) style.accent else style.secondaryText,
+            modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(count, color = if (vote.liked == true) style.accent else style.secondaryText)
+      }
+      IconButton(enabled = active && !state.inputDisabled, onClick = onReply) {
+        Icon(Icons.AutoMirrored.Outlined.Reply, "回复 ${comment.name}", tint = style.secondaryText)
+      }
+      if (!anonymous && vote.liked == null && !vote.uncertain) Text("点赞状态暂不可用", color = style.secondaryText,
+          style = MaterialTheme.typography.caption)
+    }
+    vote.message?.let { Text(it, color = style.secondaryText, style = MaterialTheme.typography.caption) }
+    if (vote.uncertain) TextButton(enabled = active && state.busy.isEmpty() && !vote.reading, onClick = onRetry) {
+      Text(if (vote.reading) "正在读取点赞状态…" else "重试读取点赞状态", color = style.text)
     }
   }
 }

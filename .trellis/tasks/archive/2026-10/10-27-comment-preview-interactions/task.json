@@ -1,0 +1,40 @@
+{
+  "id": "comment-preview-interactions",
+  "name": "comment-preview-interactions",
+  "title": "UX-013 评论楼中楼预览与图标互动",
+  "description": "Implement bounded child previews, comment like/unlike with actor-scoped state and semantic reply icons; user authorized implementation.",
+  "status": "completed",
+  "dev_type": "frontend",
+  "scope": "comments",
+  "package": null,
+  "priority": "P2",
+  "creator": "codex",
+  "assignee": "codex",
+  "createdAt": "2026-10-27",
+  "completedAt": "2026-10-27",
+  "branch": "codex/account-engagement",
+  "base_branch": "codex/account-engagement",
+  "worktree_path": "C:\\Users\\N00b\\.codex\\worktrees\\account-engagement\\viriviri",
+  "commit": "fb2793846fad3ded471589cea0487268f8a6af3c",
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "relatedFiles": [
+    "app/src/main/java/com/m0e_n00b/viriviri/BilibiliEngagementApi.kt",
+    "app/src/main/java/com/m0e_n00b/viriviri/EngagementController.kt",
+    "app/src/main/java/com/m0e_n00b/viriviri/EngagementScreen.kt",
+    "app/src/main/java/com/m0e_n00b/viriviri/CommentVotes.kt"
+  ],
+  "notes": "Implementation authorized; no tests, devices or live account writes. Keep independent branch; build and archive final-commit APK.",
+  "meta": {
+    "assessment": "complete",
+    "implementation": "complete",
+    "baseline": "cbee21e269fcbe29587fa1d0bb31d980261030cb",
+    "implementation_baseline": "5f164284e0389ac2fe360737dafbff364599dc32",
+    "manual_acceptance": "pending",
+    "static_review": "passed",
+    "candidate_windows_build": "passed_skip_tests",
+    "final_commit_build": "see_artifact_manifest"
+  }
+}

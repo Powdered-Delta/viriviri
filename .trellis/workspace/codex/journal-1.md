@@ -464,3 +464,38 @@ User accepted installed cbee21e2; updated archived animation and base viewer acc
 ### Next Steps
 
 - None - task complete
+
+
+## Session 14: UX-013 bounded comment previews and vote/reply icons
+
+**Date**: 2026-10-27
+**Task**: UX-013 bounded comment previews and vote/reply icons
+**Branch**: `codex/account-engagement`
+
+### Summary
+
+Implemented two-row child previews, shared comment vote/count ownership, optimistic rollback and unknown GET-only recovery, semantic reply icons and retained parent scroll. Static review and candidate Windows -SkipTests build passed. Final HEAD rebuild/APK manifest follows; manual device/protocol acceptance pending. No tests, device actions or live account requests. Branch remains independent; no merge or push.
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `fb2793846fad3ded471589cea0487268f8a6af3c` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
+
+UX-013 final static follow-up: resume a comment GET invalidated by voting using its original visible window and exact page/cursor after terminal completion; preserve content and scroll. Rebuild final committed APK with -SkipTests. Prior 26f03d86 build passed; superseded by follow-up build/archive. Manual acceptance remains pending; no tests/device/account operations.

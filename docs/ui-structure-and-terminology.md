@@ -556,7 +556,7 @@ Spatial Compose 面板保留身份校验的页面内返回，不创建假 Activi
 `EngagementView` 的评论 lease 还绑定 mode/window；详情 lease 校验当前身份与唯一入口所有者。
 
 `EngagementMode` 保留 `OVERVIEW`、`COINS`、`FAVORITES`、`COMMENTS` 标识；前三项不再进入独立表单页。
-`ViriViriUiState.engagementOpen` / `EngagementScreen` 只承载评论内容（列表、楼中楼、回复、删除、分页）。
+`ViriViriUiState.engagementOpen` / `EngagementScreen` 只承载评论内容（列表、两条楼中楼预览、评论点赞、回复、删除、分页）。
 沉浸式 `openEngagementCanvas` 不改变中心路由，`ImmersiveLeftPanel` 在既有左栏内切换详情／评论抽屉；
 关闭恢复详情滚动位置。中心宿主 `RecommendationContent` 的 `showViewerContent=false` 时不挂载评论。
 2D Viewer 仍在现有覆盖区域展示共享评论，并保留视频输出。评论不提供视频点赞／投币／收藏。
@@ -574,7 +574,14 @@ Spatial Compose 面板保留身份校验的页面内返回，不创建假 Activi
 新读取达到本次预期累计枚数时自动解除待确认，否则仅异常路径提供读取后明确结束待确认状态；
 正常路径没有刷新核对或确认已核对步骤。
 评论与删除保留原异常安全边界。未确认账本按原账号/aid/动作保留，旧完成不能发布到新身份。
-评论窗口最多 100 条；收藏夹最多 500 个，不完整响应拒绝保存。
+评论窗口最多 100 条，另保留一个父列表快照；每主楼最多两条、每条两行预览，不递归或逐条请求。
+`CommentVotes` 由 `EngagementController` 独占，`CommentActions` 从同一状态投影主列表／楼中楼主楼和子评论的
+真实点赞计数、本人点赞与提交／异常状态；未提供计数用未知占位，不伪造零。预览文字／作者与“查看全部回复”
+进入真实主楼，回复图标只设置既有输入框目标。预览不直接加载原图，完整楼中楼仍使用既有查看器。
+评论点赞与视频点赞使用独立目标，复用全局 pending 和原账号快照；提交前重验当前评论／宿主 lease。
+最多 128 条确认／异常记录和原全局 32 条未确认账本，旧读取有代次，成功有 30 秒同步宽限，
+父列表返回使用当前共享状态。未知结果仅从既有楼中楼接口读取实际目标；目标不在原页不代表失败，
+异常路径可重试读取，不重发 POST。收藏夹最多 500 个，不完整响应拒绝保存。
 
 ```mermaid
 flowchart TD
@@ -595,7 +602,16 @@ flowchart TD
     Detail --> Comments["固定评论入口 / openEngagementCanvas"]
     Comments --> Drawer["engagementOpen / ImmersiveLeftPanel / EngagementScreen"]
     Drawer --> Rich["CommentBody / VideoRichText / 表情与图片"]
-    Drawer --> Thread["楼中楼 / 分页 / 回复 / 评论 lease"]
+    Drawer --> Preview["两条预览 / 真实 root / VideoRichText"]
+    Preview --> Thread["楼中楼 / 分页 / 回复 / 评论 lease"]
+    Drawer --> Thread
+    Drawer --> CommentAction["CommentActions / 评论点赞计数与回复图标"]
+    Thread --> CommentAction
+    CommentAction --> VoteOwner["CommentVotes / 账号·会话·aid·rpid / 有界状态"]
+    VoteOwner --> CommentWrite["likeComment / 全局 pending / 原会话 POST"]
+    CommentWrite --> VoteOwner
+    CommentWrite --> VoteRead["仅未知结果：既有 thread 目标读取 / 不重发"]
+    VoteRead --> VoteOwner
     Thread --> Drawer
     Drawer --> Back["closeEngagement / 原详情与滚动位置"]
     Profile["CreatorProfileEntry / UserProfileScreen"] --> Follow["FollowButton / FollowController / UID关系"]
@@ -627,7 +643,7 @@ BV、cid、播放请求代次和实际时长，沿用现有 `PlayerSession`，�
 写入使用原会话快照及实时前台／路由／UID准入；旧完成不能发布新身份。提交后只读校准，
 未知结果不自动重发；最多 32 条未确认关系记录，达到上限拒绝新写入而不丢弃旧记录。
 不实现特别关注、分组、关注列表页或私信；评论组件不承载关注按钮。
-时间戳与富文本跳转仍待后续实现。
+时间戳与富文本跳转已由上述共享渲染与播放目标校验实现。
 
 布局及目标架构仍参见 [immersive-ui-low-code-architecture.md](immersive-ui-low-code-architecture.md)、
 [工作台原型](prototypes/workbench/README.md) 和 [spatial-coordinates.md](spatial-coordinates.md)。
@@ -676,8 +692,10 @@ GlobalNavigation（Compose，MRPanel 宿主）
 ```text
 ImmersiveLeftPanel（MoviePanel；既有 video_selector_panel）
 ├── engagementOpen → EngagementScreen（评论抽屉；无视频互动控件）
-│   ├── CommentBody → VideoRichText + 表情 + 可展开图片
-│   └── 楼中楼 / 回复输入 / 分页 / 返回详情
+│   ├── CommentBody → VideoRichText + 表情 + 独立原图查看器入口
+│   ├── 两条楼中楼预览 → 真实主楼 / 保留父列表位置
+│   ├── CommentActions → CommentVotes（评论点赞计数 / 回复图标）
+│   └── 楼中楼 / 既有回复输入 / 分页 / 返回详情
 └── 否则 → ImmersiveVideoDetailPanel → WorkbenchPanelShell（保留详情滚动）
     ├── Column(weight=1, verticalScroll)
     │   ├── WorkbenchSection

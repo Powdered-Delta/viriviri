@@ -1,7 +1,7 @@
-# Comment inline thread preview and icon interactions — assessment
+# Comment inline thread preview and icon interactions — UX-013 implementation
 
 ## Status / scope
-Assessment only, P2, implementation not started. User accepted installed image-viewer APK cbee21e269fcbe29587fa1d0bb31d980261030cb on 2026-10-27. This proposed batch covers comment likes, reply actions and inline child previews, not video like/coin/favorite, dislike, comment upload, global icon redesign or a new panel. Existing restrictions persist: no automated tests/device actions/live account writes unless separately requested.
+P2 implementation authorized on 2026-10-27; baseline 5f164284e0389ac2fe360737dafbff364599dc32. User accepted installed image-viewer APK cbee21e269fcbe29587fa1d0bb31d980261030cb on 2026-10-27. This batch covers comment likes, reply actions and inline child previews, not video like/coin/favorite, dislike, comment upload, global icon redesign or a new panel. Existing restrictions persist: no automated tests/device actions/live account writes unless separately requested.
 
 ## Current source evidence
 - VideoComment currently contains identity, content, reply count, emotes and pictures, but no like count, action or child previews. BilibiliEngagementApi.comments discards r.replies. Parsing currently enforces top-level root=0 and child root=current root, so nested rows must use a dedicated parent-aware parser rather than passing the top-level check unchanged.
@@ -27,4 +27,21 @@ Medium scope. Read-only preview/icon work is small-to-medium; robust comment-lik
 - Preview/full-thread/reply target use real root and parent IDs; back restores loaded rows and scroll; pagination retry retains prior content.
 - Rapid like/close/switch video/account/host, failure/unknown result and stale read cannot leak state or undo newer accepted feedback.
 - Existing timestamp seeking, emotes, original/animated image viewer and composer continue working in both hosts.
-- No real account writes by agent, no added/run automated tests, no device actions during implementation; Windows -SkipTests build and final-commit APK archive only after a future implementation request. Build and user acceptance stay separate.
+- No real account writes by agent, no added/run automated tests, no device actions during implementation; Windows -SkipTests build and final-commit APK archive after the complete implementation slice. Build and user acceptance stay separate.
+
+## Implementation record (2026-10-27)
+- Parent-aware parser retains at most two direct previews (two text lines in UI), actual parent/root, nullable like/action and source page. Bad optional child identity is skipped; full page/root identities remain strict. No recursive data or per-row API fetch.
+- CommentVotes is the sole controller-owned projection for comment count/actor state; raw observations cover only current/one retained parent window, receipts cap 128 and unresolved ledger cap 32. Session revision resets raw actor state. Pending/unknown records are never evicted to admit new writes.
+- Comment action POST uses the captured cookie/CSRF session and existing global pending serialization. Code=0 confirms optimistic feedback; explicit rejection restores the prior state. Reads carry monotonic stamps; accepted receipts protect against stale reads for 30 seconds. Returning to the retained parent projects the canonical vote, not cached row booleans.
+- Unknown POST starts one read of the known thread endpoint (root or former child page); only a matching explicit action can settle it. Missing/moved/deleted target or missing action remains uncertain, with read-only retry and no POST resend. No invented target-info endpoint, account bypass or normal acknowledgment workflow.
+- Main rows and full-thread root/children share semantic thumbs/reply icons with truthful counts. Previews enter the real parent thread, with no promise of jumping to an unloaded child's page. Reply icons reuse current composer; original/animated image viewer and timestamp seek remain shared.
+- Existing left drawer and 2D overlay are reused. No scene/panel/Surface changes. Candidate Windows -SkipTests build passed (86 tasks; no tests); static review completed, final-commit rebuild/archive pending; automated tests/device/live-account interaction forbidden. Manual acceptance pending.
+
+## Static review / verification record
+- Traced real root/parent IDs, nullable numeric/action decoding, optional child omission and source-page identity using local PiliPlus HTTP helpers/models; no online calls.
+- Confirmed shared RESUMED lease callbacks and pre-byte original session admission. No host/scene registrations changed. Scope excludes video like/coin/favorite controls in comments.
+- Reviewed pending duplication, UID/revision changes, stale normal/target reads, receipts eviction and parent-only restore. Terminal accepted/rollback values seed canonical observations; accepted count and action must both catch up before early receipt removal (otherwise fresh reads may supersede after 30 seconds).
+- Reviewed unknown target moved/missing and denied reads: lock remains and retry is read only. No inferred failure from absence and no automatic resend.
+- git diff --check and task context validation passed; Windows candidate build passed. Final build identity/hash and manual checklist live in final-commit artifact folder. Manual/hardware/protocol acceptance remains PENDING. No tests or device/account operations executed.
+
+- Final static follow-up: when comment voting invalidates an in-flight initial/thread/page GET, remember that read and resume the same nextPage/offset after POST terminal completion, only if the original window is still active and visible. Existing content/scroll stay intact; changed windows are not resumed. Final APK rebuilt after this correction.

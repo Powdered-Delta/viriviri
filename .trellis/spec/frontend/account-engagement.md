@@ -2,9 +2,9 @@
 
 ## 1. Scope / Trigger
 Like/unlike, coins, membership in existing favorite folders, rich text top/thread
-comments, replies and deletion of own comments. Shared 2D/immersive UI. Follow/unfollow
-belongs to FollowController and profile actions, not the comment component. No comment
-voting, media upload, private messages or folder management.
+comments, bounded child previews, comment likes, replies and deletion of own comments. Shared 2D/immersive UI. Follow/unfollow
+belongs to FollowController and profile actions, not the comment component. No comment dislike,
+media upload, private messages or folder management.
 
 ## 2. Signatures
 EngagementEntry -> EngagementController.claimEntry / prepareEntry / like / coin / favorite
@@ -143,7 +143,7 @@ no automated tests or device execution are authorized in this task.
 VideoRichText is shared by description and comments. Parse bounded HTTP emote/picture
 metadata without inventing media; unknown emotes remain readable source text. Per comment:
 48 emote definitions, 9 pictures; commentImages uses the existing 24-entry ref-counted
-sampled loader. No animated GIF or new preview panel. Timestamp clicks carry BV/cid/request
+sampled loader. Inline thumbnails stay static; original GIF/APNG/animated WebP use the existing independent image viewer. No new preview panel. Timestamp clicks carry BV/cid/request
 identity through ViriViriAppState.seekText, reject unresolved or out-of-duration positions,
 and use the existing PlayerSession; no new player/output or playback-branch dependency.
 
@@ -165,3 +165,54 @@ host and route/UID immediately before bytes. Ref-counted reads cancel without vi
 At most 32 expected actor-target outcomes survive read/session eviction; new reads only clear
 an unresolved expectation when actual relation matches. Explicit failure remains visible;
 unknown is never automatically resent. No real requests during agent verification.
+
+## UX-013 comment preview / vote contract
+
+### Scope and signatures
+VideoComment carries nullable likeCount/liked, actual parent/root, sourcePage and at most two direct previews.
+CommentPage.root supplies the full-thread root. EngagementController.likeComment / retryCommentVote
+project CommentVotes through EngagementState.commentVotes; CommentActions is shared by every full row.
+
+### Protocol and ownership
+POST /x/v2/reply/action uses oid=aid, type=1, rpid, action=1 (like) or 0 (unlike),
+original cookies and scoped csrf. Never reuse video relation.liked or action=like ledger keys.
+Owner keys actor UID/session revision/aid/rpid; unresolved lock keys UID/aid/comment-like:rpid
+survive revision replacement. Revision replacement clears raw actor state; prior-session accepted
+booleans are not reused. Keep current window plus one retained parent window, previews max two
+per root and nonrecursive. Mutation receipts cap 128; unresolved records count toward existing
+32-operation admission limit and are never evicted. No per-preview detail fetch.
+
+### Validation and error matrix
+- Missing/invalid optional like/action -> unknown, never zero/false; action 0/2 means unliked, 1 liked.
+- Top row root must be zero when supplied; child root must match actual parent root. Invalid optional
+  preview is omitted without breaking a valid parent; full rows/root retain strict aid/type/UID checks.
+- Active identity/window/host lease and actual displayed row membership required before POST bytes.
+- Code=0 confirms optimistic count/icon, explicit rejection rolls back; one global write at a time.
+- Read stamps plus 30-second accepted receipt grace prevent stale reads from undoing feedback;
+  retained parent snapshots never replace canonical votes. Accepted terminal state updates raw
+  canonical observations too, so receipt eviction does not reveal an old parent-row value.
+- A vote invalidates pre-write comment reads; if one was loading, resume the exact nextPage/offset
+  after terminal completion only while its original visible window still owns it. Preserve loaded rows
+  and scroll, and never resume a changed window.
+- UNKNOWN keeps target locked and does not resend. Read only known /x/v2/reply/reply using real root
+  and former sourcePage; only a fresh matching explicit action settles. Omission/moved/deleted row,
+  missing action, opposite state or denial keeps uncertainty. Exceptional retry is GET only.
+
+### Good / base / bad cases
+Good: like a root in the thread, return to retained main list: same icon/count and prior scroll.
+Base: no preview or count provided: show truthful thread entry / unknown count, no guessed children.
+Bad: rapid account/video/host change or timeout: old completion cannot publish into new identity,
+no duplicate POST and no inference that a missing hot-list row means write failure.
+
+### Verification required
+User forbids adding/running automated tests, devices and live account writes. Trace parser ->
+controller -> cookie preflight -> shared host UI statically, run git diff --check and Windows
+build-windows-debug.ps1 -SkipTests only. Future authorized checks should cover stale response
+stamps, parent restore, capacity/eviction, UID/revision isolation and unknown target omission.
+Hardware/protocol acceptance remains separate from build success.
+
+### Wrong / correct
+Wrong: remember a like boolean inside each composable or copy a retained root snapshot into vote state.
+Correct: all appearances derive from CommentVotes; cached row content only identifies the target.
+Wrong: infer a failed POST from absence on a thread page and resend.
+Correct: preserve uncertainty; retry reading the real target without resubmitting.

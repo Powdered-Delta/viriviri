@@ -27,8 +27,10 @@ internal data class EngagementRelation(val liked: Boolean, val coins: Int, val f
 internal data class FavoriteFolder(val id: Long, val title: String, val contains: Boolean)
 internal data class VideoComment(val id: Long, val root: Long, val uid: Long, val name: String,
     val avatar: String?, val text: String, val created: Long?, val replies: Int?,
-    val emotes: List<CommentEmote> = emptyList(), val pictures: List<CommentPicture> = emptyList())
-internal data class CommentPage(val comments: List<VideoComment>, val more: Boolean, val offset: String = "", val inputDisabled: Boolean = false, val inputHint: String? = null)
+    val emotes: List<CommentEmote> = emptyList(), val pictures: List<CommentPicture> = emptyList(),
+    val likeCount: Long? = null, val liked: Boolean? = null, val parent: Long? = null,
+    val previews: List<VideoComment> = emptyList(), val sourcePage: Int = 1)
+internal data class CommentPage(val comments: List<VideoComment>, val more: Boolean, val offset: String = "", val inputDisabled: Boolean = false, val inputHint: String? = null, val root: VideoComment? = null)
 
 /** Cookie-only web protocol. No app access_key, device fingerprint, redirects or POST retry. */
 internal class BilibiliEngagementApi {
@@ -212,24 +214,43 @@ internal class BilibiliEngagementApi {
     }
     appendRows(regular)
     val comments = buildList { for (i in 0 until replies.length()) {
-      val r = replies.optJSONObject(i) ?: throw EngagementFailure("评论记录不完整，请重试本页")
-      val m = r.optJSONObject("member") ?: throw EngagementFailure("评论作者不完整，请重试本页")
-      val id = r.integer("rpid", true)?.takeIf { it > 0 } ?: throw EngagementFailure("评论标识不完整，请重试本页")
-      val uid = m.integer("mid", true)?.takeIf { it > 0 } ?: throw EngagementFailure("评论作者标识不完整，请重试本页")
-      if ((r.has("mid") && r.integer("mid", true) != uid) ||
-          (r.has("oid") && r.integer("oid", true) != aid) || (r.has("type") && r.integer("type") != 1L) ||
-          (root != null && r.integer("root", true) != root) ||
-          (root == null && r.has("root") && r.integer("root", true) != 0L))
-        throw EngagementFailure("评论归属不匹配，请重试本页")
-      val content = r.optJSONObject("content") ?: throw EngagementFailure("评论正文不完整，请重试本页")
-      val text = content.opt("message") as? String ?: throw EngagementFailure("评论正文不完整，请重试本页")
-      add(VideoComment(id, root ?: id, uid, m.text("uname").orEmpty(), m.text("avatar"), text,
-          r.integer("ctime")?.takeIf { it in 1..(Long.MAX_VALUE / 1000) },
-          r.integer("rcount")?.takeIf { it in 0..Int.MAX_VALUE }?.toInt(),
-          parseCommentEmotes(content), parseCommentPictures(content)))
+      val row = replies.optJSONObject(i) ?: throw EngagementFailure("评论记录不完整，请重试本页")
+      add(parseComment(row, aid, root, page, previews = !thread))
     } }
     return CommentPage(comments.distinctBy { it.id }, more, nextOffset, disabled,
-        control?.text(if (thread) "child_input_text" else "root_input_text"))
+        control?.text(if (thread) "child_input_text" else "root_input_text"),
+        if (thread) parseComment(d.getJSONObject("root"), aid, null, 1, previews = false) else null)
+  }
+  private fun parseComment(r: JSONObject, aid: Long, root: Long?, page: Int, previews: Boolean): VideoComment {
+    val m = r.optJSONObject("member") ?: throw EngagementFailure("评论作者不完整，请重试本页")
+    val id = r.integer("rpid", true)?.takeIf { it > 0 } ?: throw EngagementFailure("评论标识不完整，请重试本页")
+    val uid = m.integer("mid", true)?.takeIf { it > 0 } ?: throw EngagementFailure("评论作者标识不完整，请重试本页")
+    if ((r.has("mid") && r.integer("mid", true) != uid) ||
+        (r.has("oid") && r.integer("oid", true) != aid) || (r.has("type") && r.integer("type") != 1L) ||
+        (root != null && (r.integer("root", true) != root || id == root)) ||
+        (root == null && r.has("root") && r.integer("root", true) != 0L))
+      throw EngagementFailure("评论归属不匹配，请重试本页")
+    val content = r.optJSONObject("content") ?: throw EngagementFailure("评论正文不完整，请重试本页")
+    val message = content.opt("message") as? String ?: throw EngagementFailure("评论正文不完整，请重试本页")
+    val children = if (previews) buildList {
+      val rows = r.optJSONArray("replies")
+      for (i in 0 until minOf(rows?.length() ?: 0, 2)) {
+        // An optional invalid preview cannot invalidate its otherwise valid parent page.
+        val child = rows?.optJSONObject(i) ?: continue
+        runCatching { parseComment(child, aid, id, 1, previews = false) }.getOrNull()?.let { add(it) }
+      }
+    }.distinctBy { it.id } else emptyList()
+    return VideoComment(id, root ?: id, uid, m.text("uname").orEmpty(), m.text("avatar"), message,
+        r.integer("ctime")?.takeIf { it in 1..(Long.MAX_VALUE / 1000) },
+        r.integer("rcount")?.takeIf { it in 0..Int.MAX_VALUE }?.toInt(),
+        parseCommentEmotes(content), parseCommentPictures(content),
+        r.integer("like")?.takeIf { it >= 0 },
+        when (r.integer("action")) { 1L -> true; 0L, 2L -> false; else -> null },
+        r.integer("parent", true)?.takeIf { it > 0 }, children, page)
+  }
+  suspend fun likeComment(aid: Long, rpid: Long, on: Boolean, session: EngagementSession) {
+    request("/x/v2/reply/action", mapOf("oid" to "$aid", "type" to "1", "rpid" to "$rpid",
+        "action" to if (on) "1" else "0"), session, true)
   }
   suspend fun post(aid: Long, text: String, target: VideoComment?, session: EngagementSession) {
     val fields = mutableMapOf("oid" to "$aid", "type" to "1", "message" to text, "plat" to "1")
