@@ -1,0 +1,32 @@
+{
+  "id": "right-rail-empty-related",
+  "name": "right-rail-empty-related",
+  "title": "Right rail defaults to related when context is empty",
+  "description": "",
+  "status": "in_progress",
+  "dev_type": null,
+  "scope": "right-rail-empty-related",
+  "package": null,
+  "priority": "P1",
+  "creator": "codex",
+  "assignee": "codex",
+  "createdAt": "2026-10-27",
+  "completedAt": null,
+  "branch": "codex/account-engagement",
+  "base_branch": "codex/account-engagement",
+  "worktree_path": "C:\\Users\\N00b\\.codex\\worktrees\\account-engagement\\viriviri",
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "10-27-experience-acceptance-backlog",
+  "relatedFiles": [],
+  "notes": "Implemented details-success provenance and per-BV automatic default; static review complete. Final HEAD build/archive report authoritative; wait for user acceptance of this addition only.",
+  "meta": {
+    "acceptance_status": "pending_user_manual_acceptance",
+    "tests": "not_added_or_run_per_user",
+    "device_operations": "none",
+    "live_account_writes": "none",
+    "build_status": "final_head_report_authoritative"
+  }
+}

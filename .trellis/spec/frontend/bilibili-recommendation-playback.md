@@ -158,7 +158,15 @@ preserve browse return target and scroll. Separate detail/related jobs and error
 request generation + currently selected BV gate completion after cancellation.
 
 ### 4. Validation / Error Matrix
-Empty/single-P -> empty collection UI, not fake items. Missing BV/cid -> skip row.
+Empty/single-P with no collection video rows -> default directly to related videos,
+not fake collection items. Missing BV/cid -> skip row. VideoContextState.detailsLoaded
+starts false on a new BV and becomes true only with a gated successful detail result;
+retain it and the payload during same-BV retries. Never infer empty from initial loading,
+errors, a collection title alone or a mismatched BV. ImmersiveRightPanel derives the
+default from parts.size > 1 or sections.any { videos.isNotEmpty() }; explicit per-BV
+tabSelection wins. New BV resets the preference. Related loading/empty/error/retry
+and existing browse/playback return remain unchanged. Pancake Viewer has no right rail;
+do not add a second context host or player for this behavior.
 Detail failure -> retryable details error; related result remains usable and vice versa.
 Late A result after B selection or A/B/A -> ignore stale generation even if BV matches.
 User selects P2 -> video and danmaku use P2 cid, not merely highlighted title.
@@ -177,3 +185,22 @@ Headset checks still required for source content, input, scrolling, thumbnail an
 Wrong: select a P2 row but resolveContentId(BV) unconditionally chooses P1.
 Correct: retain Recommendation.contentId, pass to media/danmaku provider methods,
 and include it in the overlay remember key. Do not create a second player.
+
+## Shared video description (2026-10-27)
+
+1. Scope: UX-005 plain description in immersive Detail and 2D Viewer.
+2. Signatures: VideoContextDetails.description: String?, parseVideoContext,
+   VideoDescription(app, palette), retryVideoContext().
+3. Contract: validated /x/web-interface/view BV supplies desc_v2[].raw_text
+   (mention type 2 gets @) with desc fallback. Null means not loaded; a fetched
+   empty string means actually empty. UI requires matching selected/context BV.
+   Retain existing request generation/cancellation and independent related state.
+4. Errors: loading and failure/retry must not appear as empty; retry affects
+   shared details, no new UI-owned API call. Superseded request cannot publish.
+5. Cases: ordinary text renders, long text folds to five lines and expands in
+   a bounded 240dp scroll; switching BV resets expansion and hides prior content.
+6. Verification: this task forbids automated tests and devices. Static trace +
+   Windows -SkipTests build only; user must accept real/empty/failure/long text,
+   quick switching and dual-host return. Build is not data/UI acceptance.
+7. Wrong: fixed no-description placeholder or independent host fetch. Correct:
+   one shared identity-guarded detail source and VideoDescription in both hosts.

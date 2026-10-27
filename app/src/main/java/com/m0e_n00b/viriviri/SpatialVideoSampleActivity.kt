@@ -100,6 +100,7 @@ import com.meta.spatial.toolkit.Panel
 import com.meta.spatial.toolkit.PanelDimensions
 import com.meta.spatial.toolkit.PanelInputOptions
 import com.meta.spatial.toolkit.PanelRegistration
+import com.meta.spatial.toolkit.PanelSettings
 import com.meta.spatial.toolkit.PanelRenderMode
 import com.meta.spatial.toolkit.PanelStyleOptions
 import com.meta.spatial.toolkit.PixelDisplayOptions
@@ -249,8 +250,7 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
   /**
    * DEBUG-only backdrop-order candidate index (task 10-07-workbench-backdrop-layer-order).
    *
-   * 0 = BASELINE is today's behaviour and the only candidate a release build can reach, so the default
-   * path carries no unverified visual change.
+   * The default is explicit ordering in both debug and release; alternate candidates are debug-only.
    */
   private var backdropOrderCandidate = BACKDROP_ORDER_ZINDEX
   private var backdropOrderStatus: TextView? = null
@@ -263,10 +263,7 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
           else stageOverlayPanelSettings(
                   layer.content.widthMeters, layer.content.heightMeters, layer.curvature,
                   isBackdrop = layer.role == PlaybackStageLayer.BACKDROP,
-              ).toPanelConfigOptions().apply {
-                if (layer.role == PlaybackStageLayer.DANMAKU) configureDanmakuLayer(this)
-                else applyBackdropOrderCandidate(this, BackdropOrderLayer.BACKDROP)
-              }
+              ).toPanelConfigOptions()
         },
         prepareStage = { updateGrabBarPose(it.viewport.halfHeight) },
         stageWorldPose = { worldPoseOf(Entity(R.id.spatialized_video_panel)) },
@@ -492,12 +489,7 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
       }
       bindCenterContentPanel()
       canvasHandler.post { hideOuterDismissHitLayer() }
-      // Apply the layer ORDERING once the panels exist: scene geometry < video < backdrop < UI panels.
-      // The UI panels' zIndex is written into their PanelConfigOptions, which only a reshape produces,
-      // so without this the panels keep the LayerConfig default 0 and the video layer draws over them
-      // (observed on device 2026-10-20: the video covered the centre list). Posted after a frame so the
-      // panel scene objects have landed; the reshape is the same idempotent path the debug switch uses.
-      canvasHandler.postDelayed({ applyBackdropOrderCandidateLive() }, LAYER_ORDER_APPLY_DELAY_MS)
+      // Layer ordering is configured at registration, including asynchronously created panels.
       if (::immersiveWorkbenchHost.isInitialized) {
         applyWorkbenchModules(ImmersiveWorkbenchReducer.modules(immersiveWorkbenchHost.state))
       }
@@ -813,6 +805,7 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
   private enum class BackdropOrderLayer {
     VIDEO,
     BACKDROP,
+    DANMAKU,
     UI_PANEL,
   }
 
@@ -820,7 +813,7 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
   private class BackdropOrderPanelTarget(
       val name: String,
       val entity: () -> Entity?,
-      val settings: () -> UIPanelSettings,
+      val settings: () -> PanelSettings,
   )
 
   /**
@@ -851,12 +844,26 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
       }
 
   /**
+   * SDK 0.13.2's typed registrations construct panels directly from settingsCreator and bypass
+   * PanelRegistration.config modifiers. Put final ordering in the conversion they actually call.
+   * The same settings factory is also used for retained UI reshape and diagnostics.
+   */
+  private fun UIPanelSettings.withLayerOrder(layer: BackdropOrderLayer): PanelSettings =
+      object : PanelSettings {
+        override fun toPanelConfigOptions(): PanelConfigOptions =
+            this@withLayerOrder.toPanelConfigOptions().apply {
+              if (layer == BackdropOrderLayer.DANMAKU) configureDanmakuLayer(this)
+              else applyBackdropOrderCandidate(this, layer)
+            }
+      }
+
+  /**
    * Writes the candidate's `LayerConfig.zIndex`. Runs AFTER `toPanelConfigOptions()`, which is what the
    * SDK's own `rendering.applyTo` populated, so the mutation wins — the same ordering
    * [applyVideoLayerDepth] relies on.
    *
    * No-op outside candidate 1. `LayerConfig()` defaults `zIndex` to 0, so the ordering used here is
-   * video (1) < backdrop (2) < other UI panels (3): every role is written explicitly rather than relying
+   * video (1) < backdrop (2) < danmaku (3) < workbench panels (4): every role is written explicitly rather than relying
    * on a default that coincides with another role's value.
    */
   private fun applyBackdropOrderCandidate(config: PanelConfigOptions, layer: BackdropOrderLayer) {
@@ -865,6 +872,7 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
         when (layer) {
           BackdropOrderLayer.VIDEO -> VIDEO_LAYER_Z_INDEX
           BackdropOrderLayer.BACKDROP -> BACKDROP_LAYER_Z_INDEX
+          BackdropOrderLayer.DANMAKU -> DANMAKU_LAYER_Z_INDEX
           BackdropOrderLayer.UI_PANEL -> UI_PANEL_LAYER_Z_INDEX
         }
   }
@@ -891,9 +899,9 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
     Log.i(
         BACKDROP_ORDER_TAG,
         "candidate=$backdropOrderCandidate (${BACKDROP_ORDER_CANDIDATE_LABELS[backdropOrderCandidate]}) " +
-            "video{${describeBackdropOrderConfig(videoLayerProbeConfig(), BackdropOrderLayer.VIDEO)}} " +
-            "backdrop{${describeBackdropOrderConfig(overlayProbeConfig(isBackdrop = true), BackdropOrderLayer.BACKDROP)}} " +
-            "danmaku{${describeBackdropOrderConfig(overlayProbeConfig(isBackdrop = false), BackdropOrderLayer.UI_PANEL)}} " +
+            "video{${describeBackdropOrderConfig(videoLayerProbeConfig())}} " +
+            "backdrop{${describeBackdropOrderConfig(overlayProbeConfig(isBackdrop = true))}} " +
+            "danmaku{${describeBackdropOrderConfig(overlayProbeConfig(isBackdrop = false))}} " +
             detail,
     )
   }
@@ -908,8 +916,7 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
           .joinToString(" ") { target ->
             val settings = target.settings()
             val config = settings.toPanelConfigOptions()
-            applyBackdropOrderCandidate(config, BackdropOrderLayer.UI_PANEL)
-            val written = describeBackdropOrderConfig(config, BackdropOrderLayer.UI_PANEL)
+            val written = describeBackdropOrderConfig(config)
             val entity = target.entity()
             if (entity == null) {
               "${target.name}{$written skipped=no-entity}"
@@ -1011,11 +1018,8 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
 
   private fun describeBackdropOrderConfig(
       config: PanelConfigOptions,
-      layer: BackdropOrderLayer,
   ): String {
-    // Read back only after the candidate has been applied, so this reports what was WRITTEN, not the
-    // pre-candidate default the SDK produced.
-    applyBackdropOrderCandidate(config, layer)
+    // Report the actual factory result; diagnostics must not repair the configuration they inspect.
     val renderMode = if (config.layerConfig == null) "Mesh" else "Layer"
     return "renderMode=$renderMode layerZIndex=${config.layerConfig?.zIndex ?: "none"} " +
         "blend=${config.layerBlendType} customMesh=${config.sceneMeshCreator != null}"
@@ -1353,7 +1357,7 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
   private fun configureDanmakuLayer(config: PanelConfigOptions) {
     config.enableTransparent = true
     config.includeGlass = false
-    checkNotNull(config.layerConfig).zIndex = VIDEO_LAYER_Z_INDEX + 1
+    checkNotNull(config.layerConfig).zIndex = DANMAKU_LAYER_Z_INDEX
   }
 
   // Movies Controller panel
@@ -1363,13 +1367,13 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
    * Named (rather than inline in the registration) because the backdrop-order candidates have to rebuild
    * the very same settings to reshape this panel at runtime — see [reshapeUiPanelsForBackdropOrder].
    */
-  private fun controlsPanelSettings(): UIPanelSettings =
+  private fun controlsPanelSettings(): PanelSettings =
       UIPanelSettings(
           shape = QuadShapeOptions(width = 1.32f, height = 0.38f),
           display = DpDisplayOptions(width = 460f, height = 132f, dpi = 600),
           rendering = uiPanelRenderOptions(),
           style = PanelStyleOptions(themeResourceId = R.style.PanelAppThemeTransparent),
-      )
+      ).withLayerOrder(BackdropOrderLayer.UI_PANEL)
 
   private fun controlsPanelRegistration(): PanelRegistration {
     return LayoutXMLPanelRegistration(
@@ -1422,14 +1426,14 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
     )
   }
 
-  private fun centerContentPanelSettings(): UIPanelSettings =
+  private fun centerContentPanelSettings(): PanelSettings =
       UIPanelSettings(
           // UX: center Search/List stays readable at three columns without retaining a high-resolution panel buffer.
           shape = QuadShapeOptions(width = layout.centerWidth, height = layout.centerHeight),
           display = DpDisplayOptions(width = 768f, height = 615f, dpi = 512),
           rendering = uiPanelRenderOptions(),
           style = PanelStyleOptions(themeResourceId = R.style.PanelAppThemeTransparent),
-      )
+      ).withLayerOrder(BackdropOrderLayer.UI_PANEL)
 
   private fun centerContentPanelRegistration(): PanelRegistration =
       ComposeViewPanelRegistration(
@@ -1451,13 +1455,13 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
           settingsCreator = { centerContentPanelSettings() },
       )
 
-  private fun inputMethodPanelSettings(): UIPanelSettings =
+  private fun inputMethodPanelSettings(): PanelSettings =
       UIPanelSettings(
           shape = QuadShapeOptions(width = 1.62f, height = 0.68f),
           display = DpDisplayOptions(width = 832f, height = 348f, dpi = 512),
           rendering = uiPanelRenderOptions(),
           style = PanelStyleOptions(themeResourceId = R.style.PanelAppThemeTransparent),
-      )
+      ).withLayerOrder(BackdropOrderLayer.UI_PANEL)
 
   private fun inputMethodPanelRegistration(): PanelRegistration =
       ComposeViewPanelRegistration(
@@ -1520,7 +1524,7 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
             val content = geometry.danmakuContent
             stageOverlayPanelSettings(content.widthMeters, content.heightMeters, geometry.curvature)
           },
-      ).config { configureDanmakuLayer(this) }
+      )
 
   /**
    * Visual grab bar under the video stage. It is a NON-grabbable, non-interactive indicator
@@ -1528,14 +1532,14 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
    * makes the bottom grab zone visible so the user knows where to grab to move the whole
    * workbench. See task 09-02-workbench-lift-and-grab.
    */
-  private fun grabBarPanelSettings(): UIPanelSettings =
+  private fun grabBarPanelSettings(): PanelSettings =
       UIPanelSettings(
           shape = QuadShapeOptions(width = GRAB_BAR_WIDTH_METERS, height = GRAB_BAR_HEIGHT_METERS),
           display = DpDisplayOptions(width = 512f, height = 56f, dpi = 600),
           rendering = uiPanelRenderOptions(),
           input = PanelInputOptions(0),
           style = PanelStyleOptions(themeResourceId = R.style.PanelAppThemeTransparent),
-      )
+      ).withLayerOrder(BackdropOrderLayer.UI_PANEL)
 
   private fun grabBarPanelRegistration(): PanelRegistration =
       LayoutXMLPanelRegistration(
@@ -1553,7 +1557,7 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
       height: Float,
       curvature: PlaybackStageCurvature,
       isBackdrop: Boolean = false,
-  ): UIPanelSettings {
+  ): PanelSettings {
     return UIPanelSettings(
           shape = overlayShapeOptions(width, height, curvature),
           display = DpDisplayOptions(width = 1280f, height = 720f, dpi = 160),
@@ -1561,7 +1565,7 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
               else UIPanelRenderOptions(PanelRenderMode.Layer(layerBlendType = PanelShapeLayerBlendType.ALPHA_BLEND)),
           input = PanelInputOptions(0),
           style = PanelStyleOptions(themeResourceId = R.style.PanelAppThemeTransparent),
-      )
+      ).withLayerOrder(if (isBackdrop) BackdropOrderLayer.BACKDROP else BackdropOrderLayer.DANMAKU)
   }
 
   private fun createInputMethodPanel() {
@@ -1639,13 +1643,13 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
     )
   }
 
-  private fun wristDebugPanelSettings(): UIPanelSettings =
+  private fun wristDebugPanelSettings(): PanelSettings =
       UIPanelSettings(
           shape = QuadShapeOptions(width = WRIST_DEBUG_PANEL_WIDTH, height = WRIST_DEBUG_PANEL_HEIGHT),
           display = DpDisplayOptions(width = 224f, height = 80f, dpi = 1600),
           rendering = uiPanelRenderOptions(),
           style = PanelStyleOptions(themeResourceId = R.style.PanelAppThemeTransparent),
-      )
+      ).withLayerOrder(BackdropOrderLayer.UI_PANEL)
 
   private fun wristDebugPanelRegistration(): PanelRegistration {
     return LayoutXMLPanelRegistration(
@@ -1672,14 +1676,14 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
         )
   }
 
-  private fun modePanelSettings(): UIPanelSettings =
+  private fun modePanelSettings(): PanelSettings =
       UIPanelSettings(
           // W3: match left rail raster aspect; old 280x464 stretched the same 0.70x0.90m quad.
           shape = QuadShapeOptions(width = layout.railWidth, height = layout.leftRailHeight),
           display = DpDisplayOptions(width = 361f, height = 464f, dpi = 800),
           rendering = uiPanelRenderOptions(),
           style = PanelStyleOptions(themeResourceId = R.style.PanelAppThemeTransparent),
-      )
+      ).withLayerOrder(BackdropOrderLayer.UI_PANEL)
 
   private fun modePanelRegistration(): PanelRegistration =
       ComposeViewPanelRegistration(
@@ -2473,7 +2477,7 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
   }
 
   // Movies List Panel
-  private fun selectorPanelSettings(): UIPanelSettings =
+  private fun selectorPanelSettings(): PanelSettings =
       UIPanelSettings(
           // UX: the left Detail rail mirrors the right context rail width so the
           // two are vertically symmetric; its body scrolls within the shorter height.
@@ -2485,7 +2489,7 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
               PanelInputOptions(
                   ButtonBits.ButtonA or ButtonBits.ButtonTriggerL or ButtonBits.ButtonTriggerR
               ),
-      )
+      ).withLayerOrder(BackdropOrderLayer.UI_PANEL)
 
   private fun selectorPanelRegistration(): PanelRegistration {
     return ActivityPanelRegistration(
@@ -2496,13 +2500,13 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
   }
 
   // Passthrough (MR) panel
-  private fun mrPanelSettings(): UIPanelSettings =
+  private fun mrPanelSettings(): PanelSettings =
       UIPanelSettings(
           // UX: top-stack keeps GlobalNavigation and ContentNavigation in one existing Spatial panel.
           shape = QuadShapeOptions(width = 1.24f, height = 0.30f),
           display = DpDisplayOptions(width = 520f, height = 128f, dpi = 600),
           rendering = uiPanelRenderOptions(),
-      )
+      ).withLayerOrder(BackdropOrderLayer.UI_PANEL)
 
   private fun mrPanelRegistration(): PanelRegistration {
     return IntentPanelRegistration(
@@ -2568,8 +2572,8 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
     const val MAX_PARENT_DEPTH: Int = 8
 
     /**
-     * Compositor layer order: video (1), backdrop (2), other UI (3).
-     * Each panel owns its own LayerConfig; there is no shared compositor stage group.
+     * Compositor layer order: video (1), backdrop (2), danmaku (3), workbench UI (4).
+     * Each settings factory assigns its own LayerConfig; there is no shared compositor stage group.
      * These values sort compositor layers only. Panel shape and carrier transforms
      * independently own physical dimensions, curvature and placement.
      */
@@ -2582,21 +2586,20 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
     const val BACKDROP_ORDER_ALL_UI_MESH: Int = 3
     const val BACKDROP_ORDER_CANDIDATE_COUNT: Int = 4
 
-    /** Delay before the startup layer-ordering pass, so the panel scene objects exist. */
-    const val LAYER_ORDER_APPLY_DELAY_MS: Long = 900L
-
     val BACKDROP_ORDER_CANDIDATE_LABELS: Array<String> =
         arrayOf("BASELINE", "ZINDEX", "BACKDROP_MESH", "ALL_UI_MESH")
 
     /**
      * `LayerConfig.zIndex` used by the ZINDEX candidate. `LayerConfig()` defaults the field to 0, so the
      * ordering is written explicitly for every role instead of letting two roles share that default:
-     * video [VIDEO_LAYER_Z_INDEX] (1) < backdrop [BACKDROP_LAYER_Z_INDEX] < other UI panels
+     * video [VIDEO_LAYER_Z_INDEX] (1) < backdrop [BACKDROP_LAYER_Z_INDEX] < danmaku < other UI panels
      * [UI_PANEL_LAYER_Z_INDEX].
      */
     const val BACKDROP_LAYER_Z_INDEX: Int = 2
 
-    const val UI_PANEL_LAYER_Z_INDEX: Int = 3
+    const val DANMAKU_LAYER_Z_INDEX: Int = 3
+
+    const val UI_PANEL_LAYER_Z_INDEX: Int = 4
 
     const val MR_SCREEN_WIDTH: Float = 16.0f / 10.0f
     const val MR_SCREEN_HEIGHT: Float = 9.0f / 10.0f

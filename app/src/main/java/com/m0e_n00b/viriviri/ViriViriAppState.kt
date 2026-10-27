@@ -473,6 +473,7 @@ class ViriViriAppState(
   }
 
   internal fun openEngagement(id: EngagementIdentity, mode: EngagementMode): Boolean {
+    if (mode != EngagementMode.COMMENTS) return false
     if (mutableState.value.selected?.videoId != id.videoId || !engagement.open(id, mode)) return false
     closeAccountWorkspace()
     userProfiles.clearView()
@@ -856,14 +857,15 @@ class ViriViriAppState(
           withContext(Dispatchers.IO) { provider.loadVideoContext(videoId) }
         }
         if (isCurrent()) {
-          mutableVideoContext.value = mutableVideoContext.value.copy(details = details, loadingDetails = false)
+          mutableVideoContext.value = mutableVideoContext.value.copy(
+              details = details, loadingDetails = false, detailsLoaded = true)
         }
       } catch (_: CancellationException) {
         if (isCurrent()) mutableVideoContext.value = mutableVideoContext.value.copy(
-            loadingDetails = false, detailsError = "选集加载超时，请重试")
+            loadingDetails = false, detailsError = "视频详情加载超时，请重试")
       } catch (error: Exception) {
         if (isCurrent()) mutableVideoContext.value = mutableVideoContext.value.copy(
-            loadingDetails = false, detailsError = error.message ?: "选集加载失败")
+            loadingDetails = false, detailsError = error.message ?: "视频详情加载失败")
       }
     }
     contextRelatedJob = scope.launch {

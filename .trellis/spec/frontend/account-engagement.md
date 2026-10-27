@@ -6,8 +6,9 @@ comments, replies and deletion of own comments. Shared 2D/immersive UI. No follo
 comment voting, media upload, private messages or folder management.
 
 ## 2. Signatures
-EngagementEntry -> ViriViriAppState.openEngagement / openEngagementCanvas ->
-EngagementScreen -> EngagementController -> BilibiliEngagementApi.
+EngagementEntry -> EngagementController.claimEntry / prepareEntry / like / coin / favorite
+-> BilibiliEngagementApi. Only COMMENTS uses ViriViriAppState.openEngagement /
+openEngagementCanvas -> EngagementScreen. The detail lease is exclusive and lifecycle-bound.
 Account owner alone provides EngagementSession. VideoContextDetails carries real
 aid and nullable coinLimit from a matching BV view response.
 
@@ -19,7 +20,10 @@ aid and nullable coinLimit from a matching BV view response.
   Capture immutable scoped cookies, obtain exact scoped bili_jct, and recheck the
   original UID/revision and active view lease immediately before POST body bytes. Never resolve current cookies inside
   a deferred operation. Session strings redact credentials.
-- Engage only from the existing detail strip/footer and Viewer. Overlay routes are
+- Like toggles directly in the existing detail strip/Viewer, with optimistic relation
+  feedback and explicit-rejection rollback. Coins/favorites expand bounded inline
+  selectors in that same view; no generic action-form route. Comments retain their
+  center overlay. Use semantic Material icons and palette colors. Overlay routes are
   mutually exclusive. No scene entity, panel registration, Surface or player is
   introduced. Retain inherited profile return UID/window/scroll and media output.
 - EngagementView leases require a RESUMED host and current identity, mode, window
@@ -50,8 +54,12 @@ aid and nullable coinLimit from a matching BV view response.
   writes instead of evicting unresolved outcomes. Old completions recompute current
   identity locks without publishing old data. Expose the global pending lock in every video.
   Token each replaceable read; a canceled read cannot settle a newer loading state.
-  Reads started during a pending write cannot reconcile its eventual unknown result. Coin/comment/delete uncertainty
-  requires a fresh read and explicit owner acknowledgment, never automatic resend.
+  Reads started during a pending write cannot reconcile its eventual unknown result.
+  Invalidate relation/folder read tokens before writing; start fresh automatic reads
+  only after pending release on success or UNKNOWN. Old completions can trigger
+  fresh active-identity reads but cannot publish old payloads. Normal paths expose
+  no refresh/check/acknowledgment workflow. Coin/comment/delete uncertainty
+  requires a fresh read and exceptional owner acknowledgment, never automatic resend.
   A hot list omission does not prove comment failure; explain official-client check.
 
 ## 4. Error / Verification Matrix
@@ -60,7 +68,9 @@ only when a dispatcher exists; preserve explicit guarded in-panel return.
 Missing aid/cap/state -> disabled with truthful unknown/loading/retry.
 Anonymous action -> inherited login. Old account/video/host -> refused.
 Paging failure -> preserve exact target and loaded window. Permission/risk error ->
-readable failure, no bypass. Write unknown -> lock + refresh/check/acknowledgment.
+readable failure, no bypass. Write unknown -> lock + automatic read; exceptional coin recovery requires fresh
+relation plus explicit acknowledgment. Read failure -> visible retry synchronization.
+Confirmed favorite rejection restores loaded membership selection; no duplicate POST.
 
 The user forbids adding/running automated tests, device operations and all real
 account-interaction writes during validation. Only static review, diff checks and
@@ -94,3 +104,13 @@ Wrong: restore the whole old thread-parent state or let a canceled request clear
 new request's busy flag. Correct: restore comment fields only and guard completion
 with identity plus request token. An unavailable identity still has a guarded Back
 escape through closeUnavailableEngagement.
+
+## Context entry admission (2026-10-27 review)
+
+claimEntry(id, admitted) captures a live host predicate. valid(view) rechecks it
+at UI dispatch and through EngagementSession.forAction immediately before bytes:
+current selected BV, current overlay route, RESUMED lifecycle. Recomposition and
+the asynchronous identity binder alone are too late to revoke an old callback.
+Release/rebind/open-comment clears both the lease and its captured predicate.
+Manual rapid-BV/route/background switching must verify no stale action is sent;
+no automated tests or device execution are authorized in this task.

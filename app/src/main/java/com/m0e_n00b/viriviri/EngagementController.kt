@@ -37,6 +37,8 @@ internal data class EngagementState(
     val unknown: Set<String> = emptySet(),
     val reconciled: Set<String> = emptySet(),
     val message: String? = null,
+    val completed: Long = 0,
+    val completedAction: String? = null,
 )
 
 /** One bounded current-video workspace. All callbacks carry the displayed identity and resumed-host lease. */
@@ -49,6 +51,9 @@ internal class EngagementController(private val scope: CoroutineScope,
   @Volatile private var visible = false
   private var leaseId = 0L
   @Volatile private var view: EngagementView? = null
+  private var entryView: EngagementView? = null
+  private var entryAdmission: () -> Boolean = { false }
+  private var folderRequest = 0L
   private var parentComments: EngagementState? = null
   private var reads = SupervisorJob()
   private var relationJob: Job? = null
@@ -67,21 +72,43 @@ internal class EngagementController(private val scope: CoroutineScope,
       if (state.value.coinLimit != details.coinLimit) mutable.value = state.value.copy(coinLimit = details.coinLimit)
       return
     }
-    reads.cancel(); reads = SupervisorJob(); view = null; parentComments = null; ++generation
+    reads.cancel(); reads = SupervisorJob(); view = null; entryView = null; entryAdmission = { false }; parentComments = null; ++generation
     val identity = if (videoId != null && aid != null) EngagementIdentity(videoId, aid, account.account?.uid, account.sessionRevision, generation) else null
     mutable.value = EngagementState(identity = identity, coinLimit = details.coinLimit)
-    if (identity != null) syncLocks(identity)
+    if (identity != null) {
+      syncLocks(identity)
+      if (identity.uid != null) refreshRelation(identity)
+    }
   }
   private fun current(id: EngagementIdentity) = state.value.identity == id
   fun claim(id: EngagementIdentity): EngagementView? = if (visible && current(id)) EngagementView(id, ++leaseId, state.value.window, state.value.mode).also { view = it } else null
-  fun release(value: EngagementView) { if (view == value) view = null }
-  fun valid(value: EngagementView) = visible && view == value && current(value.identity) && state.value.window == value.window && state.value.mode == value.mode
+  fun claimEntry(id: EngagementIdentity, admitted: () -> Boolean): EngagementView? =
+      if (!visible && current(id) && admitted()) EngagementView(id, ++leaseId, state.value.window, EngagementMode.OVERVIEW).also {
+        entryAdmission = admitted; entryView = it
+      } else null
+  fun release(value: EngagementView) {
+    if (view == value) view = null
+    if (entryView == value) { entryView = null; entryAdmission = { false } }
+  }
+  fun valid(value: EngagementView) = current(value.identity) &&
+      ((!visible && entryView == value && entryAdmission()) || (visible && view == value && state.value.window == value.window && state.value.mode == value.mode))
+  fun prepareEntry(value: EngagementView, mode: EngagementMode) {
+    if (!valid(value) || pending.isNotEmpty()) return
+    if (value.identity.uid == null) { login(); return }
+    if (state.value.relation == null || state.value.relationError != null || state.value.unknown.isNotEmpty()) refreshRelation(value.identity)
+    if (mode == EngagementMode.FAVORITES) loadFolders(value.identity)
+  }
+  fun refreshEntry(value: EngagementView) {
+    if (!valid(value) || pending.isNotEmpty()) return
+    refreshRelation(value.identity)
+    if (state.value.foldersError != null || "favorite" in state.value.unknown) loadFolders(value.identity)
+  }
   fun saveScroll(value: EngagementView, window: Long, position: ListScrollPosition) {
     if (valid(value) && state.value.window == window) mutable.value = state.value.copy(scroll = position)
   }
   fun open(id: EngagementIdentity, mode: EngagementMode): Boolean {
     if (!current(id)) return false
-    visible = true
+    visible = true; entryView = null; entryAdmission = { false }
     if (mode != state.value.mode) { ++commentRequest; commentsJob?.cancel() }
     mutable.value = state.value.copy(mode = mode, message = null, commentsLoading = if (mode != state.value.mode) false else state.value.commentsLoading,
         window = state.value.window + if (mode != state.value.mode) 1 else 0,
@@ -116,8 +143,10 @@ internal class EngagementController(private val scope: CoroutineScope,
       try {
         val result = api.relation(id.aid, id.videoId, auth)
         if (current(id) && request == relationRequest) {
-          if (canReconcile && pending.isEmpty()) unknown.remove(key(id, "like"))
+          val reconciledLike = canReconcile && pending.isEmpty() && unknown.remove(key(id, "like"))
+          val uncertainCoin = canReconcile && pending.isEmpty() && key(id, "coin") in unknown
           mutable.value = state.value.copy(relation = result, relationError = null,
+              message = when { uncertainCoin -> "投币结果仍待确认，已读取当前记录；可在投币入口处理异常。"; reconciledLike -> "已同步当前点赞状态"; else -> state.value.message },
               reconciled = state.value.reconciled + if (canReconcile && pending.isEmpty() && key(id,"coin") in unknown) setOf("coin") else emptySet())
           syncLocks(id)
         }
@@ -130,18 +159,22 @@ internal class EngagementController(private val scope: CoroutineScope,
     if (state.value.foldersLoading) return
     val auth = capture(id) ?: return
     val canReconcile = pending.isEmpty()
+    val request = ++folderRequest
     mutable.value = state.value.copy(foldersLoading = true, foldersError = null)
     folderJob = launchRead {
       try {
         val result = api.folders(id.aid, auth)
-        if (current(id)) {
-          if (canReconcile && pending.isEmpty()) unknown.remove(key(id, "favorite"))
-          mutable.value = state.value.copy(folders = result, selectedFolders = result.filter { it.contains }.map { it.id }.toSet(), foldersLoaded = true)
+        if (current(id) && request == folderRequest) {
+          val reconciledFavorite = canReconcile && pending.isEmpty() && unknown.remove(key(id, "favorite"))
+          mutable.value = state.value.copy(
+              relation = state.value.relation?.copy(favorite = result.any { it.contains }),
+              message = if (reconciledFavorite) "已同步当前收藏夹状态" else state.value.message,
+              folders = result, selectedFolders = result.filter { it.contains }.map { it.id }.toSet(), foldersLoaded = true)
           syncLocks(id)
         }
       } catch (e: CancellationException) { throw e }
-      catch (e: Exception) { if (current(id)) mutable.value = state.value.copy(foldersError = readable(e)) }
-      finally { if (current(id)) mutable.value = state.value.copy(foldersLoading = false) }
+      catch (e: Exception) { if (current(id) && request == folderRequest) mutable.value = state.value.copy(foldersError = readable(e)) }
+      finally { if (current(id) && request == folderRequest) mutable.value = state.value.copy(foldersLoading = false) }
     }
   }
   fun selectFolder(value: EngagementView, folder: FavoriteFolder) {
@@ -216,7 +249,9 @@ internal class EngagementController(private val scope: CoroutineScope,
     if (current(id)) mutable.value = state.value.copy(busy = actions.filter { action -> pending.any { it.endsWith(":$action") } }.toSet(),
         unknown = actions.filter { key(id,it) in unknown }.toSet())
   }
-  private fun write(value: EngagementView, action: String, block: suspend (EngagementIdentity, EngagementSession) -> Unit) {
+  private fun write(value: EngagementView, action: String,
+      optimisticRelation: EngagementRelation? = null, acceptedRelation: EngagementRelation? = null,
+      block: suspend (EngagementIdentity, EngagementSession) -> Unit) {
     if (!valid(value)) return
     val id = value.identity
     if (id.uid == null) { login(); return }
@@ -224,51 +259,76 @@ internal class EngagementController(private val scope: CoroutineScope,
     val key = key(id, action)
     if (pending.isNotEmpty() || key in unknown || pending.size + unknown.size >= 32) {
       mutable.value = state.value.copy(message = when {
-        pending.isNotEmpty() -> "另一项操作仍在提交，请等待结果后继续"
-        key in unknown -> "此次操作结果未确认，请先刷新并核对"
-        else -> "待核对操作已达上限，请返回之前的视频核对并结束未确认操作"
+        pending.isNotEmpty() -> "另一项操作仍在提交，请稍候"
+        key in unknown -> "上次操作结果仍待确认，不会重复提交"
+        else -> "待确认操作过多，请先处理之前的异常操作"
       })
       return
     }
+    val before = state.value
     pending += key; syncLocks(id)
-    mutable.value = state.value.copy(message = null)
+    mutable.value = state.value.copy(message = null, relation = optimisticRelation ?: before.relation)
     scope.launch {
+      var synchronize = false
       try {
-        if (!valid(value) || capture(id)?.revision != auth.revision) return@launch
-        // Reads begun before this write cannot reconcile its eventual result.
+        if (!valid(value) || capture(id)?.revision != auth.revision) throw EngagementFailure("页面或账号已变化，操作未发送")
+        // Invalidate reads before bytes are sent, so old reads cannot overwrite feedback or reconcile this write.
         if (action in setOf("like", "coin", "favorite")) {
           ++relationRequest; relationJob?.cancel()
-          mutable.value = state.value.copy(relationLoading = false)
+          ++folderRequest; folderJob?.cancel()
+          mutable.value = state.value.copy(relationLoading = false, foldersLoading = false)
         }
         if (action in setOf("comment", "delete")) {
           ++commentRequest; commentsJob?.cancel()
           mutable.value = state.value.copy(commentsLoading = false)
         }
         block(id, auth)
+        synchronize = true
         if (current(id)) {
-          mutable.value = state.value.copy(message = if (action == "comment") "接口已接受评论；公开可见性需另行核对，不会重复提交。" else "操作已由接口确认")
-          if (action == "comment") mutable.value = state.value.copy(draft = "")
-          if (action == "favorite") loadFolders(id)
-          if (action == "like" || action == "coin" || action == "favorite") refreshRelation(id)
-          if (action == "comment" || action == "delete") loadComments(id, reset = true)
+          mutable.value = state.value.copy(
+              relation = acceptedRelation ?: state.value.relation,
+              message = when (action) { "like" -> if (state.value.relation?.liked == true) "已点赞" else "已取消点赞"; "coin" -> "投币成功"; "favorite" -> "收藏夹已保存"; "comment" -> "评论已提交，正在读取列表"; else -> "操作已完成" },
+              completed = state.value.completed + 1, completedAction = action,
+              draft = if (action == "comment") "" else state.value.draft)
         }
       } catch (e: EngagementUnknown) {
-        unknown += key
-        if (current(id)) mutable.value = state.value.copy(message = "结果未确认，请先刷新核对；不会自动重复提交。", reconciled = state.value.reconciled - action)
+        unknown += key; synchronize = true
+        if (current(id)) mutable.value = state.value.copy(
+            relation = if (optimisticRelation != null) before.relation else state.value.relation,
+            message = "网络未返回明确结果，正在自动同步；不会重复提交。",
+            reconciled = state.value.reconciled - action)
       } catch (e: Exception) {
-        if (current(id)) mutable.value = state.value.copy(message = readable(e))
-      } finally { pending -= key; state.value.identity?.let(::syncLocks) }
+        if (current(id)) mutable.value = state.value.copy(
+            relation = if (optimisticRelation != null) before.relation else state.value.relation,
+            selectedFolders = if (action == "favorite") before.folders.filter { it.contains }.map { it.id }.toSet() else state.value.selectedFolders,
+            message = readable(e))
+      } finally {
+        pending -= key
+        state.value.identity?.let(::syncLocks)
+        // Start fresh reads only after the write settles and the global pending lock is released.
+        if (synchronize && current(id)) {
+          if (action in setOf("like", "coin", "favorite")) refreshRelation(id)
+          if (action == "favorite") loadFolders(id)
+          if (action in setOf("comment", "delete")) loadComments(id, reset = true)
+        } else if (synchronize) {
+          // An old completion only triggers fresh reads for the active identity; never publish its payload.
+          state.value.identity?.takeIf { it.uid == id.uid && it.aid == id.aid }?.let { active ->
+            refreshRelation(active)
+            if (action == "favorite") loadFolders(active)
+          }
+        }
+      }
     }
   }
   fun like(value: EngagementView) {
     val relation = state.value.relation
     if (value.identity.uid != null && (relation == null || state.value.relationLoading || state.value.relationError != null)) return
-    write(value, "like") { id, auth -> api.like(id.aid, !relation!!.liked, auth) }
+    write(value, "like", optimisticRelation = relation?.copy(liked = !relation.liked)) { id, auth -> api.like(id.aid, !relation!!.liked, auth) }
   }
   fun coin(value: EngagementView, amount: Int) {
     val s = state.value
     if (s.relation == null || s.relationLoading || s.relationError != null || s.coinLimit == null || amount !in 1..(s.coinLimit - s.relation.coins)) return
-    write(value, "coin") { id, auth -> api.coin(id.aid, amount, auth) }
+    write(value, "coin", acceptedRelation = s.relation.copy(coins = s.relation.coins + amount)) { id, auth -> api.coin(id.aid, amount, auth) }
   }
   fun favorite(value: EngagementView) {
     val s = state.value
@@ -276,7 +336,7 @@ internal class EngagementController(private val scope: CoroutineScope,
     val before = s.folders.filter { it.contains }.map { it.id }.toSet()
     val add = s.selectedFolders - before; val remove = before - s.selectedFolders
     if (add.isEmpty() && remove.isEmpty()) return
-    write(value, "favorite") { id, auth -> api.saveFolders(id.aid, add, remove, auth) }
+    write(value, "favorite", acceptedRelation = s.relation?.copy(favorite = s.selectedFolders.isNotEmpty())) { id, auth -> api.saveFolders(id.aid, add, remove, auth) }
   }
   fun post(value: EngagementView) {
     val s = state.value; val text = s.draft.trim(); val target = s.replyTarget ?: s.root

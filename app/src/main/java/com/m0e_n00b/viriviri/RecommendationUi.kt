@@ -31,6 +31,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.LaunchedEffect
@@ -806,7 +807,7 @@ private fun Thumbnail(
 
 @Composable
 private fun Viewer(state: ViriViriUiState, appState: ViriViriAppState, showPlayer: Boolean) {
-  Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+  Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
     androidx.activity.compose.BackHandler(enabled = !state.accountOpen && !state.profileOpen && !state.engagementOpen, onBack = appState::returnToRecommendations)
     Button(onClick = appState::returnToRecommendations) { Text(if (state.profilePlaybackReturn) "返回用户主页" else "Back to recommendations") }
     CreatorProfileEntry(appState)
@@ -814,6 +815,7 @@ private fun Viewer(state: ViriViriUiState, appState: ViriViriAppState, showPlaye
     Text(state.selected?.title ?: "Selected video", color = Color.White)
     state.error?.let { Text(it, color = Color(0xFFFFB4AB)) }
     if (showPlayer) PlayerOutput(appState.playerSession)
+    VideoDescription(appState, CinemaPalette.DARK)
   }
 }
 

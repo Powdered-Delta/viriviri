@@ -31,14 +31,20 @@ internal fun ImmersiveRightPanel(appState: ViriViriAppState) {
   val context by appState.videoContext.collectAsState()
   val thumbnails by appState.thumbnailStates.collectAsState()
   val selected = state.selected
-  var tab by rememberSaveable { mutableStateOf(0) }
+  // Keep a proven same-BV default during retries; initial loading/failure cannot imply empty.
+  val detailsKnown = selected != null && context.videoId == selected.videoId && context.detailsLoaded
+  val hasCollectionContent = context.details.parts.size > 1 ||
+      context.details.sections.any { it.videos.isNotEmpty() }
+  var tabSelection by rememberSaveable(selected?.videoId) { mutableStateOf<Int?>(null) }
+  // A user's explicit tab choice wins; another video gets its own data-derived default.
+  val tab = tabSelection ?: if (detailsKnown && !hasCollectionContent) 1 else 0
   val collectionScroll = rememberSaveable(selected?.videoId, saver = LazyListState.Saver) { LazyListState() }
   val relatedScroll = rememberSaveable(selected?.videoId, saver = LazyListState.Saver) { LazyListState() }
   val style = DefaultWorkbenchPanelStyle
   WorkbenchPanelShell(style = style) {
     TabRow(selectedTabIndex = tab, backgroundColor = style.background, contentColor = style.accent) {
       listOf("合集", "相关视频").forEachIndexed { index, label ->
-        Tab(selected = tab == index, onClick = { tab = index }, modifier = Modifier.height(40.dp)) {
+        Tab(selected = tab == index, onClick = { tabSelection = index }, modifier = Modifier.height(40.dp)) {
           Text(label, color = if (tab == index) style.accent else style.secondaryText, fontSize = 14.sp)
         }
       }
@@ -96,8 +102,8 @@ internal fun ImmersiveRightPanel(appState: ViriViriAppState) {
                 }
               }
             }
-            if (!context.loadingDetails && context.detailsError == null &&
-                context.details.parts.size <= 1 && context.details.sections.isEmpty()) {
+            if (detailsKnown && !context.loadingDetails && context.detailsError == null &&
+                !hasCollectionContent) {
               item("empty") { ContextStatus("当前视频为单P，暂无合集") }
             }
           } else {

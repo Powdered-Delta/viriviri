@@ -21,27 +21,6 @@ import com.m0e_n00b.spatialworkbench.core.CinemaPalette
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.distinctUntilChanged
 
-/** The same explicit entry is rendered in the detail rail and 2D Viewer. */
-@Composable
-internal fun EngagementEntry(app: ViriViriAppState, palette: CinemaPalette,
-    onOpen: ((EngagementIdentity, EngagementMode) -> Unit)? = null, includeComments: Boolean = true) {
-  val s by app.engagement.state.collectAsState()
-  val lifecycle = LocalLifecycleOwner.current.lifecycle
-  val style = WorkbenchPanelStyle.fromPalette(palette)
-  Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-    listOf(EngagementMode.OVERVIEW to "点赞", EngagementMode.COINS to "投币",
-        EngagementMode.FAVORITES to "收藏", EngagementMode.COMMENTS to "评论").filter { includeComments || it.first != EngagementMode.COMMENTS }.forEach { (mode, label) ->
-      TextButton(enabled = s.identity != null, onClick = {
-        val id = s.identity
-        if (id != null && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && app.engagement.state.value.identity == id) {
-          if (onOpen != null) onOpen(id, mode) else app.openEngagement(id, mode)
-        }
-      }) { Text(if (mode == EngagementMode.OVERVIEW && s.relation?.liked == true) "已点赞" else label, color = style.text) }
-    }
-  }
-  if (s.identity == null) Text("互动信息加载中；若未完成，请重试视频详情", color = style.secondaryText)
-}
-
 @Composable
 internal fun EngagementScreen(app: ViriViriAppState, palette: CinemaPalette) {
   val s by app.engagement.state.collectAsState()
@@ -49,8 +28,6 @@ internal fun EngagementScreen(app: ViriViriAppState, palette: CinemaPalette) {
   val style = WorkbenchPanelStyle.fromPalette(palette)
   val lifecycle = LocalLifecycleOwner.current.lifecycle
   val id = s.identity
-  val relation = s.relation
-  val coinLimit = s.coinLimit
   val selectedVideoId = app.state.value.selected?.videoId
   key(id, s.window, s.mode) {
     val window = s.window
@@ -58,7 +35,6 @@ internal fun EngagementScreen(app: ViriViriAppState, palette: CinemaPalette) {
     var lease by remember { mutableStateOf<EngagementView?>(null) }
     var restored by remember { mutableStateOf(false) }
     var deletion by remember { mutableStateOf<VideoComment?>(null) }
-    var coinAmount by remember { mutableStateOf(1) }
     DisposableEffect(id, window, lifecycle) {
       fun release() {
         lease?.let { value ->
@@ -108,14 +84,7 @@ internal fun EngagementScreen(app: ViriViriAppState, palette: CinemaPalette) {
       Column(Modifier.fillMaxSize().padding(12.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
           TextButton(onClick = close) { Text("返回视频", color = style.text) }
-          TextButton(enabled = active != null && s.busy.isEmpty(), onClick = { action(controller::refresh) }) { Text("刷新核对", color = style.text) }
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-          listOf(EngagementMode.OVERVIEW to "点赞", EngagementMode.COINS to "投币", EngagementMode.FAVORITES to "收藏", EngagementMode.COMMENTS to "评论").forEach { (mode, title) ->
-            TextButton(onClick = { action { if (controller.open(it.identity, mode)) app.inputController.hide() } }) {
-              Text(if (mode == s.mode) "[$title]" else title, color = style.text)
-            }
-          }
+          TextButton(enabled = active != null && s.busy.isEmpty(), onClick = { action(controller::refresh) }) { Text("刷新评论", color = style.text) }
         }
         LazyColumn(state = list, modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
           item(key = "status") {
@@ -127,50 +96,10 @@ internal fun EngagementScreen(app: ViriViriAppState, palette: CinemaPalette) {
               if (s.unknown.isNotEmpty()) Text("有操作结果未确认。请先刷新并核对实际状态，不能直接重发。", color = style.text)
               if (s.relationLoading) Text("正在加载互动状态…", color = style.secondaryText)
               s.relationError?.let { Text(it, color = style.text) }
-              if ("coin" in s.unknown && "coin" in s.reconciled && relation != null && !s.relationLoading && s.relationError == null) {
-                Text("接口当前显示已投 ${relation.coins} 枚。", color = style.text)
-                TextButton(onClick = { action(controller::acknowledgeCoin) }) { Text("我已核对投币记录，结束未确认操作", color = style.text) }
-              }
             }
           }
           when (s.mode) {
-            EngagementMode.OVERVIEW -> item(key = "like") {
-              Column {
-                Text(when (s.relation?.liked) { true -> "已点赞"; false -> "尚未点赞"; null -> "点赞状态未知" }, color = style.text)
-                Button(enabled = active != null && s.busy.isEmpty() && "like" !in s.unknown && !s.relationLoading && s.relationError == null && (id?.uid == null || s.relation != null),
-                    onClick = { action(controller::like) }) { Text(if (s.relation?.liked == true) "取消点赞" else "点赞") }
-              }
-            }
-            EngagementMode.COINS -> item(key = "coins") {
-              Column {
-                Text("投币不可撤销，本操作不会同时点赞。", color = style.text)
-                Text(s.relation?.let { "本视频已投 ${it.coins} 枚" } ?: "投币状态未知", color = style.secondaryText)
-                val maximum = if (coinLimit != null && relation != null) (coinLimit - relation.coins).coerceAtLeast(0) else 0
-                if (s.coinLimit == null) Text("视频投币上限信息缺失，暂不可投币。", color = style.text)
-                else if (maximum == 0 && s.relation != null) Text("已达到本视频投币上限。", color = style.text)
-                Row { (1..maximum).forEach { n -> TextButton(onClick = { coinAmount = n }) { Text(if (n == coinAmount) "[$n 枚]" else "$n 枚", color = style.text) } } }
-                Button(enabled = active != null && s.busy.isEmpty() && s.unknown.none { it == "coin" } && coinAmount in 1..maximum && !s.relationLoading && s.relationError == null,
-                    onClick = { action { controller.coin(it, coinAmount) } }) { Text("确认投 $coinAmount 枚") }
-              }
-            }
-            EngagementMode.FAVORITES -> {
-              item(key = "folders-status") {
-                Column {
-                  if (s.foldersLoading) Text("正在加载收藏夹…", color = style.text)
-                  s.foldersError?.let { Text(it, color = style.text) }
-                  if (s.foldersLoaded && s.folders.isEmpty()) Text("没有可用收藏夹，请先在官方客户端创建。", color = style.text)
-                }
-              }
-              items(s.folders, key = { "folder-${it.id}" }) { folder ->
-                Row(Modifier.fillMaxWidth()) {
-                  Checkbox(checked = folder.id in s.selectedFolders, enabled = active != null && s.busy.isEmpty() && "favorite" !in s.unknown,
-                      onCheckedChange = { action { controller.selectFolder(it, folder) } })
-                  Text(folder.title, color = style.text, modifier = Modifier.padding(top = 12.dp))
-                }
-              }
-              item(key = "save-folders") { Button(enabled = active != null && s.busy.isEmpty() && "favorite" !in s.unknown && s.foldersLoaded && !s.foldersLoading && s.foldersError == null,
-                  onClick = { action(controller::favorite) }) { Text("保存收藏夹选择") } }
-            }
+            EngagementMode.OVERVIEW, EngagementMode.COINS, EngagementMode.FAVORITES -> Unit
             EngagementMode.COMMENTS -> {
               item(key = "thread-header") {
                 Column {

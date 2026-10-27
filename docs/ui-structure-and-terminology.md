@@ -126,7 +126,7 @@ PlaybackStageGeometrySystem -> main Handler (33 ms coalescing)
 视频 reshape 候选已因实机缩放不同步、曲面消失而撤回；暂停逐帧问题仍未解决。
 
 UI 面板只 reshape，不重挂 Compose 或 resize Display；像素预算固定 1280×720 dp @160。
-弹幕使用 ALPHA_BLEND、透明根、无玻璃、zIndex=2（视频为 1；工作台为 3），每次 reshape 后
+弹幕使用 ALPHA_BLEND、透明根、无玻璃、zIndex=3（视频为 1，压暗层为 2；工作台为 4），每次 reshape 后
 关闭场景材质 RGBA 与深度写入并检查 Surface/Display 身份。首次应用 B 前隐藏，成功后显示。
 压暗层沿用既有可见性策略；B 不应用到菜单、房间或视频材质。
 正式版暂无字幕数据或字幕面板；原理验证伪字幕不打入当前包。
@@ -544,48 +544,61 @@ Spatial Compose 面板保留身份校验的页面内返回，不创建假 Activi
 
 ### 4.3.3 账号互动与评论
 
-[实现，app] `ViriViriUiState.engagementOpen` 选择 `EngagementScreen`，由
-`EngagementController` 唯一持有互动状态、草稿、收藏选择、评论分页和滚动位置。
-`EngagementIdentity` 绑定真实 BV、aid、账号 UID、会话 revision 与页面 generation；
-`EngagementView` 再绑定前台宿主 lease、mode 和 window。旧视频、旧账号、旧模式、
-旧评论窗口与离开的宿主回调均不能操作当前内容。页面关闭立即收回 lease。丢失视频标识时由 `closeUnavailableEngagement` 提供带当前视频校验的返回路径，避免覆盖层无法退出。
+[实现，app] `EngagementEntry` 在左详情栏与 2D Viewer 内显示点赞、投币、收藏图标。
+点赞直接切换；投币数量确认、收藏夹选择是原详情内容内的有界展开区，不切换中心路由。
+`EngagementController.claimEntry` 为此提供前台宿主 lease，离开宿主或打开覆盖层即释放。
+`EngagementController` 持有共享关系、收藏选择、评论草稿、分页与滚动位置。
+`EngagementIdentity` 绑定 BV、aid、账号 UID、会话 revision 与页面 generation；
+`EngagementView` 的评论 lease 还绑定 mode/window；详情 lease 校验当前身份与唯一入口所有者。
 
-`EngagementMode` 包含 `OVERVIEW`、`COINS`、`FAVORITES`、`COMMENTS`。
-账号管理、主页和互动覆盖层互斥；互动不改变原投稿播放的返回 UID、已加载窗口或位置。
-关闭互动仅回到现有播放画布，不调用媒体解析或重建播放器。2D 保留 Viewer 视频输出。
-沉浸式 `openEngagementCanvas` 只打开既有中心面板，切换宿主时重新恢复该覆盖层。
+`EngagementMode` 保留 `OVERVIEW`、`COINS`、`FAVORITES`、`COMMENTS` 标识；前三项不再进入独立表单页。
+`ViriViriUiState.engagementOpen` / `EngagementScreen` 目前承载评论；
+沉浸式 `openEngagementCanvas` 打开既有中心面板，2D 保留 Viewer 视频输出。
+账号管理、主页、评论覆盖层互斥。互动不改变投稿返回 UID、列表窗口和位置，也不重建播放器。
 
-`BilibiliEngagementApi` 只使用协议层 `EngagementSession` 的原始账号快照，
-真实 cookies/CSRF 不进入 Compose 或 UI 状态。只对用户明确点击发送 POST；
-投币不会连带点赞，评论只支持纯文本及删除自己的评论。收藏只选择已有文件夹。
-请求已发送但结果不明确时，pending/unknown 账本不随页面切换或缓存回收消失；
-投币与评论需先刷新核对，再明确结束未确认操作，绝不自动重发。
-
-评论顶层与线程分别分页，失败保留原页码/游标和已有内容。
-当前窗口最多 100 条，继续加载移动窗口并明确提示、归零该窗口位置；可刷新从头查看。
-线程只恢复父评论列表、草稿与位置，不覆盖线程内更新的点赞或收藏状态。收藏夹最多 500 个，响应不完整或标识重复时拒绝保存。
-所有操作结果均需接口确认；受风控、权限或接口变化影响时保留明确错误，不绕过限制。
+`BilibiliEngagementApi` 仅使用协议层 `EngagementSession` 的原始账号快照，cookies/CSRF 不进入 UI。
+点击才发送写请求，所有视频共用一个 pending 锁。点赞即时反馈，明确拒绝时回退；
+成功与未知结果都在写请求结束后启动新只读同步，旧读取不能覆盖新操作。
+投币不连带点赞，收藏只选择已有文件夹。未知投币不自动重发、不因乐观状态视为成功，
+仅异常路径提供读取后明确结束待确认状态；正常路径没有刷新核对或确认已核对步骤。
+评论与删除保留原异常安全边界。未确认账本按原账号/aid/动作保留，旧完成不能发布到新身份。
+评论窗口最多 100 条；收藏夹最多 500 个，不完整响应拒绝保存。
 
 ```mermaid
 flowchart TD
-    Detail["EngagementEntry / 固定评论入口"] --> Open["openEngagement / openEngagementCanvas"]
-    Open --> Center["engagementOpen / EngagementScreen"]
-    Center --> Lease["EngagementIdentity + EngagementView"]
-    Lease --> Read["关系 / 文件夹 / 顶层评论 / 线程分页"]
-    Lease --> Auth{"原账号快照有效？"}
-    Auth -->|匿名| Login["openAccountWorkspace"]
-    Auth -->|有效| Write["显式点赞 / 投币 / 收藏 / 评论 / 删除自己的评论"]
-    Write --> Confirm["接口确认后刷新真实状态"]
-    Write --> Unknown["未确认：刷新核对 + 显式确认，禁止自动重发"]
-    Center --> Back["closeEngagement / closeUnavailableEngagement / 既有播放画布"]
+    Detail["EngagementEntry / 视频上下文"] --> EntryLease["claimEntry / 当前身份与宿主"]
+    EntryLease --> Like["点赞图标直接切换 / 即时反馈"]
+    EntryLease --> Choices["原详情内展开 COINS 或 FAVORITES"]
+    Choices --> Submit["确认数量或保存收藏夹"]
+    Like --> Write["原账号快照 / 全局 pending / 显式 POST"]
+    Submit --> Write
+    Write --> Accepted["接口确认 / 关闭选择区"]
+    Write --> Unknown["未知结果保留锁 / 不自动重发"]
+    Accepted --> Read["写结束后自动只读同步"]
+    Unknown --> Read
+    Unknown --> Recovery["仅异常投币：新读取后明确结束待确认状态"]
+    Detail --> Comments["固定评论入口 / openEngagementCanvas"]
+    Comments --> Center["engagementOpen / EngagementScreen / 评论 lease"]
+    Center --> Back["closeEngagement / 既有播放画布"]
 ```
 
-Owner：`ViriViriAppState` 控制路由，`EngagementController` 控制数据与输入 lease。
-Parent/anchor：继承 `center_content_panel`；visibility：既有 Browse 槽位与
-`engagementOpen`；input/hit-test：既有中心面板，Compose 消费内容输入；
-relative depth：既有中心面板深度，无新增节点；video-surface ownership：无。
+Owner：`EngagementController` 负责数据与动作 lease，`ViriViriAppState` 负责评论路由。
+Parent/anchor：图标与选择区继承 `video_selector_panel` 或 2D Viewer；评论继承 `center_content_panel`。
+Visibility：选择区为当前详情内局部状态，评论沿用 Browse 与 `engagementOpen`。
+Input/hit-test：各既有面板内 Compose 消费输入；无新场景命中对象。
+Relative depth：各面板静态位置不变，工作台 compositor index=4；video-surface ownership：无。
+
+[实现，app] `VideoDescription` 在左栏与 2D Viewer 复用 `VideoContextState` / `VideoContextDetails.description`。
+`parseVideoContext` 承接 desc_v2 原文（缺失时回退 desc）；加载、失败重试、真实空简介分开显示，
+长文支持五行折叠及有界滚动展开。详情请求既有代次与当前 BV 检查阻止旧视频串内容。
+时间戳与富文本跳转仍待后续实现。
+
 布局及目标架构仍参见 [immersive-ui-low-code-architecture.md](immersive-ui-low-code-architecture.md)、
 [工作台原型](prototypes/workbench/README.md) 和 [spatial-coordinates.md](spatial-coordinates.md)。
+
+[实现，app] 右 Context rail 使用 `VideoContextState.detailsLoaded` 区分首次加载／失败与
+已经成功的空详情；`loadVideoContext` 仅在请求代次和所选 BV 均匹配时同时写入详情与成功标记。
+同 BV 重试保留该标记，新 BV 重置；局部 `tabSelection` 的保存键为所选 BV。分区规则见 §5.4。
 
 ### 4.4 播放呈现协调契约（尚未接管 runtime）
 
@@ -631,7 +644,7 @@ ImmersiveLeftPanel → ImmersiveVideoDetailPanel（Compose，MoviePanel 宿主�
     │   ├── WorkbenchSection
     │   │   ├── WorkbenchTitle        标题 / "未选择视频"
     │   │   ├── WorkbenchSecondaryText 播放量 · 时长
-    │   │   └── EngagementEntry        [点赞 | 投币 | 收藏] → 既有中心面板
+    │   │   └── EngagementEntry        [点赞图标直接切换 | 原位投币确认 | 原位收藏夹选择]
     │   ├── CreatorProfileEntry        UserAvatar + 昵称（稳定 UID 可用时点击进入主页）
     │   ├── TextButton                返回用户主页（profilePlaybackReturn 时）
     │   └── WorkbenchSection
@@ -727,7 +740,10 @@ RecommendationCard              RecommendationRow
 
 ```text
 ImmersiveRightPanel -> WorkbenchPanelShell
-├── TabRow（固定40dp）：合集 / 相关视频
+├── 默认分区（仅在当前 BV 详情成功后判定）：
+│   ├── 多 P 或任意合集视频条目 → 合集
+│   └── 两者均无可展示条目 → 相关视频
+├── TabRow（固定40dp）：合集 / 相关视频；主动选择优先，切 BV 重置偏好
 └── LazyColumn（无 footer）
     ├── 视频加载／播放失败状态、重试
     ├── 合集 tab：分P + 当前视频的合集分组
@@ -738,12 +754,18 @@ ImmersiveRightPanel -> WorkbenchPanelShell
 
 ViriViriAppState
 ├── videoContext -> VideoContextState（详情与相关推荐分别加载、分别失败）
+│   └── detailsLoaded：当前 BV 详情成功后置 true；同 BV 重试保留，新 BV 为 false
 ├── selectContextPart -> Recommendation.contentId -> createMediaSource / danmakuContentId
 └── selectContextVideo -> 新BV详情与相关推荐，保留中心浏览来源和滚动位置
 ```
 
 `VideoContextDetails` 来自稿件详情中的分P及UGC合集，不把首页推荐列表伪装成相关推荐。
 当前“合集”包含分P和UGC合集，不包含用户自建跨UP媒体列表；没有增加自动连播或队列接管。
+[实现，app] `tabSelection` 是按所选 BV 保存的手动标签偏好；未手动选择时，
+`detailsLoaded` 为 true 且当前 BV 匹配，才根据实际多 P／合集视频条目计算默认标签。
+首次加载或首次失败不判空；同 BV 重试沿用已成功详情，因此相关推荐重试不跳回空合集。
+相关推荐保留原加载、空态、失败重试；用户仍可主动切标签。2D Viewer 无此右轨，
+共享选片／详情／播放返回保持原有入口，重入沉浸式时按当前 BV 计算默认标签。
 请求使用代次检查，旧BV／旧重试结果不能覆盖新选择。切分P时同时更新视频及弹幕cid；
 `DanmakuOverlayProps.selectedContentId` 参与运行时重建，避免同BV切P仍显示P1弹幕。
 
@@ -841,6 +863,22 @@ danmaku_overlay_panel（DanmakuOverlay）
     └── 底部 15% 透明留白，预留字幕；当前没有字幕 layer
 ```
 
+[实现] 排序配置通过每个 settings 工厂的 `withLayerOrder` → `toPanelConfigOptions` 写入，
+创建与 retained UI reshape 共用同一转换入口：
+
+```text
+videoPanelConfig → 视频 1
+settingsCreator → withLayerOrder → PanelSettings.toPanelConfigOptions
+                                  ├── 压暗层 2
+                                  ├── 弹幕 3（configureDanmakuLayer）
+                                  └── 工作台 UI 4（Activity / Intent / XML / Compose）
+```
+
+SDK 0.13.2 的这些 typed registration 不执行追加的 config modifier；旧版注册回调方案
+在 `2f1a487f` 被用户实机拒绝，幕布组依旧覆盖工作台。本轮直接写入 settings 转换结果，
+不依赖 GLXF 加载后延迟 reshape。展开工作台仅显示压暗层，不停止弹幕数据与播放时钟。
+几何与静态父子关系不变；用户已在 7251ff89 后明确验收 P1 三项通过。此前候选失败保留为历史，右轨默认标签追加需求不改渲染排序。
+
 两条覆盖层都是 `MeshCollision.NoCollision`，只渲染、不吃射线；
 压暗层默认 `Visible(false)`，弹幕层初始隐藏，首个完整 B 几何提交后显示。
 `DanmakuRenderConfig.showArea` 默认 0.85，作用于全部弹幕类型；固定底部弹幕上移到可绘区域内。
@@ -895,7 +933,7 @@ PancakeActivity → PancakeScreen（MaterialTheme）
         └── RecommendationContent(showPlayer = true)
             ├── destination = RECOMMENDATIONS → CenterContentWorkspace（同上 5.3）
             ├── profileOpen → UserProfileScreen（覆盖原 UI，保留 Viewer 输出）
-            ├── engagementOpen → EngagementScreen（覆盖原 UI，保留 Viewer 输出）
+            ├── engagementOpen → EngagementScreen（评论覆盖原 UI，保留 Viewer 输出）
             ├── accountOpen → AccountScreen（覆盖原 UI，保留 Viewer 输出）
             └── destination = VIEWER
                 └── Viewer
@@ -994,9 +1032,10 @@ SHORTS_COMMENTS  [契约]
 | 术语 | 代码 | 状态 |
 | --- | --- | --- |
 | 中心工作区路由 | `SearchWorkspaceRoute` | 实现 |
+| 右轨默认标签 | `ImmersiveRightPanel` / `tabSelection` / `VideoContextState.detailsLoaded` | [实现] 当前 BV 成功详情无多 P／合集条目时默认相关推荐，主动选择优先 |
 | 账号页选择 | `ViriViriUiState.accountOpen` / `AccountScreen` | [实现] 复用中心内容宿主 |
 | 用户主页选择 | `profileOpen` / `UserProfileScreen` | [实现] 复用中心内容宿主，覆盖 UI 并保留视频输出 |
-| 账号互动 | `engagementOpen` / `EngagementMode` / `EngagementScreen` | [实现] 既有中心面板与 2D 覆盖层，无视频输出 |
+| 账号互动 | `EngagementEntry` / `EngagementMode` / `EngagementScreen` | [实现] 图标与选择区位于详情内；engagementOpen 只承载评论覆盖层，无视频输出 |
 | 互动数据与请求 | `EngagementController` / `EngagementIdentity` / `EngagementView` / `BilibiliEngagementApi` | [实现] 账号/视频/宿主绑定、分页、显式写入及未确认结果 |
 | 用户数据与投稿 | `UserProfileController` / `UserProfileState` | [实现] UID、取消失效、分页窗口与滚动位置 |
 | 投稿播放返回 | `profilePlaybackReturn` / `profileReturnUid` | [实现] 返回播放来源 UID 的缓存主页 |

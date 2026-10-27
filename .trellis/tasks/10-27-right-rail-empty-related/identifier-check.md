@@ -1,0 +1,1 @@
+Checked 387 backticked identifiers across prescribed source/scene roots. Dotted names resolve each member; filenames excluded. New unresolved vs baseline: []. Existing historical exceptions unchanged. detailsLoaded, tabSelection and loadVideoContext resolve at actual producer/consumer. Static documentation check only; no app tests.

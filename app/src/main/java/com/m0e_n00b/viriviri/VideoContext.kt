@@ -11,6 +11,7 @@ internal data class VideoContextDetails(
     val creator: UserProfile? = null,
     val aid: Long? = null,
     val coinLimit: Int? = null,
+    val description: String? = null,
 )
 internal data class VideoContextState(
     val videoId: String? = null,
@@ -20,6 +21,8 @@ internal data class VideoContextState(
     val loadingRelated: Boolean = false,
     val detailsError: String? = null,
     val relatedError: String? = null,
+    // Retained for same-BV retries; default empty lists alone never establish a successful load.
+    val detailsLoaded: Boolean = false,
 )
 
 /** Two parts of one BV are distinct media and danmaku identities. */
@@ -86,5 +89,20 @@ internal fun parseVideoContext(data: JSONObject): VideoContextDetails {
   }
   return VideoContextDetails(parts, season?.optString("title")?.takeIf { it.isNotBlank() }, sections, creator,
       (data.opt("aid") as? Number)?.let { runCatching { java.math.BigDecimal(it.toString()).longValueExact() }.getOrNull() }?.takeIf { it > 0 },
-      when (data.opt("copyright")?.toString()) { "1" -> 2; "2" -> 1; else -> null })
+      when (data.opt("copyright")?.toString()) { "1" -> 2; "2" -> 1; else -> null },
+      parseVideoDescription(data))
+}
+
+/** Plain text only for UX-005; rich links/timestamps remain a separate feature. */
+private fun parseVideoDescription(data: JSONObject): String {
+  val segments = data.optJSONArray("desc_v2")
+  val structured = buildString {
+    if (segments != null) for (index in 0 until segments.length()) {
+      val segment = segments.optJSONObject(index) ?: continue
+      val text = segment.opt("raw_text") as? String ?: continue
+      if (segment.optInt("type") == 2) append("@")
+      append(text)
+    }
+  }
+  return structured.takeIf { it.isNotBlank() } ?: (data.opt("desc") as? String).orEmpty()
 }

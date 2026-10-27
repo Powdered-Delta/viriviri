@@ -2,7 +2,7 @@
   "id": "experience-acceptance-backlog",
   "name": "experience-acceptance-backlog",
   "title": "体验验收问题评估与后续排期",
-  "description": "用户验收的十项体验问题及暗光追踪降级待办；仅评估记录，尚未实施",
+  "description": "P1 基本验收通过，新增 UX-011 点赞投币同步待办；授权 P2 原编号4/2/6/9，8及1暂缓",
   "status": "planning",
   "dev_type": null,
   "scope": "experience-backlog",
@@ -18,11 +18,20 @@
   "commit": null,
   "pr_url": null,
   "subtasks": [],
-  "children": [],
+  "children": [
+    "10-27-experience-p1-fixes",
+    "10-27-right-rail-empty-related",
+    "10-27-experience-p2-batch-one"
+  ],
   "parent": null,
   "relatedFiles": [
     "docs/experience-acceptance-backlog-2026-10-27.md"
   ],
-  "notes": "Planning only. Runtime/APK baseline c8f4ad7d; no tests, builds, device actions or account writes.",
-  "meta": {}
+  "notes": "Latest user feedback supersedes blanket P1 acceptance: basically passed with like/coin synchronization residual UX-011. P2 first batch 4/2/6/9 authorized; assessment recorded in child; no implementation this turn. Additions owned by current conversation.",
+  "meta": {
+    "p1_acceptance_status": "basically_accepted_with_UX011_residual",
+    "addon_acceptance_status": "4237d890_built_pending_explicit_user_acceptance",
+    "p2_first_batch": "authorized_4_2_6_9_assessment_complete",
+    "deferred": "8 1 10"
+  }
 }

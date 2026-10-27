@@ -1,0 +1,28 @@
+{
+  "id": "experience-p2-batch-one",
+  "name": "experience-p2-batch-one",
+  "title": "P2 第一批相关性评估：详情、评论抽屉、富文本及媒体",
+  "description": "原编号4/2/6/9已授权，相关性评估完成；共一批验收、三切片实现，尚未开始实现",
+  "status": "planning",
+  "dev_type": null,
+  "scope": "UX-004 UX-002 UX-006 UX-009",
+  "package": null,
+  "priority": "P2",
+  "creator": "codex",
+  "assignee": "codex",
+  "createdAt": "2026-10-27",
+  "completedAt": null,
+  "branch": "codex/account-engagement",
+  "base_branch": "codex/account-engagement",
+  "worktree_path": "C:\\Users\\N00b\\.codex\\worktrees\\account-engagement\\viriviri",
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "10-27-experience-acceptance-backlog",
+  "relatedFiles": [
+    "docs/experience-acceptance-backlog-2026-10-27.md"
+  ],
+  "notes": "Owned by this conversation. Planning assessment complete; UX-008/001 deferred; new UX-011 like/coin synchronization recorded only.",
+  "meta": {}
+}

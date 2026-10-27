@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 5
+- **Total Sessions**: 7
 - **Last Active**: 2026-10-27
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~172 | Active |
+| `journal-1.md` | ~268 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,8 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 7 | 2026-10-27 | P1 accepted; right rail empty-context default | `7251ff89` | `codex/account-engagement` |
+| 6 | 2026-10-27 | P1 candidate: workbench engagement and description | `d804b41405809522634e93180a0ba2cb9f68becc` | `codex/account-engagement` |
 | 5 | 2026-10-27 | Joint acceptance login and panel crash fixes | `0ca1a61` | `codex/account-engagement` |
 | 4 | 2026-10-24 | Account engagement unified APK | `d0d609d` | `codex/account-engagement` |
 | 3 | 2026-10-24 | Freeze profile pagination while upload plays | `e291a64c374d46ad4c1d9581d5f976b9ed15dfa1` | `feat/user-profile-avatar` |

@@ -9,7 +9,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.Text
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Comment
+import androidx.compose.material.icons.automirrored.filled.Comment
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -69,10 +69,10 @@ private fun ImmersiveVideoDetailPanel(
           if (onReturnProfile != null) onReturnProfile() else appState.returnToRecommendations()
         }) { Text("返回用户主页", color = style.text) }
         WorkbenchSection(style = style) {
-          WorkbenchSecondaryText(stringResource(R.string.detail_no_description), style = style)
+          VideoDescription(appState, palette)
         }
       }
-      WorkbenchFooterAction(label = stringResource(R.string.detail_comments), icon = Icons.Default.Comment, style = style,
+      WorkbenchFooterAction(label = stringResource(R.string.detail_comments), icon = Icons.AutoMirrored.Filled.Comment, style = style,
           onClick = {
             val id = engagement.identity
             if (id != null && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) && appState.engagement.state.value.identity == id) {

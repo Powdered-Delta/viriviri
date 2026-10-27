@@ -170,3 +170,99 @@ Confirmed device crash stack: Spatial Compose lacks Back dispatcher. Added optio
 ### Next Steps
 
 - None - task complete
+
+
+## Session 6: P1 candidate: workbench engagement and description
+
+**Date**: 2026-10-27
+**Task**: P1 candidate: workbench engagement and description
+**Branch**: `codex/account-engagement`
+
+### Summary
+
+Implemented UX-007 UX-003 UX-005 on isolated account-engagement branch. Precommit Windows -SkipTests build passed; final HEAD rebuild and artifact report follow. No automated tests, device operations or live account writes. All manual acceptance remains pending; do not archive backlog or advance P2/P3.
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `d804b41405809522634e93180a0ba2cb9f68becc` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
+
+
+## Session 7: P1 accepted; right rail empty-context default
+
+**Date**: 2026-10-27
+**Task**: P1 accepted; right rail empty-context default
+**Branch**: `codex/account-engagement`
+
+### Summary
+
+User explicitly accepted UX-007/003/005. Only right rail add-on implemented: successful-detail provenance plus per-BV automatic related default, preserving explicit choices and retries. Final HEAD Windows -SkipTests build/archive follow this commit; add-on user acceptance pending. No automated tests, device operations or account writes.
+
+### Main Changes
+
+# Right rail static review, 2026-10-27
+
+Baseline 7251ff89 on codex/account-engagement, worktree initially clean. No main
+implementation, merge, push or changes to independent feature branches.
+
+Producer -> contract -> consumer: new BV creates VideoContextState with detailsLoaded
+false, publishes loading atomically, and only a successful detail callback admitted by
+request generation + selected BV sets the flag true with the payload. Same-BV force
+retry retains prior success and payload. Initial failures leave false; late A results
+and canceled generations cannot publish data/flag into B or a newer A request.
+
+UI requires selected BV == context BV and detailsLoaded, then checks actual displayed
+rows: parts > 1 or any section.videos. Related completion cannot choose the default.
+A nullable per-BV tab preference allows data-derived default without a side-effect
+frame; explicit choices and per-list scroll remain. BV mismatch keeps the existing
+loading guard. Related list loading/error/retry/empty content is untouched.
+
+Manual branch trace reviewed: successful empty -> related; multi-P/collection row ->
+collection; empty initial/failure -> loading/error; late/mismatch -> no default decision;
+same-BV retry -> retained successful default; new BV -> fresh flag and preference.
+This is static review, not automated tests or runtime validation.
+
+Only three runtime files changed. No API request dispatch, mutations, player/Surface,
+spatial scene, visibility/input or render order changes. ImmersiveRightPanel is hosted
+by existing mode_panel only; Pancake Viewer retains its existing shared selection and
+playback entry. Update actual UI flow/terminology/spec and prior P1 acceptance records.
+
+No automated tests added/run, no device operations, no real account writes. Final HEAD
+Windows -SkipTests build/APK/hash/log and identifier check are recorded in the external
+artifact report. Addition awaits user acceptance; P1 acceptance remains passed.
+
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `7251ff89` | (see git log) |
+
+### Testing
+
+- Automated tests not added/run per user. Final HEAD Windows -SkipTests build result is recorded in the artifact report.
+
+### Status
+
+Implementation prepared; final build/archive and add-on user acceptance tracked separately.
+
+### Next Steps
+
+- Build/archive final HEAD, then await user acceptance of the add-on only. Other P2/P3 remain stopped.

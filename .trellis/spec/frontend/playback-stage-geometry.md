@@ -129,8 +129,8 @@ Own candidates before registration/bind can fail; retries detach and dispose
 owned candidates first. Never destroy a still-bound Surface after detach fails.
 
 Danmaku remains real Compose content and retains its View/Display/Surface.
-Fixed 1280x720 dp at 160 dpi, ALPHA_BLEND, no glass, explicit layer zIndex 2
-(video 1). After creation/reshape disable all RGBA writes (including alpha)
+Fixed 1280x720 dp at 160 dpi, ALPHA_BLEND, no glass, explicit layer zIndex 3
+(video 1, backdrop 2, workbench 4). After creation/reshape disable all RGBA writes (including alpha)
 and depth writes on ONLY its scene material. Show first content only after B.
 Do not hide its compositor layer. Backdrop and workbench retain existing owners.
 No real subtitle layer exists; never ship POC fake text as a production feature.
@@ -160,3 +160,28 @@ curved visibility and paused-frame retention together; no docs-only acceptance.
 
 ## Headset rejection of the surface-origin slice
 5997374d31135c822985cad6a6903f750dc079ac also FAILED: user reports video aperture does not respond to curvature, danmaku geometry responds with Z drift, and scale is still wrong. The separate-origin implementation above describes current code, not a validated pattern that must be retained. See docs/playback-stage-handoff-2026-10-21.md before further changes. Prior 292 batches/Inspector snapshots belong to the old shared-carrier APK; do not apply that evidence to the new callback/mesh path.
+
+## Creation-time compositor policy (2026-10-27)
+
+The PanelRegistration.config candidate FAILED user acceptance at 2f1a487f:
+stage group still covered workbench. Bytecode of the pinned 0.13.2 typed
+registrations (ComposeView/LayoutXML/Activity/Intent) constructs PanelSceneObject
+from settingsCreator.toPanelConfigOptions directly, bypassing config modifiers.
+Therefore assign ordering inside PanelSettings.toPanelConfigOptions via
+withLayerOrder: workbench 4, backdrop 2, danmaku 3; video keeps 1. All creation,
+retained UI reshape and diagnostics consume that same factory result. Never
+mutate a diagnostic config to make it appear correctly ordered. This corrects
+the configuration path; headset visual acceptance remains pending.
+Do not rely on a delayed one-shot reshape after GLXF load: Activity/Intent panel
+objects may not exist yet and skipped panels never receive that write. Keep
+visibility, geometry, renderer materials, data and clock investigations separate.
+ALPHA_BLEND does not depth-write; equal zIndex uses head-to-entity-origin distance
+per SDK 0.13.2. Static scene layout remains authored in Meta Spatial Editor.
+No change to a layer index proves headset occlusion acceptance. Manual checks
+must cover three rails, data-backed danmaku, flat/curve, scale/drag and 2D roundtrip.
+
+## User acceptance recorded (2026-10-27)
+After 7251ff89 the user explicitly reports all three P1 items accepted, including
+UX-007. Keep the earlier 2f1a487f rejection as history. This acceptance is user
+headset feedback, separate from build/static evidence; no agent device operations.
+The right-rail empty-context default add-on does not change rendering or geometry.
