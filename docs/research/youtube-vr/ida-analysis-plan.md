@@ -1,5 +1,10 @@
 # YouTube VR (1.79.11) IDA 逆向分析目标规划
 
+> **2026-10-30 优先级更新：** 本轮按用户要求先完成 non-immersive 2D 布局研究，
+> 成果见 [09 — 非沉浸布局分析](09-nonimmersive-layout.md)。下文 P0 曲面/渲染优先级为历史规划，
+> 当前暂缓；字符串、SDK 类名与资源存在不等于当前 Oculus 分支实际执行。
+> 入口及架构结论修订见 [07](07-hybrid-panel-mode.md)。
+
 > 目标样本：`temp/YouTube_1.79.11.apk`（99 MB）。
 > 目的：为 ViriViri（Meta Spatial SDK / OpenXR VR Bilibili 客户端）做**功能与体积参考**，
 > 属个人学习/互操作研究。**仅限静态分析与思路借鉴；不得复制其专有代码/素材、不得再分发其产物**，

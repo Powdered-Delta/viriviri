@@ -1,61 +1,45 @@
-# 07 — 非沉浸（2D Panel）模式设计 逆向笔记
+# 07 — 非沉浸（2D Panel）模式入口与证据边界
 
-证据来源：APK 的 Manifest（二进制 AXML）+ classes2/3.dex 字符串、proto 事件类名、Activity 类名。
-**结论：YouTube VR 是一个 hybrid VR app，同时提供 2D 面板模式（非沉浸）与沉浸 VR 模式。**
+2026-10-30 修订；样本为 YouTube VR 1.79.11。详细尺寸、布局及输入分析以 [09 — non-immersive 布局](09-nonimmersive-layout.md) 和其中的样本 SHA-256 为准。
 
-## 1. 两个 Activity / 两种模式
+## 1. 已观察到的入口与宿主
 
-| Activity | 模式 | intent category |
-| --- | --- | --- |
-| `activities.YouTubeVrPanel2Activity`（+ `InternalYouTubeVrPanel2Activity`） | **2D 面板模式**（系统主界面/家庭环境的平板窗口里跑标准 Android UI） | `com.oculus.intent.category.2D` |
-| `activities.YouTubeVrActivity`（+ `InternalYouTubeVrActivity`） | **沉浸 VR 模式**（全屏 VR，lullaby 渲染） | `com.oculus.intent.category.VR`、`android.software.vr.mode` |
+以下是 **observed-static**，不表示本轮进行了头显运行验证。
 
-- Manifest 标记：`oculus.software.vr.app.hybrid`（hybrid VR app）、`uses-horizonos-sdk`、`uses-feature android.hardware.vr.headtracking/high_performance`。
-- 日志证据：
-  - `Panel2Activity::onCreate() - Category: ... / No Categories / Is Default Launcher Intent: ...`（2D 窗口里能以默认 launcher intent 启动）。
-  - `Already in immersive mode. No action is taken.` / `Already in panel mode. No action is taken.`（两态互斥切换）。
-  - `Preferred mode loaded late: Immersive. Switching.` / `Preferred mode not ready, falling back to Panel mode.` / `Restoring preferred mode: Immersive`。
-  - `Missing hybrid app system feature. Aborting launch of immersive mode.` / `... Aborting launch of panel mode in home.`（系统不支持 hybrid 时回退到单一模式）。
-  - 环境主题 proto：`ENVIRONMENT_THEME_PASSTHROUGH/DARK/LIGHT/AUTO/...`（沉浸模式里 MR 透视/深色环境是环境主题，不是 2D 模式）。
-
-## 2. 切换机制：AndroidXR SplitEngine + 沉浸视频 FSM
-
-两模式共享播放、由一套引擎驱动切换：
-- `com.google.ar.imp.view.splitengine.ImpSplitEngineRenderer` / `ImpSplitEngine$SplitEngineSetupParams`（imp 层）。
-- `com.google.androidxr.splitengine.SplitEngineSubspaceManager`（**AndroidXR Split Engine**，与 Meta Spatial SDK 同类技术：同一 app 可在「家庭环境 2D 窗口」与「沉浸 subspace」间拆分/迁移 Activity/内容）。
-- proto 事件驱动：
-  - `impress/splitengine/events/ImmersiveVideoFsmTransitionEvent`（2D↔沉浸的有限状态机迁移）。
-  - `AndroidSurfaceReadyEvent`、`ProjectionMeshUpdatedEvent`、`ToggleCurvedQuadEvent`、`ShutterUpdateEvent`、`VideoBufferingEvent`、`VideoPlaybackErrorEvent`、`ContentSecurityLevelUpdateEvent`、`CompositeSourceVideoOverlay`、`ClickEvent`。
-  - `fsm_*_container`：两模式复用同一套 UI 容器（player_controls / player_overlay / subtitles / watch_next / video_settings / popup_menu / skip_ad / engagement_panel / dialog_controller / environments_menu / nerd_stats / autonav / ppp / snackbar / live_stream_offline_slate / video_not_playable）。
-  - 退出沉浸：`EXIT_FROM_VR_REQUEST_CODE` / `exitFromVr` / `com.google.android.apps.vr.inputmethod...action.EXIT_FROM_VR`。
-
-**含义**：2D 面板模式里跑的是**普通 Android UI**（标准 View/Compose 浏览界面），点某个视频后经 FSM 迁移到沉浸模式，
-同一播放器/同一套容器随 SplitEngine 迁移到 VR subspace；返回（exitFromVr）回到 2D 窗口。`ToggleCurvedQuadEvent`/`ProjectionMeshUpdatedEvent`
-说明曲面开关、投影 mesh 更新在两模式间也是事件化、可平滑过渡的。
-
-## 3. 与 ViriViri 架构的对照（高度一致）
-
-| YouTube VR (hybrid) | ViriViri |
+| 对象 | 样本中的事实 |
 | --- | --- |
-| YouTubeVrPanel2Activity（2D 窗口，标准 Android UI） | **PancakeActivity**（2D） |
-| YouTubeVrActivity（沉浸 VR，lullaby 渲染） | **沉浸 Activity / SpatialVideoSampleActivity**（VR） |
-| AndroidXR SplitEngine / ImpSplitEngine + SubspaceManager | Meta Spatial SDK Panel / subspace（同类技术） |
-| ImmersiveVideoFsmTransitionEvent（2D↔VR FSM） | 单一播放会话 + 模式切换（我们的 ImmersiveBrowseSession） |
-| fsm_*_container 两模式复用 UI 容器 | 搜索/播放/弹幕等纯逻辑 reducer 两模式复用 |
-| ToggleCurvedQuadEvent / ProjectionMeshUpdatedEvent | 曲面幕布（01 笔记）：曲率=0→平面，用于 2D |
-| EXIT_FROM_VR / exitFromVr | 沉浸退出回 2D |
+| `YouTubeVrPanel2Activity` | Manifest 有 `com.oculus.intent.category.2D` 等多个启动类别；landscape、resizable；默认窗口声明 1024×576dp |
+| `InternalYouTubeVrPanel2Activity` | 上述 Activity 的 alias |
+| `YouTubeVrActivity` / `InternalYouTubeVrActivity` | 另有 VR Activity 及 alias；不能据此穷尽所有沉浸宿主 |
+| `gko.a(Activity)` | 选择 Impress 内部 Activity（若存在）或旧 VR 内部 Activity，发送显式 Intent |
+| `gko.b(Activity)` | 目标为 `InternalYouTubeVrPanel2Activity`，包含系统/设备分支 |
+| `gko.e(Activity)` | 检查 hybrid 系统能力及其他条件 |
 
-**结论**：我们的「PancakeActivity(2D) + 沉浸模式，共用一个播放会话」方向和 YouTube VR hybrid 完全一致。
-可借鉴：
-1. **两模式复用同一套 UI 容器/纯逻辑**（fsm_*_container），只换宿主/渲染目标——我们的 state/reducer→host→UI 竖切片思路同理，逻辑层不要绑死在 VR 宿主。
-2. **模式切换做成显式 FSM + 事件**（ImmersiveVideoFsmTransitionEvent、AndroidSurfaceReady、ProjectionMeshUpdated、ToggleCurvedQuad），而不是各宿主各自处理；
-   我们可把「2D↔沉浸切换、surface ready、曲面开关」也建模成事件，保证切换时播放不中断、surface 平滑交接。
-3. **默认启动/回退**：YouTube 在系统不支持 hybrid 或 preferred mode 未就绪时**回退到 Panel 模式**（更稳）；hybrid 需要 `oculus.software.vr.app.hybrid` 特性。
-4. 曲面幕布在 2D 模式 = 平面（`ToggleCurvedQuadEvent`），即曲率参数 0/∞，与 06 笔记「半径∞=平面」一致。
+Panel2 的 `onCreate` 通过 `View.inflate(0x7f0e0351)`、`setContentView`、`fqe.b(root)` 建立 UI；后者实际创建 `panel2_browse_ui_container` 和 `panel2_maximized_player_container`。这里的 Android XML/View 宿主已有调用链依据，不再仅凭类名猜测，也没有证据将其归为 Compose。
 
-## 4. 附带发现：VR 输入法
-- APK 内带 **`com.google.android.apps.vr.inputmethod`**（VR 输入法服务，`VrInputService`、`BIND_INPUT_METHOD`），
-  含拼音/注音/仓颉/日文/韩文 decoder（`decoder.pinyin.PinyinDecoder` 等）与 `com.oculus.feature.VIRTUAL_KEYBOARD`。
-  即系统级 VR 键盘走标准 Android InputMethod 框架；我们自研拼音是 app 内 reducer，路线不同但可对照其事件模型（ImmersiveKeyboardInputEvent Show/Hide/Supported）。
+`onCreate` 还包含恢复首选沉浸模式、首选状态未准备好时回到 Panel，以及 overlay launcher 防重入分支。因此，默认启动模式受入口和状态影响，不应概括成任何情况下固定一种模式。
 
-## 合规：仅记录架构/事件命名等思路，独立实现。
+## 2. 旧版本中需要撤回或降级的结论
+
+| 旧说法 | 修订 |
+| --- | --- |
+| 没有非沉浸模式 | 已反证，见 Manifest 和实际 View inflate 链 |
+| 看见 SplitEngine 类，就说明 Oculus Panel2 由 SplitEngine 驱动 | **unverified**：类存在不证明当前平台分支调用 |
+| 点击任一视频会迁移到沉浸 | **unverified**：存在独立 Panel2 播放 XML/初始化链；自动切换条件需逐分支追踪 |
+| `fsm_*_container` 证明两模式迁移同一套容器 | **unverified**：资源或事件名不能证明对象身份和运行生命周期 |
+| 曲面事件证明系统 2D 模式就是曲率为零的同一 mesh | **unverified**：内容投影和宿主模式是不同维度 |
+| 与 ViriViri 架构完全一致、同一 Surface 无缝交接 | **unverified**：需要对象/Surface 生命周期证据，不能用命名相似代替 |
+
+APK 包含 AndroidXR/Impress 相关类和 FSM 事件这一历史发现可以保留为后续定位线索；本轮不将它升级为 Oculus 分支的执行结论。[08 — Surface 交接](08-surface-handoff.md) 属另一轮研究，本轮未复核。
+
+## 3. 输入法不是“打包了就启用”
+
+**observed-static：** 样本带 VR 输入法、拼音/注音/仓颉资源；`fhk → gkq` 则存在系统 `InputMethodManager` 与内置 SearchSystem/VR 键盘两条路径。实际分支由注入 Boolean 决定，其在所有 Panel2 入口的取值尚未追完。
+
+**unverified：** 内置中文键盘在 non-immersive 页面上的可用性。ViriViri 的应用内拼音输入仍需独立实现和验收，不能从资源存在推导完成。
+
+## 4. 可借鉴的原则
+
+以下是 **proposal**：将宿主切换、播放会话、界面展示和内容投影分开；用显式状态管理输入归属。不要把 YouTube 的私有引擎名、容器名或生命周期直接套入 Meta Spatial SDK。
+
+本轮只交付 2D 静态研究，不修改应用、不安装或启动 APK、不验证真实摇杆、不推进沉浸渲染。

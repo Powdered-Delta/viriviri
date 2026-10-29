@@ -1,0 +1,429 @@
+{
+  "analysis_date": "2026-10-30",
+  "grade": "observed-static; not a runtime screenshot or measurement",
+  "apk": {
+    "path": "temp/YouTube_1.79.11.apk",
+    "sha256": "326450e21c3da49a654bf56336d2ce377c476d9c34d2731debba9388d7721da6",
+    "size": 103854592,
+    "package": "com.google.android.apps.youtube.vr.oculus",
+    "version_name": "1.79.11",
+    "version_code": 17911000,
+    "min_sdk": 26,
+    "target_sdk": 32
+  },
+  "tooling": {
+    "apk_reverse_commit": "90d9bd3e5715e0fffd7a3ee1bcb0c22f51b15664",
+    "droidasc": "0.1.2.post3",
+    "aapt2": "Android SDK build-tools/36.1.0/aapt2.exe"
+  },
+  "dimensions": {
+    "panel2_oculus_width": {
+      "id": "0x7f070b21",
+      "value": "1024.000000dp",
+      "resolved": "1024.000000dp"
+    },
+    "panel2_oculus_height": {
+      "id": "0x7f070b1e",
+      "value": "576.000000dp",
+      "resolved": "576.000000dp"
+    },
+    "panel2_oculus_min_width": {
+      "id": "0x7f070b20",
+      "value": "900.000000dp",
+      "resolved": "900.000000dp"
+    },
+    "panel2_oculus_min_height": {
+      "id": "0x7f070b1f",
+      "value": "634.000000dp",
+      "resolved": "634.000000dp"
+    },
+    "panel2_default_width": {
+      "id": "0x7f070b0f",
+      "value": "1024.000000dp",
+      "resolved": "1024.000000dp"
+    },
+    "panel2_default_height": {
+      "id": "0x7f070b0c",
+      "value": "720.000000dp",
+      "resolved": "720.000000dp"
+    },
+    "panel2_sidebar_width_collapsed": {
+      "id": "0x7f070b45",
+      "value": "48.000000dp",
+      "resolved": "48.000000dp"
+    },
+    "panel2_sidebar_width_expanded": {
+      "id": "0x7f070b46",
+      "value": "182.000000dp",
+      "resolved": "182.000000dp"
+    },
+    "panel2_watch_ui_two_section_panel_width": {
+      "id": "0x7f070b62",
+      "value": "432.000000dp",
+      "resolved": "432.000000dp"
+    },
+    "xr_engagement_panel_width": {
+      "id": "0x7f070ea2",
+      "value": "456.000000dp",
+      "resolved": "456.000000dp"
+    },
+    "xr_search_bar_width": {
+      "id": "0x7f070eb7",
+      "value": "456.000000dp",
+      "resolved": "456.000000dp"
+    },
+    "xr_search_bar_height": {
+      "id": "0x7f070eb6",
+      "value": "@dimen/xr_spacing_12",
+      "resolved": "48.000000dp"
+    },
+    "xr_button_icon_width": {
+      "id": "0x7f070ea1",
+      "value": "@dimen/xr_spacing_12",
+      "resolved": "48.000000dp"
+    },
+    "xr_button_icon_height": {
+      "id": "0x7f070e9c",
+      "value": "@dimen/xr_spacing_12",
+      "resolved": "48.000000dp"
+    },
+    "xr_button_icon_image_width": {
+      "id": "0x7f070e9e",
+      "value": "@dimen/xr_spacing_6",
+      "resolved": "24.000000dp"
+    },
+    "xr_spacing_12": {
+      "id": "0x7f070ebc",
+      "value": "48.000000dp",
+      "resolved": "48.000000dp"
+    },
+    "xr_spacing_6": {
+      "id": "0x7f070ec5",
+      "value": "24.000000dp",
+      "resolved": "24.000000dp"
+    },
+    "panel2_search_filter_panel_width": {
+      "id": "0x7f070b41",
+      "value": "360.000000dp",
+      "resolved": "360.000000dp"
+    },
+    "panel2_search_filter_panel_height": {
+      "id": "0x7f070b40",
+      "value": "480.000000dp",
+      "resolved": "480.000000dp"
+    },
+    "panel_2_tab_bar_height": {
+      "id": "0x7f070b65",
+      "value": "@dimen/xr_spacing_12",
+      "resolved": "48.000000dp"
+    }
+  },
+  "layouts": {
+    "panel2_browse_ui_container": {
+      "resource_id": "0x7f0e01ff",
+      "apk_entry": "res/JC.xml",
+      "nodes": [
+        {
+          "type": "android.support.constraint.ConstraintLayout",
+          "xml_line": 2,
+          "attributes": {
+            "visibility": "2",
+            "layout_width": "-1",
+            "layout_height": "-1",
+            "minWidth": "@dimen/panel2_oculus_min_width",
+            "minHeight": "@dimen/panel2_oculus_min_height"
+          }
+        },
+        {
+          "type": "android.support.constraint.ConstraintLayout",
+          "xml_line": 17,
+          "attributes": {
+            "id": "@id/top_menu_bar",
+            "layout_width": "-1",
+            "layout_height": "88.000000dp",
+            "layout_constraintEnd_toEndOf": "0",
+            "layout_constraintStart_toStartOf": "0",
+            "layout_constraintTop_toTopOf": "0"
+          }
+        },
+        {
+          "type": "android.support.constraint.ConstraintLayout",
+          "xml_line": 96,
+          "attributes": {
+            "id": "@id/top_menu_bar_search_container",
+            "layout_width": "@dimen/xr_search_bar_width",
+            "layout_height": "@dimen/xr_search_bar_height",
+            "layout_constraintBottom_toBottomOf": "0",
+            "layout_constraintEnd_toStartOf": "@id/environment_button",
+            "layout_constraintHorizontal_bias": "0.5",
+            "layout_constraintStart_toEndOf": "@id/youtube_logo",
+            "layout_constraintTop_toTopOf": "0"
+          }
+        },
+        {
+          "type": "android.support.constraint.ConstraintLayout",
+          "xml_line": 200,
+          "attributes": {
+            "id": "@id/nav_bar_container",
+            "layout_width": "0.000000dp",
+            "layout_height": "-2",
+            "layout_constraintEnd_toEndOf": "0",
+            "layout_constraintStart_toEndOf": "@id/side_bar_container",
+            "layout_constraintTop_toBottomOf": "@id/top_menu_bar"
+          }
+        },
+        {
+          "type": "android.support.constraint.ConstraintLayout",
+          "xml_line": 218,
+          "attributes": {
+            "id": "@id/side_bar_container",
+            "visibility": "2",
+            "layout_width": "@dimen/panel2_sidebar_width_collapsed",
+            "layout_height": "0.000000dp",
+            "layout_constraintBottom_toBottomOf": "0",
+            "layout_constraintStart_toStartOf": "0",
+            "layout_constraintTop_toBottomOf": "@id/top_menu_bar"
+          }
+        },
+        {
+          "type": "android.support.constraint.ConstraintLayout",
+          "xml_line": 264,
+          "attributes": {
+            "id": "@id/sub_tabs_bar_fragment_holder",
+            "layout_width": "0.000000dp",
+            "layout_height": "-2",
+            "layout_constraintEnd_toEndOf": "0",
+            "layout_constraintStart_toEndOf": "@id/side_bar_container",
+            "layout_constraintTop_toBottomOf": "@id/xr_search_filter_chips_container"
+          }
+        },
+        {
+          "type": "FrameLayout",
+          "xml_line": 272,
+          "attributes": {
+            "id": "@id/ui_fragment_holder",
+            "layout_width": "0.000000dp",
+            "layout_height": "0.000000dp",
+            "layout_constraintBottom_toBottomOf": "0",
+            "layout_constraintEnd_toEndOf": "0",
+            "layout_constraintStart_toEndOf": "@id/side_bar_container",
+            "layout_constraintTop_toBottomOf": "@id/sub_tabs_bar_fragment_holder"
+          }
+        }
+      ]
+    },
+    "panel2_compact_video_browse": {
+      "resource_id": "0x7f0e020c",
+      "apk_entry": "res/4y.xml",
+      "nodes": [
+        {
+          "type": "FrameLayout",
+          "xml_line": 16,
+          "attributes": {
+            "layout_width": "-1",
+            "layout_height": "-2"
+          }
+        },
+        {
+          "type": "com.google.android.libraries.youtube.common.ui.FixedAspectRatioFrameLayout",
+          "xml_line": 30,
+          "attributes": {
+            "id": "@id/video_thumbnail_container",
+            "layout_width": "-1",
+            "layout_height": "-2",
+            "aspectRatio": "@fraction/aspect_ratio_16_9"
+          }
+        }
+      ]
+    },
+    "panel2_minimized_player_container": {
+      "resource_id": "0x7f0e0219",
+      "apk_entry": "res/7B.xml",
+      "nodes": [
+        {
+          "type": "FrameLayout",
+          "xml_line": 3,
+          "attributes": {
+            "id": "@id/minimized_player_container",
+            "visibility": "2",
+            "layout_width": "500.000000dp",
+            "layout_height": "281.000000dp"
+          }
+        }
+      ]
+    },
+    "panel2_player_controls": {
+      "resource_id": "0x7f0e0220",
+      "apk_entry": "res/Qq.xml",
+      "nodes": [
+        {
+          "type": "android.support.constraint.ConstraintLayout",
+          "xml_line": 5,
+          "attributes": {
+            "layout_width": "-1",
+            "layout_height": "-1",
+            "layout_constraintBottom_toBottomOf": "0",
+            "layout_constraintLeft_toLeftOf": "0",
+            "layout_constraintRight_toRightOf": "0",
+            "layout_constraintTop_toTopOf": "0"
+          }
+        },
+        {
+          "type": "android.support.constraint.ConstraintLayout",
+          "xml_line": 218,
+          "attributes": {
+            "id": "@id/playback_control_container",
+            "layout_width": "-1",
+            "layout_height": "-2",
+            "layout_constraintBottom_toTopOf": "@id/seekbar_group_container"
+          }
+        },
+        {
+          "type": "ImageView",
+          "xml_line": 357,
+          "attributes": {
+            "id": "@id/storyboard_frame",
+            "visibility": "1",
+            "layout_width": "143.000000dp",
+            "layout_height": "80.000000dp"
+          }
+        },
+        {
+          "type": "FrameLayout",
+          "xml_line": 408,
+          "attributes": {
+            "id": "@id/seekbar_container",
+            "layout_width": "0.000000dp",
+            "layout_height": "46.000000dp",
+            "layout_constraintBottom_toBottomOf": "0",
+            "layout_constraintEnd_toStartOf": "@id/end_time_container",
+            "layout_constraintStart_toEndOf": "@id/current_time_container",
+            "layout_constraintTop_toTopOf": "0"
+          }
+        }
+      ]
+    },
+    "panel2_search_filter_panel": {
+      "resource_id": "0x7f0e0233",
+      "apk_entry": "res/_7.xml",
+      "nodes": [
+        {
+          "type": "LinearLayout",
+          "xml_line": 4,
+          "attributes": {
+            "layout_width": "@dimen/panel2_search_filter_panel_width",
+            "layout_height": "@dimen/panel2_search_filter_panel_height"
+          }
+        }
+      ]
+    },
+    "panel2_watch_ui_two_section_panel": {
+      "resource_id": "0x7f0e024d",
+      "apk_entry": "res/JS.xml",
+      "nodes": [
+        {
+          "type": "FrameLayout",
+          "xml_line": 2,
+          "attributes": {
+            "layout_width": "@dimen/panel2_watch_ui_two_section_panel_width",
+            "layout_height": "-2"
+          }
+        }
+      ]
+    },
+    "youtube_vr_panel2_container": {
+      "resource_id": "0x7f0e0351",
+      "apk_entry": "res/ZZ.xml",
+      "nodes": [
+        {
+          "type": "FrameLayout",
+          "xml_line": 5,
+          "attributes": {
+            "layout_width": "-1",
+            "layout_height": "-1"
+          }
+        },
+        {
+          "type": "FrameLayout",
+          "xml_line": 17,
+          "attributes": {
+            "id": "@id/panel2_browse_ui_holder",
+            "layout_width": "-1",
+            "layout_height": "-1"
+          }
+        },
+        {
+          "type": "FrameLayout",
+          "xml_line": 22,
+          "attributes": {
+            "id": "@id/panel2_player_ui_holder",
+            "layout_width": "-1",
+            "layout_height": "-1",
+            "layout_constraintBottom_toBottomOf": "0",
+            "layout_constraintLeft_toRightOf": "@id/panel2_cowatch_ui_holder",
+            "layout_constraintRight_toLeftOf": "@id/panel2_engagement_ui_holder",
+            "layout_constraintTop_toTopOf": "0"
+          }
+        },
+        {
+          "type": "FrameLayout",
+          "xml_line": 42,
+          "attributes": {
+            "id": "@id/panel2_cowatch_ui_holder",
+            "layout_width": "-2",
+            "layout_height": "-1",
+            "layout_constraintBottom_toBottomOf": "0",
+            "layout_constraintLeft_toLeftOf": "0",
+            "layout_constraintRight_toLeftOf": "@id/panel2_player_ui_holder",
+            "layout_constraintTop_toTopOf": "0"
+          }
+        },
+        {
+          "type": "androidx.constraintlayout.widget.Guideline",
+          "xml_line": 52,
+          "attributes": {
+            "id": "@id/rightGuideline",
+            "layout_width": "-2",
+            "layout_height": "-2",
+            "layout_constraintGuide_percent": "1"
+          }
+        },
+        {
+          "type": "FrameLayout",
+          "xml_line": 58,
+          "attributes": {
+            "id": "@id/panel2_engagement_ui_holder",
+            "visibility": "0",
+            "layout_width": "456.000000dp",
+            "layout_height": "-1",
+            "layout_constraintBottom_toBottomOf": "0",
+            "layout_constraintLeft_toRightOf": "@id/rightGuideline",
+            "layout_constraintTop_toTopOf": "0"
+          }
+        },
+        {
+          "type": "FrameLayout",
+          "xml_line": 77,
+          "attributes": {
+            "id": "@id/panel2_popup_fragment_holder",
+            "layout_width": "-2",
+            "layout_height": "-2",
+            "layout_constraintBottom_toBottomOf": "0",
+            "layout_constraintLeft_toRightOf": "0",
+            "layout_constraintRight_toRightOf": "0",
+            "layout_constraintTop_toTopOf": "0"
+          }
+        }
+      ]
+    }
+  },
+  "call_sites": {
+    "activity": "YouTubeVrPanel2Activity.onCreate -> inflate(0x7f0e0351) -> setContentView -> fqe.b",
+    "browse": "fqe.b -> fmc.s = inflate(0x7f0e01ff)",
+    "player": "fqe.b -> fns.c (fnd).ak = inflate(0x7f0e0218)",
+    "background_click": "fqe.b -> ak.setOnClickListener(flz(fnd,5)) -> fnd.s()",
+    "player_controls": "gqy.<init> -> dedicated OnClickListener for transport buttons",
+    "shorts_scroll": "fol -> fnv -> fol.aU(MotionEvent): source&2, action 8, axis 9, threshold float bits 1041865114, bJ latch",
+    "keyboard": "fhk.aJ -> gkq.c(EditText); boolean branch selects InputMethodManager.showSoftInput or SearchSystem event; injection boolean meaning not fully traced"
+  }
+}

@@ -22,27 +22,15 @@
 3. 抽象建议：做一个 `CurvedMeshBuilder(rows, cols, radius, arcAngle)`（柱面投影公式见 01 笔记），视频 quad 和弹幕层都引用它产出的 mesh；曲率只有一个数据源，视频/弹幕/将来的字幕永远同步变形。
 - 反例（要避免）：弹幕用独立平面 Panel 浮在曲面视频前方——边缘会穿帮、不贴合。
 
-## 二、YouTube VR 的「2D 模式」设计
+## 二、YouTube VR 的 non-immersive 模式（2026-10-30 修订）
 
-> **更正**：经 dex/Manifest 逆向确认，YouTube VR **确实有 2D（非沉浸）模式**。本节为初步判断，
-> 完整结论见 **`07-hybrid-panel-mode.md`**（hybrid app：`YouTubeVrPanel2Activity` 2D 面板 vs `YouTubeVrActivity` 沉浸，
-> 由 AndroidXR **SplitEngine** + `ImmersiveVideoFsm` 驱动）。
+**旧结论已撤回：YouTube VR 并非只有沉浸模式。** 本轮通过 Manifest、Panel2 Activity 的 `inflate → setContentView` 调用及专用 XML 布局，确认其存在系统窗口中的 Android View UI。
 
-### （初步判断，保留以备对照）
+历史版本曾将普通视频投影、空间纹理面板和系统 2D 窗口混为一谈；该推断不能继续作为架构依据。视频是否平面，与 Activity 是否沉浸是不同维度。
 
-**YouTube VR 没有手机/平面 2D 模式，它永远是 VR 3D 渲染。** 逆向里没有任何「把整个 UI 切成 2D 平板布局」的开关。
-所谓「2D」在它内部是三件正交的事：
-1. **视频投影类型**（投影 mesh，见上）：普通 2D 视频 = 平面/柱面 quad mesh；360 = equirect；VR180 = VR180 mesh。由 `nativeSetProjectionMesh / nativeSetEquirectProjectionMesh` 切换。
-2. **环境/场景（EnvironmentManager）**：`nativeUpdateEnvironmentDecor`（影院房间 vs 虚空）、`nativeSetPassthroughAppearance` / `nativeIsPassthroughAvailable`（MR 透视）、`nativeUpdateEnvironmentColor`、`nativeSetBackgroundColor`。
-  还有 `theater-group` / `theater-gimbal` / `GazingAtTheaterGroup(Start|End)Event`（影院模式：注视定位屏）。
-3. **浏览 UI 形态**：常规 curved 浏览面板 vs **Reels 竖屏短视频**（`AppUiManager_nativeNotifyReelsStarted/Stopped`、`reels_watch_ui should only be used with WatchUis`、`ReelVisibilityDef`、`ReelPlayerControlsOverlay`）。
-  Reels 是「短视频 WatchUi」变体，不是 2D 模式。
-  「switch mode 按钮」（`SwitchModeButtonTooltipManager` / `hideSwitchModeButtonTooltips`）切的是环境/视角相关的观看模式，UI 始终是空间面板。
+- [07 — hybrid 入口与证据边界](07-hybrid-panel-mode.md)：模式入口和显式 Activity 切换。
+- [09 — non-immersive 布局分析](09-nonimmersive-layout.md)：本轮优先研究的浏览壳、播放器、右侧互动区、尺寸、点击/滚动和输入法。
 
-### 对 ViriViri 的含义
-- 我们的 **2D PancakeActivity（手机平面模式）和 VR 沉浸模式是两套渲染宿主、共用一个播放会话**——这点和 YouTube VR 不同（它只有 VR）。
-  可借鉴的是它**把「屏幕形状」和「环境/投影类型」解耦**：Pancake 模式 = 平面投影 mesh（曲率=0）+ 无环境；沉浸模式 = 柱面/曲面 mesh + 环境。
-  播放器/弹幕逻辑不关心模式，只往「当前投影 mesh」上贴；切模式 = 换 mesh + 换环境宿主。
-- 即：把曲率半径做成参数（半径∞ → 平面），Pancake 与 VR 复用同一套视频/弹幕布局，只差 mesh 与宿主。
+本文件第一节的曲面/变形研究属于沉浸渲染历史资料，本轮未重新验证，也不据此规定 2D 窗口使用 mesh 或 Deformer。
 
 ## 合规：仅记录架构思路与参数维度，独立实现。
