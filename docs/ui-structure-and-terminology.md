@@ -16,6 +16,7 @@
 | [immersive-ui-low-code-architecture.md](immersive-ui-low-code-architecture.md) | 目标架构与主题系统设计（含大量未实现项） |
 | [prototypes/workbench/README.md](prototypes/workbench/README.md) | Web 原型的交互契约与信息层级 |
 | [spatial-coordinates.md](spatial-coordinates.md) | 坐标系与正负方向 |
+| [统一组件目录](components/README.md) | 模块、注册组件与源码索引；组件参数、所有权、生命周期及实现状态 |
 | [research/workbench-dismiss-hit-layer.md](research/workbench-dismiss-hit-layer.md) | 外部收起命中层的根因、修复与不变量 |
 | [immersive-theme-runtime-design.md](immersive-theme-runtime-design.md) | 主题运行时的现状核实、目标设计与三类 group 分离（**含本文标注的两处修正依据**） |
 
@@ -29,7 +30,7 @@
 
 ## 1. 宿主层
 
-产品入口由三个 Activity 宿主与一个 SDK 场景组成，同一个 `ExoPlayer` 贯穿产品输出。
+产品入口由四个 Activity 宿主与一个 SDK 场景组成，同一个 `ExoPlayer` 贯穿产品输出。
 原理验证只保存在 codex/geometry-overlay-poc 分支；当前包仅保留正式入口。
 
 ```text
@@ -387,8 +388,8 @@ stateDiagram-v2
 按**上升沿**触发（`AnalogMediaStageTuningSystem` 按控制器分别记录上一帧的按下状态），否则按住扳机会
 逐帧翻转。边沿与"按住"状态取自**同一个** `Controller.isDown` 信号，因此二者不可能互相矛盾。
 
-> **k82 的 `suppressOuterDismissUntilMs` 守卫已随 R3 一并移除**（连同
-> `OUTER_DISMISS_SUPPRESSION_MS`、`onStageTriggerHeld` 与 `openSearchCanvas` 处的布防）。
+> **k82 的旧守卫 suppressOuterDismissUntilMs 已随 R3 一并移除**（连同
+> 旧常量 OUTER_DISMISS_SUPPRESSION_MS、旧回调 onStageTriggerHeld 与 `openSearchCanvas` 处的布防）。
 > 它当年存在的理由是"松手那一击会打到后方那块板"；板不可命中后，**松手不再有任何点击路径**，
 > 该风险在结构上不可能发生。R1 期间为它补上的"真正每帧重新布防"（见
 > [research/workbench-dismiss-hit-layer.md](research/workbench-dismiss-hit-layer.md)）也随之作废。
@@ -733,14 +734,14 @@ ImmersiveLeftPanel（MoviePanel；既有 video_selector_panel）
   （`dismissWorkbenchFromCenterContent(source)`，`source` 仅用于 trace 区分两条入口）。
 
 **舞台扳机的松手一击绝不收起 Workbench —— 而且 R3 之后它在结构上已不可能。** 舞台本身**没有命中几何**
-（它的点击是几何判定：`AnalogMediaStageTuningSystem` + `StageRayTargeting`；`videoSurface` 显式设了
+（它的点击是几何判定：`AnalogMediaStageTuningSystem` + `StageRayTargeting`；`videoSurfaceEntity` 显式设了
 `MeshCollision.NoCollision`）。R1 期间（2026-10-07）曾发现：「按在幕布上、松手时仍指向幕布」这一击的
 **松开事件会绕过幕布打到后方的 `WorkbenchOuterDismiss`**，被误读成"点了工作台外部"；当时的防线是
 `suppressOuterDismissUntilMs` 时间窗 + 每帧重新布防。
 
 **R3 之后该防线连同它的存在理由一起消失了**：那块板已 **不可命中 + `Visible(false)`**，松手不再有任何
-点击路径可以落下。因此 `suppressOuterDismissUntilMs` / `OUTER_DISMISS_SUPPRESSION_MS` /
-`onStageTriggerHeld` 与 `openSearchCanvas` 处的布防**已全部移除**，而不是"保留但无用"。
+点击路径可以落下。因此旧守卫 suppressOuterDismissUntilMs、旧常量 OUTER_DISMISS_SUPPRESSION_MS、
+旧回调 onStageTriggerHeld 与 `openSearchCanvas` 处的布防**已全部移除**，而不是"保留但无用"。
 
 关闭现在有两条**各自独立**的显式路径，且都汇入同一个入口 `dismissWorkbenchFromCenterContent(source)`
 （`source` 仅用于 trace 区分）：
@@ -1072,7 +1073,7 @@ PancakeActivity → PancakeScreen（MaterialTheme）
 | 术语 | 代码 | 状态 |
 | --- | --- | --- |
 | 沉浸式模式 / immersive mode | `SpatialVideoSampleActivity` | 实现 |
-| 2D 窗口 / pancake | `PancakeActivity` + `window_2d` 概念 | 实现 |
+| 2D 窗口 / pancake | `PancakeActivity` / `PancakeScreen`（Compose；不使用旧 XML 布局） | 实现 |
 | 工作台 / Workbench | `ImmersiveWorkbench*`，`spatial-workbench-*` 模块 | 实现 |
 | 面板 / Panel | Meta Spatial SDK `Panel` + `PanelRegistration` | 实现 |
 | 面板外壳 / Panel shell | `SpatialPanelShell` / `WorkbenchPanelShell` | 实现 |
@@ -1084,7 +1085,7 @@ PancakeActivity → PancakeScreen（MaterialTheme）
 | --- | --- | --- |
 | 工作台锚点 | `workbenchRootEntity`（`Entity.create`，运行时持有；`R.id.workbench_root` 已声明但未被引用） | 实现 |
 | 媒体舞台 / MediaStage | `R.id.spatialized_video_panel` | 实现 |
-| 视频表面 / video surface | `videoSurfaceEntity`（`Entity.create`，运行时持有；媒体面板与其 `IsdkPanelDimensions`、`Hittable` 都绑在它上面） | 实现 |
+| 视频表面 / video surface | `videoSurfaceEntity`（运行时轴载体；带 `Transform` 和 `Hittable(MeshCollision.NoCollision)`，关联直接创建的视频 `PanelSceneObject`；点击使用几何判定） | 实现 |
 | 抓手条 / Grab bar | `R.id.grab_bar_panel` | 实现 |
 | 舞台压暗层 / Stage backdrop | `R.id.stage_backdrop_panel` + `StageBackdrop()` | 实现 |
 | 弹幕层 | `R.id.danmaku_overlay_panel` + `DanmakuOverlay()` | 实现 |

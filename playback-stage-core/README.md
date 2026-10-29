@@ -1,5 +1,9 @@
 # Playback stage core (M1)
 
+Documentation entry: [component catalogue](../docs/components/README.md),
+[core contract boundaries](../docs/components/core.md) and
+[production app owners](../docs/components/app.md).
+
 Pure Kotlin/JVM contracts, geometry and frame coordination for the presentation rebuild.
 Only the Kotlin standard library is used at runtime; tests use JUnit. There are no Android,
 Meta SDK, Media3, Compose, app or workbench dependencies.

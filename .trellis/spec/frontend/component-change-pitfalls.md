@@ -1,0 +1,261 @@
+# Component Change Pitfalls
+
+Source review date: 2026-10-29. Use this code-spec before changing a shared
+component, an app host, component metadata or its documentation. It records
+existing contracts and prevention rules; it does not authorize completing an
+unimplemented feature or operating a headset/account.
+
+## 1. Scope / Trigger
+
+Apply this checklist when a change crosses component/state/host boundaries,
+changes input or media ownership, or updates a component's status in the docs.
+For the current inventory and usage examples start at the
+[Component Catalogue](../../../docs/components/README.md), then read the
+[shared UI](../../../docs/components/shared-ui.md),
+[core](../../../docs/components/core.md) or
+[app](../../../docs/components/app.md) handbook.
+
+Before editing, record one observable acceptance target and inspect the direct
+call chain: state/reducer -> host callback -> UI -> existing verification.
+Finish one coherent slice before compiling. If the requested behavior changes,
+update the task PRD and target before extending the patch. Follow the
+[Trellis workflow](../../workflow.md) for task/context/check/spec bookkeeping;
+do not reset another task or discard unrelated WIP to make a check green.
+
+## 2. Signatures and ownership checkpoints
+
+These are existing entry points to inspect, not a new abstraction or second
+implementation:
+
+| Boundary | Actual entry points / data | Owner to preserve |
+| --- | --- | --- |
+| Component metadata | `LibraryComponents.descriptors`, `AppComponentCatalogue.descriptors()`, `ThemeComponentRegistry.of(...)` | The module implementing the component supplies its descriptor |
+| Theme admission | `ThemeJsonParser.parse(text)`, `ThemeValidator.validate(theme, catalogs)`, `ThemeValidator.inspect(theme, catalogs)` | Core produces values/issues; app supplies real external catalogues |
+| UI composition | `ComponentCompositionResolver.resolve(group, registry)` | Pure ordered result; a host must explicitly consume it |
+| Video / geometry | `PlayerSession`, `PlaybackStageController.setParameters(...)`, `flush()`, `PlaybackStagePanelRenderer.apply(...)` | Single player/output owner and one production geometry commit path |
+| Field / keyboard | `AppInputController.dispatch(action, epoch, hostAdmitted)`, `AppInputField`, `InputComposer.reduce(state, action)` | Field owns document; controller owns binding/generation; engine worker owns conversion |
+| Spatial manipulation | `SpatialManipulationBinding`, `SpatialManipulationSystem`, `SpatialPoseModifier.modify(...)` | One admitted session and final pose/geometry commit per root |
+| Account actions | `EngagementController.claim(...)`, `claimEntry(...)`, `EngagementSession.forAction(admitted)` | Captured account/video identity and visible host lease |
+
+Consult source signatures before copying a design example. In particular,
+`SpatialPanelShell` has an `overlay` slot, not an `actionBox` parameter.
+The actual right context rail is `ImmersiveRightPanel` in a Compose
+registration, even though the app catalogue still contains an old XML
+`implementationRef`. Fix documentation against source; a docs-only task must
+record stale Kotlin metadata without changing it.
+
+## 3. Contracts and recurring pitfalls
+
+### 3.1 A descriptor or fixture is not a runtime implementation
+
+`ThemeComponentRegistry` is a descriptor lookup, not reflection, a Compose
+factory or scene creation. `ThemeComponentRegistry.of` uses `associateBy`:
+duplicate IDs overwrite previous values rather than throwing. Keep directory
+uniqueness and normalized case/dash collision checks before relying on it.
+Three app entries are explicitly unimplemented; 18 theme IDs have no registered
+implementation. The current sets and naming rules are in the catalogue.
+
+`ThemeParseResult.isUsable` checks parsing-level errors. It does not substitute
+for semantic validation. `validate` returns ERROR issues; use `inspect` to see
+WARNING issues and the independent overlay topology report. Omitting an
+anchor/entity/component/surface catalogue skips that existence check. Missing
+grab verification evidence can still produce an inspect warning. Never invent
+catalogue members or headset records to make the default fixture look deployed.
+
+Source:
+[catalogue implementation](../../../spatial-workbench-core/src/main/kotlin/com/m0e_n00b/spatialworkbench/core/ThemeCatalogs.kt),
+[validator](../../../spatial-workbench-core/src/main/kotlin/com/m0e_n00b/spatialworkbench/core/ThemeValidator.kt),
+[directory tests](../../../app/src/test/java/com/m0e_n00b/viriviri/AppComponentCatalogueTest.kt).
+
+### 3.2 Reuse must not transfer platform ownership into a library
+
+Core stays pure Kotlin; shared Compose receives core values, visual tokens and
+callbacks. `ViriViriAppState`, Bilibili, Activity routing, Media3, platform input
+connections and Spatial entities stay in app. Do not move an app-specific
+composable into the shared module while retaining those imports.
+Run the [boundary check](../../../scripts/verify-component-boundary.ps1) for
+library changes. Its pass covers the workbench core/Compose rules, not every
+module or a completed multiplatform migration. Existing resource and software
+keyboard APIs are reported as portability debt, not a silent portability guarantee.
+
+`StageCoordinator` belongs to the separate playback-stage-core module and is
+not the app's current production renderer. Do not introduce a fallback renderer
+or interpret its JVM tests as evidence for production geometry.
+See [directory boundaries](directory-structure.md) and
+[playback-stage-core](../../../playback-stage-core/README.md).
+
+### 3.3 Geometry, visibility and media resources have different owners
+
+Static placement belongs to the authored scene; dynamic host state owns
+visibility/input; Compose owns visual state and callbacks. Before changing a
+panel, record owner, parent/anchor, visibility state, hit-test owner, relative
+depth and video-surface ownership. A keyboard, rail, backdrop or danmaku layer
+does not acquire another video Surface or player.
+
+The production controller derives one complete layout, and the renderer applies
+the matching video/backdrop/danmaku geometry. Submit/invalidate through that
+owner rather than writing a carrier transform from another callback. Raw
+curvature and derived effective radius are different inputs: never feed the
+scaled effective radius back through raw-control normalization. The rejected
+retained-video reshape path is not a reusable recommendation.
+
+Likewise, root movement, keyboard shape and collider changes belong in the
+same accepted manipulation pipeline. A native grab observation must not
+independently move a target already owned by a controller session. See
+[stage geometry](playback-stage-geometry.md),
+[Surface handoff](media3-surface-handoff.md), and
+[spatial manipulation](spatial-manipulation.md) for exact contracts and history.
+
+### 3.4 Input callbacks must retain the identity of the rendered host
+
+The original field is the sole document owner. `InputReadout` is an explicitly
+opted-in, bounded read-only projection, never a second editor; password values
+must not enter it. Keep keyboard controls non-focusing. Finishing/collapsing a
+console must not release a newer field's connection or steal its focus.
+
+Capture the epoch and admission predicate when the UI callback is created.
+Do not obtain a fresh lease inside an old click callback. Queued commands must
+recheck binding, generation and host admission both before engine work and
+before applying the result. Candidate IDs represent a particular revision and
+consumption range; do not select by label or reuse an old candidate after
+another field/language/session takes ownership.
+
+The current `CinemaInputConsole` expands hidden candidate remainder over the
+letter-board area, controlled by `InputConsoleSkin.expandedCandidatesCoverBoard`.
+The collapsed band fits natural-width chips and reports the visible count;
+the expanded grid must not duplicate those chips or enlarge/reposition the
+keyboard. Preserve fixed composition/candidate heights. Do not copy an older
+popup-above-the-strip design as if it were current behavior.
+
+Source: [controller](../../../app/src/main/java/com/m0e_n00b/viriviri/AppInputController.kt),
+[console binding](../../../app/src/main/java/com/m0e_n00b/viriviri/AppInputConsole.kt),
+[candidate UI](../../../spatial-workbench-compose/src/main/java/com/m0e_n00b/spatialworkbench/compose/SearchComponents.kt).
+For lifecycle/field options see [component guidelines](component-guidelines.md)
+and [input engine](../../../input-method-engine/README.md).
+
+### 3.5 A sent write and a replaceable read have different lifecycles
+
+Capture the actual UID, session revision, BV/aid, generation and current view
+lease before an account mutation. cid is not aid. Recheck original scoped
+cookies/CSRF and visible-host admission immediately before request body bytes;
+never resolve a new current account inside deferred work. A canceled read must
+not clear a newer request's loading state; an old completion must not publish
+into a new account/video/window.
+
+Do not cancel and resend a POST merely because the host changed or a timeout
+occurred. Missing/malformed status or transport uncertainty is UNKNOWN;
+explicit rejection and accepted code 0 are different outcomes. Keep unresolved
+locks outside evictable read caches. A missing hot-list comment does not prove
+failure, and acceptance does not prove moderation/public visibility. Preserve
+the existing read reconciliation and exceptional acknowledgment boundary.
+Follow/vote/comment identities and receipts remain their own domains.
+
+See [account engagement](account-engagement.md) for the complete state machine,
+limits and protocol boundaries; [login](bilibili-login.md) owns authentication.
+This rule is a static contract review target, not permission to send real writes.
+
+## 4. Validation and error matrix
+
+| Trigger / symptom | Reject or preserve | Evidence to inspect |
+| --- | --- | --- |
+| Added descriptor, no reachable render path | Mark contract/unconnected, not implemented | Descriptor -> actual registration -> UI caller |
+| Duplicate component ID | Do not accept overwritten lookup as valid | Directory uniqueness and normalized collision assertions |
+| Parsed theme with no external catalogues | Do not claim anchors/entities exist | Real host catalogue plus inspect report |
+| Missing panel during geometry update | Keep latest pending complete layout; no partial acknowledgment | Controller/renderer readiness and resource identity |
+| Curved or scaled video change | Preserve full-frame sampling and single output owner | Raw controls -> derived geometry -> production commit |
+| Old field/epoch/host callback | No edit, submission, pose or visibility transfer | Captured lease and recheck on both async boundaries |
+| Candidate expansion | Keep keyboard geometry and editor focus | Natural-width visible count and hidden-remainder grid |
+| Account/video/route changes before POST bytes | Refuse stale admission | Original session/identity and visible lease |
+| POST result unknown | Keep lock; do not automatically resend | Outcome ledger and fresh matching read |
+| Design sample disagrees with current signature | Correct current docs; label historical design | Exact source declaration and actual call sites |
+| Existing dirty or untracked file | Preserve unless directly in scope | Before/after file hashes and scoped diff |
+
+## 5. Good / base / bad cases
+
+Good: a component API change is implemented through reducer, host and UI in one
+slice; its descriptor and usage example match actual registration and ownership.
+The current-state diagram and appropriate topic spec are updated together.
+
+Base: a documentation-only change fixes a stale slot name and links a real
+source signature. Source, scenes, resources and build inputs remain unchanged;
+verification consists of links, symbols, coverage and diff checks.
+
+Bad: a descriptor and fixture test pass are reported as a working theme renderer;
+an old keyboard callback captures a new active lease; a coin timeout triggers a
+second POST; or a narrow Markdown edit rewrites the entire file's line endings.
+
+## 6. Verification and documentation synchronization
+
+Use the cheapest check that catches the changed risk. Run Android verification
+on Windows, after the complete slice, not after each small edit.
+
+| Change scope | Verification target |
+| --- | --- |
+| Documentation only | Relative file/anchor links, documented symbols and defaults, descriptor/source coverage, `git diff --check`; no Android build |
+| Pure reducer / utility | Relevant JVM test task and boundary checks where applicable |
+| Shared Compose | `:spatial-workbench-compose:testDebugUnitTest` |
+| App behavior, resources, panel registration, scene export or cross-module behavior | One coherent `.\scripts\build-windows-debug.ps1` pass after targeted checks |
+| Actual spatial/media/account result | Separate authorized headset or protocol acceptance; build success is insufficient |
+
+For future authorized automated checks, assert stale epoch/lease rejection,
+identity-safe output replacement, one pose commit per root, preserved unknown
+outcomes, and directory/reference difference sets. Reuse existing coverage;
+do not add implementation-mirroring tests for reversible doc/style changes.
+Historical task-specific test/device restrictions remain evidence for that
+task; assess current user authorization and project rules before any execution.
+Installation, launch and device mutations still need explicit current-turn user
+authorization. Never run real account writes as incidental verification.
+
+Before exact edits, read the target block and record LF/CRLF and encoding.
+Preserve that convention. If normalization is needed, use one explicit UTF-8
+without-BOM conversion and check `git diff --numstat` so a narrow edit cannot
+hide a whole-file rewrite. Inspect pre-existing changes before staging;
+never stage unrelated user files or treat all dirty files as this task's work.
+
+When panel registration, ownership, depth, layout constants or route/state
+contracts change, synchronize the matching sections and diagrams in
+[UI structure](../../../docs/ui-structure-and-terminology.md), the
+[coordinate reference](../../../docs/spatial-coordinates.md) where applicable,
+the component handbook and the corresponding Trellis spec. Link
+[target architecture](../../../docs/immersive-ui-low-code-architecture.md) and
+[workbench prototype](../../../docs/prototypes/workbench/README.md) rather than
+copying design vocabulary into runtime facts. Every backticked runtime symbol
+in the UI structure document must resolve in source; table labels and status
+tags do not introduce new APIs.
+
+## 7. Wrong vs correct
+
+Theme verification, with `theme` and actual `catalogs` supplied by the caller:
+
+```kotlin
+// Wrong conclusion: this does not verify host references or warnings.
+check(ThemeValidator.validate(theme).isEmpty())
+
+// Correct: inspect actual references and retain warning evidence separately.
+val report = ThemeValidator.inspect(theme, catalogs)
+check(report.isValid)
+val warnings = report.warnings
+```
+
+Input callback construction inside the console's existing render scope:
+
+```kotlin
+// Wrong: deferred work silently uses whichever editor/host is current later.
+val staleKey: (InputAction) -> Unit = { action -> controller.dispatch(action) }
+
+// Correct: retain this render's epoch and admission; controller rechecks them.
+val epoch = state.epoch
+val admitted = captureInputAdmission()
+val onKey: (InputAction) -> Unit = { action ->
+    controller.dispatch(action, epoch, admitted)
+}
+```
+
+Wrong: a coroutine catch block retries a coin/comment/follow POST after a
+transport exception. Correct: preserve its original identity and UNKNOWN
+outcome, release only the pending transport ownership, and follow the existing
+read/acknowledgment contract without automatic resubmission.
+
+Wrong: edit runtime code to match an outdated diagram during a docs-only task.
+Correct: verify the source chain, update the diagram/usage claim, and explicitly
+record any stale implementation metadata or unconnected design as such.

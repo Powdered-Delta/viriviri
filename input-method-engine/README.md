@@ -1,5 +1,9 @@
 # Offline app input
 
+Documentation entry: [component catalogue](../docs/components/README.md),
+[app input ownership](../docs/components/app.md) and
+[shared UI parameters](../docs/components/shared-ui.md).
+
 This Android library implements `InputEngine` from workbench-core. It contains
 only Wolvic-derived Pinyin lookup, the bundled SQLite database and OpenWnn
 Japanese conversion. See [THIRD_PARTY.md](THIRD_PARTY.md) for pinned sources,
@@ -25,8 +29,16 @@ AppInputField(
     handle = handle,
     onEditorAction = onLogin,
 )
-SystemImeActionButton(onClick = handle::system)
+SystemImeActionButton(
+    onClick = handle::system,
+    tint = CinemaPalette.DARK.composeColor(CinemaColorRole.SECONDARY_TEXT),
+)
 ```
+
+The example is composed in the app host; import InputFieldHandle, AppInputField,
+InputFieldOptions and InputFieldKind from the app package, CinemaPalette and
+CinemaColorRole from workbench-core, and SystemImeActionButton and composeColor
+from workbench-compose. State, remember and TextFieldValue are Compose APIs.
 
 Use unique field IDs and stable options for the lifetime of a mounted field.
 EMAIL and NUMBER select direct English input; PASSWORD additionally masks text,

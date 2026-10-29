@@ -6,13 +6,33 @@
 
 ## Overview
 
-Compose UI components are shared between the Horizon OS 2D host and embedded
-immersive panel Activities. They receive state and actions from
-`ViriViriAppState` rather than owning routing, protocol calls, or media output.
+App UI is shared between the Horizon OS 2D host and immersive panel hosts.
+App components may receive ViriViriAppState; reusable workbench-compose components
+receive core values, visual tokens and callbacks and must not depend on that app
+type. UI does not own protocol calls or media output.
 
 ---
 
 ## Component Structure
+
+### Convention: Maintain the source-backed component catalogue
+
+Use [Component Catalogue](../../../docs/components/README.md) as the documentation entry point.
+The shared UI handbook lists every LibraryComponents descriptor; the app handbook
+distinguishes AppComponentCatalogue metadata, actual panel registration and legacy code.
+Update the matching row and usage contract when an API, owner, default or lifecycle changes.
+Include state owner, parameters/slots, callbacks, error behavior, a real source link and
+verification scope. A descriptor is metadata, not proof of runtime wiring. Mark declared
+but unimplemented entries explicitly and retain unresolved theme IDs as gaps.
+For spatial panels, link the current entity tree, depth and input ownership in
+docs/ui-structure-and-terminology.md rather than duplicating geometry constants.
+
+Before developing or modifying a component, read
+[Component Change Pitfalls](./component-change-pitfalls.md). It connects directory
+metadata to runtime wiring, generation-bound input, captured account mutations,
+geometry/media ownership and the smallest appropriate verification scope.
+Use its error matrix and wrong/correct examples alongside the linked specialist
+specs; a catalogue row or passing fixture is not runtime acceptance evidence.
 
 ### Convention: Host actions as callbacks
 

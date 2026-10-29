@@ -12,280 +12,128 @@
 
 本文的每一条结论都附源码位置或官方文档出处。**标记为「需头显验证」的结论不得当作实测结论使用。**
 
-> **标识符状态约定**（重要）：
-> - §2 的现状矩阵中，每个反引号标识符都是**已存在于源码树**的类型/字段/常量。
-> - §4–§6 的领域模型与链路图中，标有 `Spec` 后缀或标注「新建」的标识符
->   （如 `GrabGroupSpec`、`GrabMemberSpec`、`ComponentGroupSpec`、`PanelPlacementResolver`、
->   `GrabGroupRegistry`、`DanmakuGroupAllocator`、`ThemeComponentRegistry`、`SceneAnchorCatalog`、
->   `EntityCatalog`、`ThemePanelLayout` 等）是**本文提出的设计目标，尚未存在于代码中**。
->   在实现落地前，不得在任何其他文档中把它们当作既有能力引用。
-> - 与 [ui-structure-and-terminology.md](ui-structure-and-terminology.md) 的 `[实现]` / `[契约]` /
->   `[未接线]` 标注体系保持一致：本文新增的第三类为 **设计目标（proposed）**。
+> **2026-10-29 更新**：本文保留早期方案用于追溯。§0–§2 已按当前源码重新核对；§3–§13 是历史诊断、设计草案和迁移决策，不作为当前 API 或完成状态清单。当前接入方式见[统一组件目录](components/README.md)。
+>
+> 当前已经存在 GrabGroupSpec、GrabMemberSpec、ThemeComponentRegistry、SceneAnchorCatalog、EntityCatalog、ComponentCompositionResolver、主题 JSON 解析与迁移；它们是已实现的 core 契约，不能继续描述为「尚无源码」。ComponentGroupSpec 也是现有 ComponentGroup 的类型别名。PanelPlacementResolver、GrabGroupRegistry、DanmakuGroupAllocator、ThemePanelLayout 等名称仍属于本文草案，不能直接当作现有 API 使用。
+>
+> 文中历史代码片段不是可复制的当前签名；请以组件手册中的源码链接核对。无论契约还是实现，静态分析均不代替头显验证。
 
 ---
 
-## 0. 结论摘要
+## 0. 当前结论摘要（2026-10-29）
 
-1. **主题契约层（`spatial-workbench-core`）比预期完整得多，但几乎没有 runtime 消费者。**
-   已经存在 `SlotPlacement`、`ComponentNode`/`ComponentGroup`、`WorkbenchCanvas`、`SpatialTheme`、`ThemeValidator`，
-   甚至已经有 `MediaOverlayContracts.kt`（含 `DanmakuSurfaceGroup`、`DanmakuDepthLayer`、
-   `DanmakuOcclusionDomain`）+ `MediaOverlayValidator.kt` + 225 行单测。
+1. **组件分层已建立，主题运行时仍只接入部分契约。** core 是纯 Kotlin；Compose 有 18 个受控描述符；app 补充 10 个，其中 3 个明确未实现。注册表不是组件树渲染器，不能由注册存在推断主题重排已生效。
+2. **布局仍主要来自场景与 app 配置。** SlotPlacement 的声明、解析和校验已实现，主题几何尚未形成统一的运行时应用链。输入台有独立场景组，不能把所有面板都描述为舞台子级。
+3. **当前抓取由 SpatialManipulationSystem 收口。** 主幕布与输入台分别绑定，操作、约束和形变在同一管线中处理；GrabPilotSystem 源码保留但未注册。GrabGroupSpec 等主题模型还不等于此管线的动态配置。
+4. **当前舞台生产路径是 PlaybackStageController／PlaybackStagePanelRenderer。** 原 reshapeStageOverlay／StageOverlayReshapeSystem 属于历史实现；playback-stage-core 中 StageCoordinator 是独立契约，尚未替代当前生产路径。
+5. **真实弹幕由 DanmakuStreamSource／DanmakuCanvasRuntime 渲染。** 独立的多 Surface 分配模型、DanmakuAllocator 和字幕／翻译扩展点不代表运行时已接入。旧 loadDanmaku → prepareDanmaku → mergeDanmakuEvents 入口未被当前生产调用。
+6. **主题 JSON 解析、版本迁移、目录和校验已实现。** ThemeValidator 的引用存在性检查取决于调用方注入目录；未提供目录不能当作相关对象已存在。校验通过不代表主题已应用。
+7. **当前注册 11 个常规面板，DEBUG 另加手腕面板；视频输出在注册表之外直接创建。** 中心工作区、图片查看器、输入台和输入抓手都有当前结构说明，不能沿用「场景只有 3 个节点」的旧结论。
+8. **偏好设置写入 4 个当前 key，另读 3 个旧曲率 key。** 舞台缩放、统一曲率与舞台高度可持久化；输入台仅保留进程内手动高度。账号敏感凭据由独立安全存储负责。
+9. **仍有明确的未接线项。** 主题中的 18 个语义 ID 没有注册实现；FOCUS／SHORTS 相关面板占位不能视为可用面板。
+10. **本次只同步说明文档。** app 目录中 contextRail 的 implementationRef 仍是旧 XML 文本，真实运行时已用 Compose；此元数据偏差在目录中记录，未修改功能源码。
 
-   `SpatialTheme` 的**唯一** runtime 消费者是 `ImmersivePlaybackCanvasHost`，它只读取
-   `presentationPolicies`，从不读取 `placements`。**但它的输出并不直接决定最终可见实体集合。**
-   准确的事实链是：
-
-   ```text
-   SpatialTheme.presentationPolicies
-     └─ PlaybackCanvasReducer.visibleSlots()          # 只消费 PERSISTENT 一项策略
-          └─ Set<PanelSlot>
-               └─ ImmersiveWorkbenchHost.applyCanvasSlots()   # 有损：塌缩成单个 WorkbenchEvent
-                    └─ ImmersiveWorkbenchReducer.modules()     # 第二套 reducer 重新决定面板
-                         └─ applyWorkbenchModules() → SpatialPanelVisibilityController
-   ```
-
-   因此正确的说法是：**主题策略参与 slot 计算，但最终面板集合由第二套 reducer 重新决定** ——
-   而不是"主题策略驱动可见性"。这也正是 §2.6 记录的"两套可见性来源"冲突（D2 待收敛）。
-
-2. **`SlotPlacement` 的全部几何字段（anchor / offset / rotation / size / shape / parent / depthRelation）零消费。**
-   这不是"部分接线"，是完全未接线。最强证据：对 `app/src/main` 全仓搜索
-   `offsetMeters|placement(|SpatialAnchor|Meters3|ThemeLayout|sizeMeters` → **零匹配**。
-
-3. **真实布局来自另一套模型：`WorkbenchLayoutConfig`（app 模块里的 Kotlin 常量 data class）。**
-   主题契约与真实布局是**两套并行、互不相通**的模型。这是本次重构的核心问题。
-
-4. **`ComponentGroup` 是 UI 组合组，不是抓取组，也不是空间布局组。**
-   它的 `members: List<ComponentNode>` 全是 UI 组件节点，没有任何抓取/实体语义。
-   不能因为类型同名就认为有抓取能力。
-
-5. **`GrabPilotSystem` 是死代码。** 它已被设计成通用的"一个 handle → 多个 follower"驱动器，
-   但 `onSceneReady()` 的 `registerSystem` 区块没有注册它（全仓仅 1 处匹配 = 它自己的声明）。
-   当前抓取只有一组：`workbenchRootEntity` 带 `IsdkBoxCollider` + `IsdkGrabbable`，
-   `grab_bar_panel` 与舞台根是它的 `TransformParent` 子级。
-
-   **必须区分两类陈述**：
-   - **代码结构事实**（源码可证）：父子关系被设置、抓取锚点状态被监视、Y 高度在抓取结束时被持久化、
-     app 代码里**没有**任何镜像/跟随系统在移动子级。
-   - **SDK 行为**（源码不可证，**需头显验证**）：子级的世界姿态确实由 Spatial SDK 的
-     `TransformParent` 传播在抓取期间跟随。代码注释如此断言，但没有任何 app 侧代码能证明它，
-     也没有真机验证记录。
-
-   → 在**头显验证通过前，不得声称"默认抓取组行为完全不变"**（见 §7 Phase 3 gate）。
-
-6. **弹幕只有 1 个 overlay 实体、1 个全局轨道状态。** `DanmakuSurfaceGroup` 的多surface/多layer/
-   occlusion domain 只有合同与验证器，`app/` 下**零引用**。
-
-7. **场景里没有语义 anchor。** `CinemaTheme` 声明了 9 个 anchor 名（`media_stage_anchor`、
-   `transport_anchor`…），而 `app/scenes/Composition/Main.scene` 只有 3 个节点
-   （`MediaRoom` / `WorkbenchCenterContent` / `WorkbenchOuterDismiss`）。**主题里的 anchor 名全部解析不到东西。**
-
-8. **`immersive-ui-low-code-architecture.md:10` 说"当前项目没有可用的 `mse-agent`"是过期的。**
-   `mse-agent.exe` 存在于 `D:\Program Files\Meta Spatial Editor\v16\Resources\mse-agent.exe`，
-   且 `app/build.gradle.kts` 的 `spatial.scenes.cliPath` 已把导出 CLI 指向同一版本目录
-   （`preBuild` 依赖 `export`）。**已核实**：在本机执行 `mse-agent.exe -h` 返回了完整子命令表
-   （`ping` / `list-objects` / `set-position` / `add-primitive` / `add-panel` / `set-property` /
-   `list-components` / `get-schema` / `save` / `screenshot` …）。
-   **未核实**：这些命令对**本项目当前场景**的实际读写能力（需要 Meta Spatial Editor 正在运行并
-   监听 IPC）。所以正确表述是"配置指向 MSE v16 且 CLI 可用；场景读写能力待 Phase 2 开工前实测"，
-   而不是"场景授权路径已经打通"。
-
-9. **对二开最关键的好消息：Meta 官方提供了"由实体上的自定义组件驱动面板尺寸/形状"的能力。**
-   `settingsCreator = { ent: Entity -> … }` 可读取实体上的自定义组件来决定
-   `QuadShapeOptions` / `CylinderShapeOptions`，并且项目已经有一套**运行时 reshape**
-   （`reshapeStageOverlay` + `StageOverlayReshapeSystem`）可以改已创建面板的尺寸与曲率。
-   主题驱动几何因此**有官方受控通路**，不需要发明机制。
-
-10. **最有价值的既有资产不要重写：** `MediaOverlayContracts.kt` 的三类 group 分离
-    （overlay surface / danmaku group / depth layer + occlusion domain）已经符合本次设计目标，
-    且 `MediaStageTargetRegistry` 已经在**合同层强制**"overlay 不是视频 Surface、
-    video output 不能带 overlay surface"。应扩展它，而不是新建一套。
-
-11. **弹幕链路里有一批"看起来已实现"的死代码。** `DanmakuLaneScheduler`（`prepareDanmaku` /
-    `scheduleDanmakuLanes`）**唯一的入口调用链是 `ViriViriAppState.loadDanmaku()`，而 `loadDanmaku()`
-    自身没有任何生产调用者**（只有单测）。注意精确表述：源码里**存在** `loadDanmaku() → prepareDanmaku()`
-    这级调用，死的是**入口不可达**，不是"完全没有源码调用"。
-    `mergeDanmakuEvents` 同样不可达；`danmakuLaneAssignments` / `danmakuEvents` /
-    `danmakuRenderMetrics` 只写不读。真实轨道占用在 `DanmakuCanvasRuntime` 内 **per-surface**。
-    → 文档的 `[实现]` 标注需要修正，Phase 4 也**不能**把死 scheduler 当既有轨道实现去接线。
-
-12. **已确证的弹幕几何缺口**：overlay 面板按**整块缩放后舞台尺寸** reshape，而视频面板按
-    **宽高比适配后的内容矩形** reshape；宽高比 ≠ 16:10 时泳道会跨出视频可见区。另外渲染器
-    从不读取 `DanmakuEmissionDirection`，逆向弹幕方向错误。
-
-13. **有几条"看起来存在"的 UI 分支其实完全不可达。** `WorkbenchContent` 在自身文件与测试外
-    **无任何读取者**；`WorkbenchEvent.OpenFocus` / `OpenShortsControls` / `OpenPlaybackConfig` /
-    `ClosePlaybackConfig` **没有 app 层生产者** → FOCUS / SHORTS / PLAYBACK_CONFIG 这条线
-    连同 `PanelSlot.FOCUS`、`CinemaTheme.focusLayout()` 全部是活声明、零 writer。
-    另外**弹幕开关根本不存在**（`DanmakuMode` 无消费者，overlay 硬编码 `Visible(true)`）。
-
-14. **持久化比 UI 看上去薄得多。** 全应用只有 **6 个** SharedPreferences key，其中 5 个是空间几何；
-    用户真正能持久化的空间参数只有**舞台缩放**与**舞台高度**；曲率存在**三个恒同值的冗余 key**；
-    而且**空间布局完全没有设置界面**（全局导航的设置入口是 `enabled = false`）。
+状态、全部 ID 与接入参数见[统一组件目录](components/README.md)，当前实体和状态机见[UI 结构](ui-structure-and-terminology.md)。
 
 ---
 
 ## 1. 核实方法
 
-- **源码为准**：逐文件读取 `spatial-workbench-core`、`spatial-workbench-compose`、`app` 的关键链路，
-  并对每个标识符做全仓 grep（**排除 `temp/`**，那里是 vendored 第三方样例，不属于本项目）。
-- **官方文档为准**：按项目规定加载 `hz-quest-verify-first` / `hz-spatial-sdk` 技能，
-  并用 `npx -y metavr docs fetch/search` 核对 Spatial SDK 行为。本文所有 SDK API 结论均来自
-  当前 Meta 官方文档页（见 §9 出处清单），**不是训练记忆**。
-- **静态分析 ≠ 真机结论**：所有交互、舒适度、命中、遮挡结论一律标记「需头显验证」。
+- 当前状态依据五个模块的主源码、实际调用点、组件描述符、面板／System 注册和已有测试源码核对，排除生成物、临时目录和第三方副本。
+- §12 保留原调研时的官方文档出处，不表示本次重新联网验证。本文当前更新描述本地实现，不据此推断 SDK 最新兼容性。
+- 测试源码存在、测试执行通过、APK 构建与头显体验验收是不同证据；本次文档核对未运行构建或设备操作。
 
 ---
 
-## 2. 现状 vs 目标能力矩阵
+## 2. 当前实现与目标能力矩阵（2026-10-29）
 
-类别含义：
-- **[实现]** 已实现且有 runtime 调用链
-- **[契约]** core/schema 合同已定义但未接 runtime
-- **[文档]** 仅文档目标或原型
-- **[缺口]** 当前实现缺口
-- **[决策]** 需要产品决策
-- **[头显]** 需要头显验证
+标记：**实现**表示有实际接入；**契约**表示纯逻辑／声明已实现但相关平台能力尚未接线；**未接线**表示名称存在但无对应行为；**目标**表示后续方案。
 
 ### 2.1 UI 组件重组
 
-| # | 能力 | 现状 | 证据（type） |
-| --- | --- | --- | --- |
-| 1 | `PanelSlot` 语义槽位 | **[实现]**（部分成员未接线） | `ThemeContracts.kt:3-13`；`ui-structure-and-terminology.md:647-659` |
-| 2 | 面板注册表（10 个面板） | **[实现]** | `SpatialVideoSampleActivity.kt:477-492` |
-| 3 | `ComponentNode` / `ComponentKind` 组件树 | **[契约]** 零 runtime 消费 | `ThemeContracts.kt:113-139`；`ThemeValidator.kt:188-210` |
-| 4 | `ComponentGroup` UI 组合组 | **[契约]** 零 runtime 消费 | `ThemeContracts.kt:93-96` |
-| 5 | `WorkbenchCanvas` 主题画布配方 | **[契约]** 零 runtime 消费 | `ThemeContracts.kt:84-91` |
-| 6 | `SystemToolbarModule` / `ToolbarModule` | **[契约]** 零 runtime 消费 | `ThemeContracts.kt:103-111` |
-| 7 | 主题对组件的**重排 / 排序 / slot 改归属** | **[缺口]** 无 resolver、无 renderer 映射 | — |
-| 8 | 受控 action 白名单（`ThemeAction`，6 项） | **[契约]** 无 dispatcher 接到 appState | `ThemeContracts.kt:160-172` |
-| 9 | Compose 组件库（原子/外壳） | **[实现]** 但非主题驱动、无注册表 | `WorkbenchPanelAtoms.kt`、`SpatialPanelShell.kt`、`SearchComponents.kt` |
-| 10 | 组件语义 id → Compose 实现映射表 | **[缺口]** | — |
-| 10a | `WorkbenchContent` 内容路径枚举 | **[缺口] 死影子**：在 `ImmersiveWorkbenchState.kt` 与其测试外**无任何读取者** | 核实见 `research/audit-state-ownership-and-persistence.md`（表 b） |
-| 10b | `WorkbenchEvent.OpenFocus` / `OpenShortsControls` / `OpenPlaybackConfig` / `ClosePlaybackConfig` | **[缺口] 无 app 层生产者**（仅测试）→ `WorkbenchContent.FOCUS`、`WorkbenchPresentation.SHORTS`、`isPlaybackConfigVisible`、`WorkbenchModule.SHORTS_ACTIONS`、`PanelSlot.FOCUS`、`CinemaTheme.focusLayout()` 全部**不可达** | 同上；与 `ui-structure-and-terminology.md:756-764` 一致 |
+| 能力 | 当前状态 | 源码／说明 |
+| --- | --- | --- |
+| 受控描述符与注册表 | 已实现：LibraryComponents 18 个 + AppComponentCatalogue 10 个；其中 3 个宿主占位未实现 | [共享 UI](components/shared-ui.md)、[app 目录](components/app.md) |
+| ComponentNode／ComponentGroup／WorkbenchCanvas | 契约与组合解析已实现；不是实际 Compose 组件树渲染器 | [core 手册](components/core.md) |
+| ComponentCompositionResolver | 已有纯解析和问题报告；app 未将其结果映射为通用渲染树 | 同上 |
+| ThemeAction | 已有受控声明；没有通用主题 action dispatcher 接管业务 | 同上 |
+| 主题引用覆盖 | 固定记录 18 个未注册语义 ID；部分功能以其他名字实现 | [全部缺口](components/README.md#4-主题词汇与实现目录的差距) |
+| 实际面板 | 11 个常规注册 + DEBUG 手腕注册；直接视频不在 registerPanels 中 | [UI 映射](ui-structure-and-terminology.md) |
+| contextRail 元数据 | implementationRef 仍写旧 XML；实际是 ImmersiveRightPanel 的 Compose 注册 | [app 手册](components/app.md) |
 
 ### 2.2 空间布局参数
 
-| # | 能力 | 现状 | 证据 |
-| --- | --- | --- | --- |
-| 11 | `SlotPlacement`（anchor/offset/rotation/size/shape/parent/depth） | **[契约]** **全部几何字段零消费**；对 `app/src/main` 搜 `offsetMeters\|placement(\|SpatialAnchor\|Meters3\|ThemeLayout\|sizeMeters` → **零匹配** | `ThemeContracts.kt:64-73`；唯一消费者 `ImmersivePlaybackCanvasHost.kt:29` 只读 `presentationPolicies`；核实见 `research/audit-spatial-scene-and-grab.md` |
-| 12 | 真实布局来源 | **[实现]** 但位于 app 的 Kotlin 常量 | `WorkbenchLayoutConfig.kt:21-111` |
-| 13 | scene anchor → Spatial entity 解析 | **[缺口]** 场景无 anchor 节点 | `app/scenes/Composition/Main.scene:1-75`；`CinemaTheme.kt:121-192` 声明 9 个不存在的 anchor |
-| 14 | `parentSlot` / `SpatialDepthRelation` | **[缺口]** 无 adapter | `ThemeContracts.kt:22-26,71-72` |
-| 15 | 尺寸 / 形状（quad vs cylinder） | **[实现]** 机制已有，**但不由主题驱动** | `SpatialVideoSampleActivity.kt:959-968`（`CylinderShapeOptions`/`QuadShapeOptions`）；官方文档 `settingsCreator` 可读实体组件 |
-| 16 | 运行时改尺寸/曲率 | **[实现]** 机制已有（含一帧延迟坑） | `SpatialVideoSampleActivity.kt:2236-2239,2548-2579` |
-| 17 | 旋转 pitch/yaw/roll | **[实现]** 常量式（navPitch/transportPitch/keyboardPitch/railYaw），**不由主题驱动** | `WorkbenchLayoutConfig.kt:41-68`；`ui-structure-and-terminology.md:102-130` |
-| 18 | `PanelPresentationPolicy` 呈现策略 | **[部分实现]** 唯一被读取的主题字段，但**只有 `PERSISTENT` 一项被消费**（`filterValues { it == PERSISTENT }`）；`AUTO_FADE` / `ON_DEMAND` / `TRANSIENT` / `THEME_CONTROLLED` 无任何 reader | `PlaybackCanvasContracts.kt:82-86` |
-| 19 | `CanvasOverflowPolicy` / `preservesHitTesting` | **[契约] / [缺口]** 无 hit-test adapter | `ThemeContracts.kt:41-44,89-90` |
-| 20 | 层级顺序 / `zOrder` | **[缺口]** 无字段，靠 local Z 隐式排序 | `ui-structure-and-terminology.md:104` |
-| 21 | overflow 与 hit-test 行为（隐藏同时关命中） | **[实现]** 但非声明式 | `SpatialPanelVisibilityController.kt:20-55` |
-| 22 | 用户可调几何的持久化（舞台高度、曲率、画布大小、显示比例） | **[实现]** | `VideoStageGrabPersistenceSystem.kt`；`PlaybackStageCurvature.kt:112-116`；`ui-structure-and-terminology.md:698-709` |
-| 23 | 曲率三字段/三 key 冗余 | **[缺口]** 已确诊待合并 | `ui-structure-and-terminology.md:708`；kanban `k26` |
-| 24 | 主题几何的预览 / 回滚 | **[缺口]** | — |
-| 25 | 空间布局的设置界面 | **[缺口] 完全不存在**：全局导航的设置入口是 `enabled = false` 且标注"暂不可用" | `MRPanel.kt:76-78`；`strings.xml:10` |
-| 26 | 持久化规模 | **[实现] 但极薄**：全应用仅 **6 个** SharedPreferences key（无 DataStore），其中 **5 个是空间几何** | `AppPreferences.kt:92-100` |
-| 27 | 显示比例 / 舞台宽高比持久化 | **[缺口] 未持久化**：每次启动回到 `AUTO` | `ViriViriAppState.kt:825-829`（只写 `mutableState`） |
-| 28 | 全部 z-offset 持久化（视频/压暗/弹幕/抓手条） | **[缺口] 未持久化**（弹幕 Z 只有进程内 debug 索引） | `SpatialVideoSampleActivity.kt:175,189,192,2938,2970` |
-| 29 | 完整抓取静止位姿持久化 | **[部分] 只持久化 Y**；X/Z/yaw 每次启动复位为场景默认 | `VideoStageGrabPersistenceSystem.kt:12-15` |
-| 30 | 舞台缩放的两份内存表示一致性 | **[缺口] 可漂移**：`selectPlaybackCanvasSize` 同时写枚举+浮点，`setPlaybackStageScale`（摇杆/调试滑杆）**只写浮点** → 右 rail 的"画布大小"标签会显示过期值 | `ViriViriAppState.kt:831-848`；标签渲染 `SpatialVideoSampleActivity.kt:2209-2211` |
+| 能力 | 当前状态 | 当前依据 |
+| --- | --- | --- |
+| 主题 geometry／parent／depth | 声明、解析和校验存在；尚无统一主题布局执行适配器 | core 手册 |
+| 真实布局和视频几何 | 场景 + WorkbenchLayoutConfig；生产舞台由 PlaybackStageController 与 PlaybackStagePanelRenderer 负责 | [生产渲染](production-stage-rendering.md) |
+| 场景节点 | 已包含当前工作区、图片查看器和独立输入组；fixture 的语义 anchor 仍不能假定都能解析 | [实体树](ui-structure-and-terminology.md)、[坐标](spatial-coordinates.md) |
+| 曲率／缩放／显示比例 | 已有 app 控制；不等于通用主题配置已经应用 | app 手册、生产渲染 |
+| 呈现策略 | PlaybackCanvasReducer 使用主题 PERSISTENT 策略；最终模块仍经 app reducer 映射 | [状态机](ui-structure-and-terminology.md) |
+| 隐藏与命中 | 普通工作台经 SpatialPanelVisibilityController；输入台由独立宿主控制 | UI 结构、空间操作说明书 |
+| 任意主题预览／回滚 | 尚无通用运行时链 | core／app 手册 |
 
 ### 2.3 Grab groups
 
-| # | 能力 | 现状 | 证据 |
-| --- | --- | --- | --- |
-| 25 | 通用 handle → 多 follower 抓取驱动器 | **[实现类] 但未注册 = 死代码** | `GrabPilotSystem.kt:28-39`；`onSceneReady()` 注册区块 `SpatialVideoSampleActivity.kt:526-586` 无它 |
-| 26 | 当前整组抓取 | **[实现]** 单一父子层级，SDK 原生移动 | `SpatialVideoSampleActivity.kt:572-586`；`ui-structure-and-terminology.md:83-95` |
-| 27 | 抓取 handle 组件 | **[实现]** | `IsdkBoxCollider`+`IsdkGrabbable`：`SpatialVideoSampleActivity.kt:68-70` |
-| 28 | 多 grab group 声明 | **[缺口]** | — |
-| 29 | group 间父子 / 防重复移动 | **[缺口]** | — |
-| 30 | 失去跟踪后的恢复策略 | **[缺口]** | — |
-| 31 | "不可抓 / 只跟随" 声明 | **[缺口]** 现为隐式（`NoCollision`、`PanelInputOptions(0)`） | `SpatialVideoSampleActivity.kt:1540,1461` |
-| 32 | 单手完成核心操作 | **[实现]**（ISDK 单设备抓取） | 官方：`Grabbable` 默认仅一个设备可操纵 |
-| 33 | 新 group 的手感 / 冲突 / 双模式 | **[头显]** | kanban `k30` |
+| 能力 | 当前状态 |
+| --- | --- |
+| GrabGroupSpec／GrabMemberSpec／组校验 | core 契约已实现；不自动建立实际抓取会话 |
+| 当前主幕布和输入台抓取 | SpatialManipulationSystem 接收独立绑定；InputPanelDeformer 只负责输入组形变 |
+| 输入捕获／配置／准入／取消 | 已有统一操作管线，具体按钮和生命周期以[空间操作组件说明书](spatial-interaction-components.md)为准 |
+| GrabPilotSystem | 保留源码，当前未注册；不要作为生产接入范例 |
+| 任意主题声明驱动抓取组 | 仍是未完成的适配目标；手感与 SDK 行为需单独验收 |
 
 ### 2.4 Danmaku surface groups
 
-| # | 能力 | 现状 | 证据 |
-| --- | --- | --- | --- |
-| 34 | `DanmakuSurfaceGroup` / `DanmakuDepthLayer` / `DanmakuLaneSetSpec` | **[契约]** 有 validator + 单测，**app 零引用** | `MediaOverlayContracts.kt:98-126`；`MediaOverlayValidator.kt`；`MediaOverlayContractsTest.kt`(225 行) |
-| 35 | `DanmakuOcclusionDomain` + 视点投影遮挡 | **[契约]** 仅 interface 扩展点 | `MediaOverlayContracts.kt:122-126,219-234` |
-| 36 | `DanmakuAllocationRequest` / 负载分配 | **[契约]** | `MediaOverlayContracts.kt:236-243` |
-| 37 | overlay 不是视频 Surface 的不变量 | **[实现]（合同层强制）** | `MediaStageContracts.kt:80-92`（video 不得带 overlay surface；overlay 必须有 surface id） |
-| 38 | 当前弹幕渲染 | **[实现]** 单实体 + 单 Canvas + 单 runtime | `SpatialVideoSampleActivity.kt:1437-1445,1530-1544`；`DanmakuOverlay.kt:37-97` |
-| 39 | 轨道状态 | **[实现] 但归属与文档不符**：真实轨道状态在 `DanmakuCanvasRuntime` 内 per-surface（`scrollingFreeAt(12)/topFreeAt(3)/bottomFreeAt(3)`），当前仅一个实例故等同全局 | `DanmakuRuntime.kt:154-169` |
-| 39a | `DanmakuLaneScheduler` / `loadDanmaku()` / `mergeDanmakuEvents` | **[缺口] 死代码**：`loadDanmaku()` 零调用点；`danmakuLaneAssignments/danmakuEvents/danmakuRenderMetrics` 只写不读 | 核实见 `research/audit-danmaku-runtime.md`；与 `ui-structure-and-terminology.md:731` 的 **[实现]** 标注冲突，需修正 |
-| 39b | 弹幕 canvas 尺寸与视频可见区一致 | **[缺口]** overlay 按**整块**缩放后舞台尺寸 reshape，视频面板按**宽高比适配后的内容矩形** reshape；宽高比 ≠ 16:10 时泳道跨出可见视频 | `SpatialVideoSampleActivity.kt:2538-2541` vs `:2510-2515`；kanban `k13`/`k15`/`k17` |
-| 40 | 多 surface / 多 layer 弹幕 | **[缺口]** | kanban `k34`（多 canvas runtime 已就绪，`DanmakuPlaneSpec` 零实现） |
-| 41 | 发射方向可配 | **[部分]** 方向被解析并携带，但渲染器恒画右→左／居中固定，从未读取方向 → 逆向弹幕渲染方向错误 | `MediaOverlayContracts.kt:19-24`；`DanmakuOverlay.kt:81-91`；核实见 `research/audit-danmaku-runtime.md` |
-| 41a | `DanmakuRenderConfig.showArea` | **[缺口]** 无消费者 | `DanmakuRenderConfig.kt`；核实见 `research/audit-danmaku-runtime.md` |
-| 41b | 弹幕是否由 compositor layer 合成在视频之上 | **[头显]** 仅有设备侧经验判断，未确证 | `SpatialVideoSampleActivity.kt:2943-2960` |
-| 42 | capacity / allocationWeight 生效 | **[契约]** | `MediaOverlayContracts.kt:89,115` |
-| 43 | 弹幕组与 UI 面板组、grab group 分开建模 | **[契约]** 已分离，但三者都无 runtime | 本文 §4 |
-| 43a | 弹幕开关（on/off） | **[缺口] 完全不存在**：`DanmakuMode.{OFF,FLAT,SPATIAL}` 无消费者；overlay 面板硬编码 `Visible(true)`，且**不在任何可见性控制器映射表中 → 永远无法被隐藏**；全仓无 danmaku 开关标识符 | `SpatialVideoSampleActivity.kt:1537`；`ThemeContracts.kt:154-158`；核实见 `research/audit-state-ownership-and-persistence.md`、`research/audit-spatial-scene-and-grab.md` |
-| 44 | 多平面空间布局与遮挡实测 | **[头显]** | kanban `k34`；本文 §8 |
+| 能力 | 当前状态 |
+| --- | --- |
+| DanmakuSurfaceGroup／DepthLayer／LaneSet／OcclusionDomain | 已有 core 模型和校验／分配纯逻辑，未接当前多 Surface runtime |
+| DanmakuAllocator | 已有确定性分配逻辑，不绘制字形、不读取头姿、不创建 Surface |
+| 当前弹幕生产链 | DanmakuStreamSource 分段数据 + DanmakuCanvasRuntime 轨道与绘制；当前单 overlay |
+| 旧 LaneScheduler／Merge | 源码保留；旧 loadDanmaku 入口未被生产调用 |
+| 字幕／翻译／多层 renderer | 扩展契约不等于产品能力；见[core 手册](components/core.md) |
+| 弹幕／压暗层尺寸与视频 | 当前按舞台 viewport 与视频内容适配分别处理，见生产渲染；不能沿用旧「16:10」诊断作为当前结论 |
 
-### 2.5 主题运行时绑定与验证
+### 2.5 主题解析与校验
 
-| # | 能力 | 现状 | 证据 |
-| --- | --- | --- | --- |
-| 45 | 主题 fixture | **[契约]** 代码内 fixture（非文件） | `CinemaTheme.kt:3-249` |
-| 46 | 主题 schema parser | **[缺口]** 无 JSON/文本解析 | — |
-| 47 | schema 版本 + 迁移 | **[缺口]** `SpatialTheme` 无 version 字段 | `ThemeContracts.kt:174-194` |
-| 48 | 纯 Kotlin validator + 单测 | **[实现]** | `ThemeValidator.kt:39-63`；`ThemeValidatorTest.kt`(124 行) |
-| 49 | validator 覆盖几何合法范围 | **[部分]** 尺寸>0、cylinder 半径>0/arc 0.1–359.9、contrast≥4.5；**无 offset/rotation 范围** | `ThemeValidator.kt:212-220` |
-| 50 | 场景 anchor catalog 校验 | **[缺口]** 无 anchor 存在性检查 | — |
-| 51 | 主题 preview / rollback / 默认主题 fixture 文件 | **[缺口]** | — |
-| 52 | 业务 action 唯一实现复用 | **[部分]** appState 是唯一实现，但主题无法调用 | `ViriViriAppState.kt` |
+| 能力 | 当前状态 |
+| --- | --- |
+| JSON、版本、迁移、fixture | ThemeJsonParser、ThemeSchemaMigration、CinemaTheme 及主题样例已存在 |
+| ThemeValidator | validate 返回错误，inspect 包含诊断；注入目录决定引用存在性检查是否执行 |
+| 场景／实体／组件／overlay 目录 | SceneAnchorCatalog、EntityCatalog、ThemeComponentRegistry、OverlaySurfaceCatalog 已存在；需由调用方提供真实目录 |
+| 抓取验证记录 | 缺少正向验证证据时 inspect 会给出未验证警告 |
+| 主题应用、preview／rollback | 解析／验证不能代替未完成的运行时适配与设备验收 |
 
 ### 2.6 状态所有权
 
-| # | 能力 | 现状 | 证据 |
-| --- | --- | --- | --- |
-| 53 | 可见性单一 writer | **[部分]** `SpatialPanelVisibilityController` 是面板可见性 writer，但 **`PanelLayerAlpha` 有 3 个独立 owner** | `SpatialPanelVisibilityController.kt:28-47`；`GrabBarHoverSystem.kt:103-122`；`WristAttachedSystem.kt:54`（后者用 `Visible`） |
-| 54 | 可见性**来源**却有两套 | **[缺口]** `WorkbenchReducer.modules()` 与 `PlaybackCanvasReducer.visibleSlots()` 并存；且 `ImmersiveWorkbenchHost` 的 `when` 会**丢掉** `MEDIA_STAGE` 与 `SYSTEM_TOOLBAR`（有损映射） | `ui-structure-and-terminology.md:752-755`；`ImmersiveWorkbenchHost.kt:27-37` |
-| 54a | `PanelSlot` 同时是同一管线的输入键与输出键 | **[缺口]** `visibleSlots` 产出 `Set<PanelSlot>` → 事件 → `WorkbenchModule` → `toPanelSlot()` 又变回 `Set<PanelSlot>`（7 模块塌缩到 4 槽位） | `SpatialVideoSampleActivity.kt:2142-2148` |
-| 54b | `PanelSlot.MEDIA_STAGE` 的含义 | **[缺口] 一名两物**：真实媒体实体从不传给可见性控制器；该槽位实际只控制 `stageBackdropEntity` 压暗层 | `SpatialVideoSampleActivity.kt:1522,2132-2139` |
-| 55 | `PlaybackCanvas` → `WorkbenchEvent` 桥 | **[实现] 但有损**：一个 `when` 把整组槽位塌缩成**单个**事件（`BROWSE`/`CONTEXT`/`TRANSPORT` 互斥优先），`MEDIA_STAGE` 与 `SYSTEM_TOOLBAR` 被丢弃 | `ImmersiveWorkbenchHost.kt:27-37` |
-| 56 | 路由归属 `SearchWorkspaceRoute` vs `WorkbenchContent` | **[决策]** 语义重叠 | `ImmersiveWorkbenchState.kt:16-22`；`ViriViriAppState.kt:55` |
-| 57 | 单一 ExoPlayer / 单一活动视频 Surface | **[实现]** 全仓仅 1 处 `ExoPlayer.Builder`、1 个 `PlayerSession`、1 个 `surface` 字段（所有路径经同一个 `attachSurface` 收口） | `ViriViriAppState.kt:177,178,218-223,233`；`ui-structure-and-terminology.md:36,64,602-603` |
+- 单一 PlayerSession 拥有 ExoPlayer 和活动视频 Surface；宿主选择输出，不另建播放器。
+- PlaybackCanvasReducer 的 slot 集合仍经 ImmersiveWorkbenchHost 转换为工作台事件；不是新的任意 panel renderer。
+- 输入台姿态／显示归 ImmersiveInputPanelHost 和空间操作管线，字段文档归 AppInputField；它不消费舞台显隐来管理自己的全部生命周期。
+- 帧提交、几何、业务、输入的具体 owner 见[app 手册](components/app.md)与 UI 结构文档，不能把所有 Visible／alpha 写入概括为同一个所有者。
 
-### 2.7 持久化现状分类（全部 6 个 key）
+### 2.7 非敏感应用偏好（4 个当前 key + 3 个旧读取 key）
 
-唯一持久化机制是 `SharedPreferences`（prefs 文件名 `viriviri_app_preferences`），**无 DataStore**。
+范围仅限 SharedPreferencesAppPreferences；不能把这个表称为「全应用唯一存储」，登录凭据另有安全存储。
 
-| key | 默认 | 设置界面 | 分类 |
-| --- | --- | --- | --- |
-| `search_history` | 空 | 面板内历史列表 | 用户设置（内容，非空间） |
-| `playback_stage_scale` | `1.0`（钳制 0.70–2.00） | **有**：右 rail「画布大小」菜单 + 调试滑杆（**两个 writer 写同一 key**） | **用户设置**（调试入口共享同一 key） |
-| `playback_video_curvature` | `Flat` | 无菜单；仅摇杆 + 调试重置按钮 | **调试可达、效果持久** |
-| `playback_danmaku_curvature` | `Flat` | 无 | **冗余重复**（恒与 video key 同值） |
-| `playback_backdrop_curvature` | `Flat` | 无 | **冗余重复**（恒与 video key 同值） |
-| `workbench_stage_y` | 缺省 → `2.14 m`（钳制 0.6–3.0） | 无菜单；仅调试重置按钮 | **用户设置（抓取手势写入）；重置仅调试可达** |
+| key | 当前读写语义 |
+| --- | --- |
+| search_history | 当前读写；搜索历史编码由 AppPreferenceCodec 处理 |
+| playback_stage_scale | 当前读写；保存时使用 PlaybackCanvasSize 的缩放边界 |
+| playback_stage_curvature | 当前唯一曲率写入键；优先读取 |
+| workbench_stage_y | 当前读写／删除；高度读取和保存有范围钳制 |
+| playback_video_curvature | 仅旧版本回退读取 |
+| playback_danmaku_curvature | 仅旧版本回退读取 |
+| playback_backdrop_curvature | 仅旧版本回退读取 |
 
-**结论**：用户今天能持久化的空间参数只有**舞台缩放**与**舞台高度**两项。
-显示比例、全部 z-offset、完整抓取位姿、面板布局**均不持久化**。
-`WorkbenchLayoutConfig` 的注释自称"可换成一个设置界面载入的预设"，但该绑定**不存在**
-（`val layout = WorkbenchLayoutConfig.DEFAULT`，从不重新赋值）。
+新曲率键不存在时才依次读旧键；当前代码不再写三份曲率。完整世界位姿、主题布局与输入台世界位姿不会通过这组接口持久化。输入台仅在当前进程内保留手动高度。
 
-### 2.8 面板类型学：三种面板不能统一处理
+### 2.8 面板类型边界
 
-这是 Phase 2 的**关键约束**。项目里"面板"有三类，几何能力与受控路径完全不同：
-
-| 类型 | 实例 | 构造方式 | 尺寸/形状路径 | 特殊约束 |
-| --- | --- | --- | --- | --- |
-| **A. 普通 UI panel** | `controls_id`、`video_selector_panel`、`mr_panel`、`mode_panel`、`input_method_panel`、`stage_backdrop_panel`、`danmaku_overlay_panel`、`grab_bar_panel`、`wrist_debug_panel` | `PanelRegistration`（ComposeView / LayoutXML / Activity / Intent） | `settingsCreator` 的 `QuadShapeOptions`/`CylinderShapeOptions`；创建后经 `PanelSceneObject` reshape | `NoCollision` / `PanelInputOptions(0)` 控制命中 |
-| **B. 场景授权 panel** | `WorkbenchCenterContent`（→ `@id/center_content_panel`） | 场景里带 `Panel` + `PanelDimensions` 组件；注册表里也有同名 registration | 运行时被 `bindCenterContentPanel()` **重新挂到 MediaStage** 并改写 `PanelDimensions` | scene 授权的尺寸**不是最终尺寸**；同时有场景 `Visibility` 与运行时 `setVisible` 两个 writer |
-| **C. 手工 compositor 媒体面板** | `R.id.spatialized_video_panel`（视频） | **不在 `registerPanels()`**；手工构建 `PanelSceneObject`（`MediaPanelSettings` + `PixelDisplayOptions` + `MediaPanelRenderOptions` + `stereoMode` + `zIndex`） | `videoShapeOptions()` → `QuadShapeOptions` / `CylinderShapeOptions`；曲率由**自定义 `TriangleMesh`** 生成 | 唯一视频输出 Surface；compositor layer 顺序由 SDK 掌握；命中几何特殊（`videoSurface` 显式 `NoCollision`，点击走几何判定）；不能当普通 panel reshape |
-
-**Phase 2 的硬要求**：`PanelLayoutAdapter` 必须**按类型分流**，不能假设一个通用 adapter
-能覆盖三类面板的全部几何能力。特别是：
-- 类型 A 可以走「注册一次 + runtime reshape」统一路径。
-- 类型 B 的尺寸/姿态在运行时被 reparent 改写，adapter 必须**接手**这两处改写而不是叠加。
-- 类型 C **不套用**普通 panel contract；它的几何由专用 adapter 负责，且必须继续满足
-  单一视频 Surface 与既有曲率/命中不变量。
-
-**因此"主题可改全部面板尺寸"这个说法必须限定范围**：schema 可以统一描述目标尺寸，
-但实际生效与否取决于面板类型；对类型 C 而言，可主题化的几何能力是**受限子集**。
+普通 UI 注册、场景授权实体和直接 compositor 视频仍需区分。视频输出在 registerPanels 之外，不能套用普通 UI panel 的生命周期来创建第二个视频输出。当前 owner、父链、相对深度与命中见[UI 结构](ui-structure-and-terminology.md)，视频替换和保留 overlay 见[生产渲染说明](production-stage-rendering.md)。
 
 ---
+
+> **以下 §3–§13 保留历史诊断和后续设计方案。** 涉及已删除的类型、旧 key 数量、旧场景节点、原 panel reshape、phase 完成度或当时的行号，应按原调研背景阅读；当前事实以 §0–§2 和统一组件目录为准，不应复制旧签名实现新代码。
 
 ## 3. 核心问题诊断
 
@@ -415,7 +263,7 @@ data class ComponentGroupSpec(
 
 - **允许**：增删成员、改变成员顺序、改变成员归属的 slot、改变 `namedSlots` 嵌套、改属性/数据绑定/受控 action。
 - **不允许**：在组里放非注册组件；引用未在 `ThemeComponentRegistry` 注册的实现。
-- `ThemeComponentRegistry` 是新的**受控组件目录**：`componentId → (kind, 允许的 slot, 允许的 action, Compose 实现 or 语义模块 id)`。
+- 当前 ThemeComponentRegistry 已是**受控描述符目录**；ThemeComponentDescriptor 的实际字段为 id、kind、allowedSlots、compatiblePanelClasses、implementationRef。受控 action 属于独立契约，不是描述符里的 allowedActions 字段。
   主题只能引用目录里的 id。
 
 ### 4.3 `GrabGroup`（空间操控）领域模型

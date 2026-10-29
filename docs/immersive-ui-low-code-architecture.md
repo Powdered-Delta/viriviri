@@ -5,9 +5,10 @@
 本文记录 ViriViri 沉浸式 UI 的当前架构结论，用于后续功能和主题开发。
 
 - 本文描述的是目标架构和已确认的设计边界，不代表功能已经实现。
+- 当前组件、注册 ID、接入方法与实现状态以[统一组件目录](components/README.md)为准；本文的预设组件名称和后续阶段不能作为已注册组件使用。
 - 现有 Media3 跨 2D / 沉浸式输出交接必须保持单一 `ExoPlayer` 和单一活动视频 Surface。
 - 固定的场景模型、环境、槽位锚点和主题装饰由 Meta Spatial Editor 场景负责；按用户动作出现的 Focus、Drawer、ActionSheet、弹幕实体等属于运行时动态内容。
-- 当前项目**已安装** Meta Spatial Editor v16：`mse-agent.exe` 位于 `D:\Program Files\Meta Spatial Editor\v16\Resources\mse-agent.exe`，且 `app/build.gradle.kts` 的 `spatial.scenes.cliPath` 已把导出 CLI 指向同一版本目录（`preBuild` 依赖 `export`）。已核实其 `-h` 返回完整子命令表；**尚未核实**它在本项目当前场景上的实际读写能力（需编辑器运行并监听 IPC）—— 新增固定场景对象前应先做这一步实测。不得将新的固定空间布局硬编码为 Kotlin `Entity.create()`（当前存在 14 处既存偏差，见 [immersive-theme-runtime-design.md](immersive-theme-runtime-design.md) §3.2）。
+- 当前项目**已安装** Meta Spatial Editor v16：`mse-agent.exe` 位于 `D:\Program Files\Meta Spatial Editor\v16\Resources\mse-agent.exe`，且 `app/build.gradle.kts` 的 `spatial.scenes.cliPath` 已把导出 CLI 指向同一版本目录（`preBuild` 依赖 `export`）。已核实其 `-h` 返回完整子命令表；**尚未核实**它在本项目当前场景上的实际读写能力（需编辑器运行并监听 IPC）—— 新增固定场景对象前应先做这一步实测。不得将新的固定空间布局硬编码为 Kotlin `Entity.create()`；[运行时设计文档](immersive-theme-runtime-design.md) §3.2 的旧计数仅是历史诊断，不作为当前库存。
 
 ## 设计目标
 
@@ -236,10 +237,12 @@ In particular, a theme layout having Browse/Context anchors does not make those
 rails visible in Quiet Watch or Playback. The current cinema fixture therefore
 declares no Browse/Context visible slots for those two canvas recipes.
 
-The reducer is intentionally not yet a Spatial panel visibility implementation.
-A future adapter must map its resolved slots to existing panel layer alpha,
-`Visible`, and hit-test changes together. It must not use Android View alpha as
-a substitute for hiding a Spatial panel or add another MediaStage/Surface.
+The reducer itself does not control Spatial entities. The current runtime path is
+`ImmersivePlaybackCanvasHost` → `ImmersiveWorkbenchHost.applyCanvasSlots` → app
+reducer → `SpatialPanelVisibilityController`. Slot sets are folded into product
+events; this is not a complete theme-layout adapter. Spatial visibility and
+hit-test ownership must remain coordinated; Android View alpha alone cannot
+hide a Spatial panel. See the [host handbook](components/app.md).
 
 
 ## 内容导航
@@ -313,19 +316,16 @@ UP 全部投稿
 
 FocusPanel 必须在布局内定义 `PiPDock` 和内容避让区，不能先显示内容再任意覆盖画中画。
 
-### TODO: 评论、回复与私信
+### 评论、回复与私信的实现边界
 
-PiliPlus 已有可参考的评论/楼中楼、评论草稿与输入禁用处理，以及私信会话、详情、
-发送、黑名单和设置实现；它们属于未来账户能力，当前不接入 Bilibili 写接口。
+评论及回复已由应用侧 `EngagementController`、`EngagementScreen` 和富文本组件接入。
+草稿及发送状态归账户交互状态层；编辑使用 `AppInputField` 和输入控制器，不能复用
+搜索状态或搜索历史。主题只渲染受控状态并回传动作。请求必须捕获会话及视频身份，
+拒绝过期结果；发送结果不明时不能自动重发。具体契约见
+[Account Engagement](../.trellis/spec/frontend/account-engagement.md) 和[应用手册](components/app.md)。
 
-后续模块：`CommentThread`、`CommentComposer`、`ReplyComposer`、
-`DirectMessageSessionList`、`DirectMessageThread`、`DirectMessageComposer`。
-它们必须由产品状态层控制登录、Cookie/session、CSRF、输入禁用、草稿、发送中、
-成功与失败；主题只能渲染受控状态与 action。发送应防重复，成功后才更新局部内容，
-失败时保留文本。应用内 IME 可作为输入源，但评论/私信必须使用独立 composer
-session，绝不能复用 `SearchSession` 或搜索历史。
-
-在先决条件满足前，评论可只读；回复和私信入口必须显示明确的未登录/不可用状态。
+私信会话、详情、发送、黑名单和设置仍属于后续设计；本文不声明对应组件已注册。
+新增写操作必须明确登录、Cookie/session、CSRF、输入禁用、草稿及错误恢复责任。
 
 ### 账户事务
 
@@ -340,7 +340,9 @@ session，绝不能复用 `SearchSession` 或搜索历史。
 
 ActionSheet 不持有播放器或 Surface。打开时不自动淡出，完成、取消或失败后关闭并恢复辅助 UI 计时。
 
-点赞可作为 `VideoActionBar` 内的单步动作；投币、收藏当前依赖尚未实现的登录、Cookie、CSRF 和账户 API，必须显示受限状态，不能绕过平台授权。
+登录、Cookie/session、CSRF 及点赞、投币、收藏已有应用侧实现，入口与状态归账户交互控制器。
+上表是目标 ActionSheet 编排，不等于全部操作均通过通用 ActionSheet 渲染；主题不能绕过
+现有授权、请求去重和结果校验。分享目标及通用低代码编排的实现状态以[应用手册](components/app.md)为准。
 
 ## Panel Shell 与组件库
 
@@ -354,7 +356,7 @@ SpatialPanelShell(
     toolbar = { ... },
     mainArea = { ... },
     footer = { ... },
-    actionBox = { ... },
+    overlay = { ... },
 )
 ```
 
@@ -433,7 +435,10 @@ PlaybackStatus
 
 ## 搜索模块拆分
 
-搜索状态集中在 `SearchSession`，UI 模块不得各自请求 Bilibili API 或维护独立搜索结果。
+本节的类型定义及 action 列表是目标模型伪代码，不是可复制的当前 Kotlin 签名或组件注册表。
+其中 `PlaybackBrowseOrigin` 已有同名 core 契约，准确字段与恢复边界见[核心手册](components/core.md#5-配色浏览来源和搜索组合)；
+`SearchSession` 仍是目标模型。实际搜索状态归应用状态层，编辑文档归字段与输入控制器；
+UI 模块不得各自请求 Bilibili API 或维护独立搜索结果。当前接线见[应用手册](components/app.md)。
 
 ```kotlin
 data class SearchSession(
@@ -506,22 +511,29 @@ OpenVideoList
 结果页，否则恢复匹配的来源列表；搜索中 SearchQueryField 占用该槽位；首页
 显示分类 tab；子页面显示返回。
 
-已实现的 `SearchInputMethod`、`OfflinePinyinLexicon` 和 `SearchInputMethodRegistry` 是输入法扩展边界。当前多击九宫格是兼容实现；目标为可以独立注册的中文 26 键 QWERTY 拼音方法，不能把拼音解析、候选排序或语言特例写进 Compose layout。目标模块为：
+当前输入契约为 core 的 `InputEngine` / `InputComposer`；离线转换由
+`input-method-engine` 的 `WolvicInputEngine` 及 OpenWnn 实现，已支持中文 QWERTY
+与日文。应用通过 `AppInputField`、`AppInputController`、`AppInputConsole` 连接编辑器；
+拼音解析、候选排序及语言特例不属于 Compose layout。共享视觉结构为：
 
 ```text
-SearchQueryField
-SearchNumberKeypad
-SearchPinyinQwertyBoard: Alphabet / `中/英` / syllable delimiter `'`
-SearchCandidateStrip: one collapsed row + trailing expand button
-SearchCandidatePopupList: topmost overlay anchored above the strip
-SearchInputActions: Delete / Voice / Enter / DismissKeyboard
+CinemaInputConsole
+├── header: optional field readout / explicit system-IME action
+├── SearchCandidateStrip: fixed collapsed row + expand action
+├── SearchInputMethodBoard: calculator / letter rows / action column
+├── mainOverlay: expanded candidates cover the letter zone
+└── SearchActions: optional footer when no action column is used
 ```
 
-这些模块组成位于 `TRANSPORT` 前方的独立输入控制台，而不是 Browse 滚动列表的
-一部分。空间层级固定为：
+输入控制台属于场景内独立 `InputMethodAnchor`，由 `ImmersiveInputPanelHost` 管理请求与
+显隐，不是 Browse 滚动列表的一部分。它与视频舞台之间没有本文旧设计图所暗示的固定前后链。
+空间布局、交互会话与形变分别按[当前 UI 结构](ui-structure-and-terminology.md)、
+[空间交互组件](spatial-interaction-components.md)及[空间坐标](spatial-coordinates.md)约束：
 
 ```text
-用户 -> SearchInputConsole / CandidatePopupList -> TRANSPORT -> MEDIA_STAGE
+AppInputField -> AppInputController -> AppInputConsole
+InputMethodAnchor -> ImmersiveInputPanelHost
+                       + SpatialManipulationSystem / InputPanelDeformer
 ```
 
 查询为空时，平台默认推荐搜索/热搜位于 Browse 的内容区；它们不是
@@ -537,8 +549,8 @@ Pinyin composition 发送给 provider。
 正在显示，也请求关闭。它不会切换 ViriViri 的 Search Canvas 路由，搜索结果仍在
 Browse 内容区渲染。输入法组合态、`词组 | 单字` 和候选条必须固定在 QWERTY
 字母区正上方；它们与字母键构成稳定高度，候选变化不得挤压或移动键盘。候选条
-默认只显示一行，末尾展开按钮在剩余候选存在时显示；展开列表锚定在候选条上方，
-属于输入控制台的最上层临时 overlay。选择候选、编辑组合态、切换输入法或收起
+默认只显示一行，末尾展开按钮在剩余候选存在时显示；展开列表通过 `mainOverlay`
+覆盖字母区，不另开顶部 Popup。选择候选、编辑组合态、切换输入法或收起
 键盘会关闭展开列表。中文拼音模式的 `'` 只用于组合态分词，例如 `xi'an`；
 提交中文候选时不写入查询。每个候选必须声明它消费的原始 composition 区间：
 选择单字或词组只提交并移除该区间，清理相邻多余分词符，未消费拼音保留并刷新
@@ -546,14 +558,16 @@ Browse 内容区渲染。输入法组合态、`词组 | 单字` 和候选条必�
 直接写入 Latin 文本，不提供英文词汇联想或候选；数字键始终字面写入，`'` 在
 英文模式写入普通 apostrophe。
 
-当前输入方法的唯一事实来源是 `inputMethodSession.inputMethodId` /
-`SearchInputMethodRegistry`。语言切换应派发 `SwitchInputMethod`，而不是允许
-重复的语言字段独立漂移。
+当前输入方法由控制器持有的 `InputSession` 驱动，语言切换走该控制器及 core composer，
+不能沿用旧的搜索专属输入法注册表或让 UI 自建另一份语言状态。准确字段和动作见
+[输入引擎手册](../input-method-engine/README.md)及[核心契约](components/core.md)。
 
 ### 输入控制台主题样式
 
+本节是目标样式模型草案；下方 InputConsoleStyle 的字段及可独立重排的子组件名不等于当前 Kotlin 签名或注册 ID。当前参数、皮肤、候选覆盖层和全部 18 个受控组件以[共享 UI 手册](components/shared-ui.md)为准。
+
 应用内 IME 的语言 reducer、拼音分词、候选排序、部分候选消费、Enter 行为和
-`SearchSession` 更新属于 input engine，不能由主题覆盖。主题只编排视觉模块并
+编辑器提交及应用搜索状态更新由各自宿主负责，不能由主题覆盖。主题只编排视觉模块并
 提供不可执行样式 token：
 
 ```kotlin
@@ -614,6 +628,9 @@ normal/focus/disabled 状态可区分。
 
 `CinemaPalette` 是默认主题样式配置，不是 input engine、MediaStage 或 Danmaku
 renderer 的业务配置。弹幕文字样式仍由独立的 `DanmakuStyle` 用户偏好控制。
+
+以下语音会话与结果合并是目标设计；当前语音入口禁用，没有接入 ASR。系统 IME
+已通过原字段的显式平台请求接入，真实编辑和提交语义以输入控制器及字段实现为准。
 
 `RequestVoiceInput` 有两个等价入口：SearchQueryField 内的语音图标，以及
 键盘 action column 内的 Voice 键。两个入口必须派发同一个受控 action，并共享
@@ -841,8 +858,10 @@ PlayerSession / host callback
 - `STAGE_LOCKED` target 在 Watch/Shorts/PiP geometry 改变时清理并重新调度；
   `GAZE_LOCKED` target 保持到自身被禁用、删除或主动失活。
 
-本阶段不把弹幕接入旧 `PancakeActivity` 或当前 Spatial panel。新的 2D UX 与未来
-Spatial renderer 各自注册 target 并执行同一 reducer effect，之后才接入真实 source。
+上述 target/effect 是 core 扩展契约。当前 2D 与 Spatial 宿主已经通过
+`DanmakuStreamSource`、`DanmakuOverlay`、`DanmakuCanvasRuntime` 接入真实弹幕；
+不能把目标 adapter 设计理解为运行时尚无弹幕。实际数据流及旧调度器边界见
+[应用手册](components/app.md)。
 
 弹幕不是播放控制的附属文本。控制条只切换模式和样式；数据、轨道调度、样式解析和渲染由独立组件负责：
 

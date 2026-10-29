@@ -6,8 +6,10 @@
 
 ## Overview
 
-ViriViri uses a Quest-focused Android application module, a pure Kotlin
-workbench-core module, and a Compose-only workbench-compose module. Compose UI
+ViriViri has five Gradle modules: a Quest-focused Android application, pure Kotlin
+workbench-core and playback-stage-core libraries, a Compose UI library, and an
+Android offline input engine. See the [component catalogue](../../../docs/components/README.md)
+for each module's entry point, component inventory and implementation status. Compose UI
 is grouped by feature under the app package or reusable Compose module; Spatial
 SDK registration and video Surface ownership remain in the immersive Activity
 and must not leak into reusable UI composables or workbench contracts.
@@ -32,6 +34,9 @@ spatial-workbench-compose/
 
 playback-stage-core/
 └── src/main/kotlin/.../core/     # SDK-independent stage geometry and resource coordinator
+
+input-method-engine/
+└── src/main/java/.../engine/    # Offline Wolvic Pinyin and OpenWnn InputEngine
 ```
 
 Production rendering uses the app's PlaybackStageController and
@@ -74,6 +79,8 @@ fun BrowseScreen(metaSpatialObject: MetaSpatialObject) = Unit
 | `PancakeActivity.kt` | Compose, Android Activity APIs | Immersive panel construction |
 | `SpatialVideoSampleActivity.kt` | Meta Spatial SDK, application state | A second ExoPlayer or protocol parsing |
 | `:spatial-workbench-core` | Kotlin standard library | Android, Compose, Meta SDK, Media3, Bilibili, Activity, Surface, network |
+| `:spatial-workbench-compose` | AndroidX Compose, `:spatial-workbench-core` | Meta SDK, Media3, Bilibili, Activity, player or video Surface ownership |
+
 ### Convention: Theme Tokens Stay Visual
 
 **What**: Reusable Compose controls accept immutable visual tokens such as
@@ -85,8 +92,9 @@ state remain callbacks/data supplied by the app.
 
 - Keep composition and collapsed candidate rows at stable heights even when
   their contents are empty or change.
-- Render expanded candidates in a topmost popup positioned above the candidate
-  strip; the popup must not push the keyboard geometry.
+- Render expanded candidates in the keyboard's mainOverlay over the letter zone;
+  SearchInputMethodBoard receives the overlay without shifting keyboard geometry.
+  This is an in-panel overlay, not a separate Popup above the candidate strip.
 - Route query-header Voice and keyboard Voice through the same host callback.
   System IME is a separate explicit callback.
 - Keep style tokens free of player, Surface, Activity, Meta SDK, network, or
@@ -99,7 +107,6 @@ state remain callbacks/data supplied by the app.
 - Do not place renderer coordinates or CSS-like top offsets in Compose/core
   theme tokens.
 
-| `:spatial-workbench-compose` | AndroidX Compose, `:spatial-workbench-core` | Meta SDK, Media3, Bilibili, Activity, player or video Surface ownership |
 
 ### Convention: Core Contracts Validate, Adapters Execute
 
@@ -143,9 +150,11 @@ mutually exclusive on-demand routes.
 - Pausing from Quiet Watch shows Playback rather than hiding controls.
 - `BROWSE` and `CONTEXT` cannot enter Quiet Watch or Playback merely because a
   theme layout contains their placements.
-- The pure reducer does not execute panel fades or input changes. A future
-  Spatial adapter maps resolved slots to proper panel-layer alpha, `Visible`,
-  and hit-test changes.
+- The pure reducer does not execute panel fades or input changes.
+  `ImmersivePlaybackCanvasHost` passes resolved slots to
+  `ImmersiveWorkbenchHost.applyCanvasSlots`, which selects one product event;
+  it is not a complete slot-to-entity renderer. The app visibility adapter owns
+  panel-layer alpha, `Visible`, and hit-test changes.
 
 ### Convention: MediaStage Runtime Is Host-Neutral
 
