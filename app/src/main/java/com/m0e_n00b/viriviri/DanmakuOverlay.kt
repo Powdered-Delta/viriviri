@@ -44,37 +44,34 @@ internal fun StageBackdrop(alpha: Float = WorkbenchLayoutConfig.DEFAULT.stageBac
  * each frame, not a snapshot taken at composition.
  */
 internal data class DanmakuOverlayProps(
-    /** Video identity; null renders nothing. Also the key that rebuilds the canvas runtime. */
-    val selectedVideoId: String?,
-    /** Danmaku source for a video id. Called once per [selectedVideoId] change. */
-    val streamSourceFor: (String) -> DanmakuStreamSource,
+    /** Only an applied source request supplies a timeline; null loads and draws nothing. */
+    val playbackRequest: ContentPlaybackRequest?,
+    /** A stale request cannot create or rebind the current shared stream. */
+    val streamSourceFor: (ContentPlaybackRequest) -> DanmakuStreamSource?,
     /** Playback position in ms, read once per frame. */
     val playerPositionMs: () -> Long,
     /** Whether playback is running, which selects the frame cadence. */
     val isPlaying: () -> Boolean,
-    /** Parts of the same BV need separate runtimes and cid-backed sources. */
-    val selectedContentId: Long? = null,
 )
 
 @Composable
 internal fun DanmakuOverlay(props: DanmakuOverlayProps) {
-  var frameTick by remember { mutableLongStateOf(0L) }
-  // The loop is keyed on Unit, not on `props`: `props` holds lambdas whose identity changes on every
-  // recomposition, so keying on it would tear down and restart the frame loop continuously and the
-  // overlay would stutter. `rememberUpdatedState` keeps one long-lived loop that always reads the
-  // latest props instead.
+  // An applied request changes on media/part/retry/quality commits, not on each lambda allocation.
+  // Reset the frame clock as well as the canvas: the previous video's position is not this timeline.
+  var frameTick by remember(props.playbackRequest) { mutableLongStateOf(props.playerPositionMs()) }
   val currentProps by rememberUpdatedState(props)
-  LaunchedEffect(Unit) {
+  LaunchedEffect(props.playbackRequest) {
+    if (props.playbackRequest == null) return@LaunchedEffect
     while (true) {
       frameTick = currentProps.playerPositionMs()
       // UX: danmaku uses a bounded animation cadence; video playback remains on Media3's clock.
       delay(if (currentProps.isPlaying()) DANMAKU_FRAME_INTERVAL_MS else 100L)
     }
   }
-  val selectedVideoId = props.selectedVideoId
-  val runtime = remember(selectedVideoId, props.selectedContentId) {
-    val videoId = selectedVideoId ?: return@remember null
-    DanmakuCanvasRuntime(props.streamSourceFor(videoId))
+  val runtime = remember(props.playbackRequest) {
+    val request = props.playbackRequest ?: return@remember null
+    val source = props.streamSourceFor(request) ?: return@remember null
+    DanmakuCanvasRuntime(source)
   }
   val fillPaint = remember { Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = DANMAKU_TEXT_SIZE_PX } }
   val outlinePaint = remember {

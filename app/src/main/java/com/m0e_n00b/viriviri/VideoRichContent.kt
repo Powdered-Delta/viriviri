@@ -4,7 +4,7 @@ import org.json.JSONObject
 
 internal data class CommentEmote(val token: String, val url: String)
 internal data class CommentPicture(val url: String, val width: Int?, val height: Int?)
-internal data class TextPlaybackTarget(val videoId: String, val contentId: Long?, val request: Long)
+internal data class TextPlaybackTarget(val identity: MediaIdentity, val request: Long)
 internal data class VideoTimeLink(val start: Int, val end: Int, val seconds: Long)
 
 internal fun parseCommentEmotes(content: JSONObject): List<CommentEmote> {

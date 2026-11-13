@@ -29,7 +29,8 @@ internal fun normalizedThumbnailUrl(coverUrl: String?): String? {
 
 internal class ThumbnailRepository(
     private val maxEntries: Int = THUMBNAIL_CACHE_SIZE,
-    private val downloader: (String) -> Bitmap? = ::downloadThumbnail,
+    requestHeaders: () -> Map<String, String> = { emptyMap() },
+    private val downloader: (String) -> Bitmap? = { url -> downloadThumbnail(url, requestHeaders()) },
 ) {
   private val cache =
       object : LinkedHashMap<String, ThumbnailState>(maxEntries, 0.75f, true) {
@@ -72,8 +73,8 @@ internal class ThumbnailRepository(
     private const val READ_TIMEOUT_MS = 12_000
     private const val MAX_DOWNLOAD_BYTES = 8 * 1024 * 1024
 
-    fun downloadThumbnail(url: String): Bitmap? {
-      val connection = openThumbnailConnection(url)
+    fun downloadThumbnail(url: String, headers: Map<String, String>): Bitmap? {
+      val connection = openThumbnailConnection(url, headers)
       return try {
         if (connection.responseCode !in 200..299) return null
         val bytes = connection.inputStream.use { input ->
@@ -104,13 +105,13 @@ internal class ThumbnailRepository(
       }
     }
 
-    private fun openThumbnailConnection(url: String): HttpURLConnection =
+    private fun openThumbnailConnection(url: String, headers: Map<String, String>): HttpURLConnection =
         (URL(url).openConnection() as HttpURLConnection).apply {
           connectTimeout = CONNECT_TIMEOUT_MS
           readTimeout = READ_TIMEOUT_MS
           instanceFollowRedirects = true
           setRequestProperty("User-Agent", "ViriViri/0.1")
-          setRequestProperty("Referer", "https://www.bilibili.com/")
+          headers.forEach { (name, value) -> setRequestProperty(name, value) }
         }
   }
 }

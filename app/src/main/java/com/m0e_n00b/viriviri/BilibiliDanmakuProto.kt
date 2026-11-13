@@ -21,31 +21,40 @@ internal object BilibiliDanmakuProto {
   fun segmentIndexFor(progressMs: Long): Int =
       ((progressMs.coerceAtLeast(0L) / SEGMENT_DURATION_MS) + 1L).toInt()
 
-  fun parse(bytes: ByteArray): List<DanmakuEvent> {
-    val top = Reader(bytes)
+  /** Legacy best-effort decoding is retained for callers that intentionally tolerate partial data. */
+  fun parse(bytes: ByteArray): List<DanmakuEvent> = parseMessage(bytes, strict = false)
+
+  /** A window is successful only if the whole protobuf message is valid; never publish a prefix. */
+  fun parseStrict(bytes: ByteArray): List<DanmakuEvent> = parseMessage(bytes, strict = true)
+
+  private fun parseMessage(bytes: ByteArray, strict: Boolean): List<DanmakuEvent> {
+    val top = Reader(bytes, strict)
     val events = ArrayList<DanmakuEvent>()
     var ordinal = 0
     while (!top.atEnd()) {
-      val tag = top.readVarint()
+      val tag = top.readTag()
       val field = (tag shr 3).toInt()
-      when ((tag and 0x7L).toInt()) {
+      val wire = (tag and 0x7L).toInt()
+      if (strict && field == 1 && wire != 2) malformedDanmakuProto()
+      when (wire) {
         2 -> {
           val payload = top.readLengthDelimited()
           if (field == 1) {
-            val elem = parseElem(payload, ordinal++)
+            val elem = parseElem(payload, ordinal++, strict)
             if (elem != null) events.add(elem)
           }
-          // other length-delimited top fields: ignore
+          // Unknown length-delimited fields remain opaque; do not invent a nested schema.
         }
-        0 -> top.readVarint() // skip scalar
-        else -> return events // unsupported wire type; stop gracefully
+        0 -> top.readVarint()
+        1, 5 -> if (strict) top.skipFixed(wire) else return events
+        else -> if (strict) malformedDanmakuProto() else return events
       }
     }
     return events
   }
 
-  private fun parseElem(bytes: ByteArray, ordinal: Int): DanmakuEvent? {
-    val r = Reader(bytes)
+  private fun parseElem(bytes: ByteArray, ordinal: Int, strict: Boolean): DanmakuEvent? {
+    val r = Reader(bytes, strict)
     var id = 0L
     var idStr: String? = null
     var progress = 0
@@ -55,9 +64,18 @@ internal object BilibiliDanmakuProto {
     var content: String? = null
     var weight = com.m0e_n00b.spatialworkbench.core.DanmakuEvent.WEIGHT_UNKNOWN
     while (!r.atEnd()) {
-      val tag = r.readVarint()
-      val field = (tag shr 3).toInt()
-      when ((tag and 0x7L).toInt()) {
+      val tag = r.readTag()
+      val field = (tag ushr 3).toInt()
+      val wire = (tag and 0x7L).toInt()
+      if (strict) {
+        val expectedWire = when (field) {
+          1, 2, 3, 4, 5, 9 -> 0
+          7, 12 -> 2
+          else -> null
+        }
+        if (expectedWire != null && wire != expectedWire) malformedDanmakuProto()
+      }
+      when (wire) {
         0 -> {
           val v = r.readVarint()
           when (field) {
@@ -71,10 +89,11 @@ internal object BilibiliDanmakuProto {
         }
         2 -> {
           val payload = r.readLengthDelimited()
-          if (field == 7) content = payload.toStringUtf8()
-          if (field == 12) idStr = payload.toStringUtf8()
+          if (field == 7) content = payload.toStringUtf8(strict)
+          if (field == 12) idStr = payload.toStringUtf8(strict)
         }
-        else -> return null
+        1, 5 -> if (strict) r.skipFixed(wire) else return null
+        else -> if (strict) malformedDanmakuProto() else return null
       }
     }
     val text = content?.trim().orEmpty()
@@ -92,74 +111,98 @@ internal object BilibiliDanmakuProto {
   }
 }
 
-/** Tiny protobuf wire reader over a byte array. */
-private class Reader(private val bytes: ByteArray) {
+/** Tiny protobuf wire reader; strict mode validates the entire message before publication. */
+private class Reader(private val bytes: ByteArray, private val strict: Boolean) {
   private var pos = 0
 
   fun atEnd(): Boolean = pos >= bytes.size
+
+  fun readTag(): Long = readVarint().also { tag ->
+    if (strict && (tag <= 0L || (tag ushr 3) !in 1L..0x1fffffffL)) malformedDanmakuProto()
+  }
 
   fun readVarint(): Long {
     var result = 0L
     var shift = 0
     while (true) {
-      if (pos >= bytes.size) return result
+      if (pos >= bytes.size) {
+        if (strict) malformedDanmakuProto()
+        return result
+      }
       val b = bytes[pos++].toInt() and 0xFF
+      // A protobuf uint64 varint has at most 10 bytes, with only bit 0 in byte 10.
+      if (strict && shift == 63 && b > 1) malformedDanmakuProto()
       result = result or ((b and 0x7F).toLong() shl shift)
       if (b and 0x80 == 0) return result
       shift += 7
-      if (shift > 63) return result
+      if (shift > 63) {
+        if (strict) malformedDanmakuProto()
+        return result
+      }
     }
   }
 
   fun readLengthDelimited(): ByteArray {
-    val len = readVarint().toInt()
+    val length = readVarint()
+    if (strict && (length < 0L || length > (bytes.size - pos).toLong())) malformedDanmakuProto()
     val start = pos
-    val end = (start + len).coerceAtMost(bytes.size)
+    // Preserve legacy truncated-field behavior; strict mode has checked this addition's bounds.
+    val end = (start + length.toInt()).coerceAtMost(bytes.size)
     val out = bytes.copyOfRange(start, end)
     pos = end
     return out
   }
+
+  fun skipFixed(wire: Int) {
+    val length = if (wire == 1) 8 else 4
+    if (bytes.size - pos < length) malformedDanmakuProto()
+    pos += length
+  }
 }
 
-private fun ByteArray.toStringUtf8(): String = toString(Charsets.UTF_8)
+private fun malformedDanmakuProto(): Nothing =
+    throw PlaybackProviderException("Bilibili returned malformed danmaku data")
 
-/** Builds a varint-tagged field for tests / fixtures. */
-internal fun protoVarint(field: Int, value: Long): ByteArray {
-  val tag = (field shl 3) or 0
-  val out = ByteArrayOutputStream()
-  out.write(byteArrayOf(tag.toByte()))
-  var v = value
-  while (true) {
-    val b = (v and 0x7F).toInt()
-    v = v ushr 7
-    if (v == 0L) {
-      out.write(b)
-      break
-    } else {
-      out.write(b or 0x80)
-    }
+private fun ByteArray.toStringUtf8(strict: Boolean): String = if (!strict) toString(Charsets.UTF_8) else {
+  try {
+    Charsets.UTF_8.newDecoder()
+        .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+        .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+        .decode(java.nio.ByteBuffer.wrap(this)).toString()
+  } catch (_: java.nio.charset.CharacterCodingException) {
+    malformedDanmakuProto()
   }
+}
+
+/** Builds a varint-tagged field for tests / fixtures, including multi-byte field tags. */
+internal fun protoVarint(field: Int, value: Long): ByteArray {
+  val out = ByteArrayOutputStream()
+  out.writeProtoVarint(field.toLong() shl 3)
+  out.writeProtoVarint(value)
   return out.toByteArray()
 }
 
 /** Builds a length-delimited (string/bytes/message) field for tests / fixtures. */
 internal fun protoBytes(field: Int, payload: ByteArray): ByteArray {
-  val tag = (field shl 3) or 2
   val out = ByteArrayOutputStream()
-  out.write(byteArrayOf(tag.toByte()))
-  var len = payload.size
-  while (true) {
-    val b = len and 0x7F
-    len = len ushr 7
-    if (len == 0) {
-      out.write(b)
-      break
-    } else {
-      out.write(b or 0x80)
-    }
-  }
+  out.writeProtoVarint((field.toLong() shl 3) or 2L)
+  out.writeProtoVarint(payload.size.toLong())
   out.write(payload)
   return out.toByteArray()
 }
 
 internal fun protoString(field: Int, value: String): ByteArray = protoBytes(field, value.toByteArray(Charsets.UTF_8))
+
+/** Negative signed values retain protobuf's ten-byte sign extension. */
+private fun ByteArrayOutputStream.writeProtoVarint(value: Long) {
+  var v = value
+  while (true) {
+    val b = (v and 0x7F).toInt()
+    v = v ushr 7
+    if (v == 0L) {
+      write(b)
+      return
+    }
+    write(b or 0x80)
+  }
+}

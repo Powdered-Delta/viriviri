@@ -19,25 +19,26 @@ import com.m0e_n00b.spatialworkbench.core.CinemaPalette
 internal fun VideoDescription(app: ViriViriAppState, palette: CinemaPalette) {
   val context by app.videoContext.collectAsState()
   val ui by app.state.collectAsState()
-  val videoId = ui.selected?.videoId
+  val identity = ui.selected?.identity
   val style = WorkbenchPanelStyle.fromPalette(palette)
-  key(videoId) {
+  key(identity) {
     var expanded by remember { mutableStateOf(false) }
     var overflows by remember { mutableStateOf(false) }
     Column {
       Text("简介", color = style.text)
       when {
-        videoId == null -> Text("选择视频后查看简介", color = style.secondaryText)
-        context.videoId != videoId || context.loadingDetails -> Text("正在加载简介…", color = style.secondaryText)
+        identity == null -> Text("选择视频后查看简介", color = style.secondaryText)
+        !app.supports(PlatformFeature.DETAILS) -> Text("当前平台不支持视频详情", color = style.secondaryText)
+        context.identity != identity || context.loadingDetails -> Text("正在加载简介…", color = style.secondaryText)
         context.detailsError != null -> {
           Text("简介加载失败：${context.detailsError}", color = style.secondaryText)
           TextButton(onClick = app::retryVideoContext) { Text("重试简介", color = style.text) }
         }
-        context.details.description == null -> Text("正在加载简介…", color = style.secondaryText)
+        !context.detailsLoaded -> Text("正在加载简介…", color = style.secondaryText)
         context.details.description.isNullOrBlank() -> Text(stringResource(R.string.detail_no_description), color = style.secondaryText)
         else -> {
           val text = context.details.description.orEmpty()
-          VideoRichText(text, app, palette, context.videoId,
+          VideoRichText(text, app, palette, context.identity,
               modifier = if (expanded) Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState()) else Modifier,
               maxLines = if (expanded) Int.MAX_VALUE else 5,
               onTextLayout = { if (!expanded) overflows = it.hasVisualOverflow })

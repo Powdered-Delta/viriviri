@@ -14,8 +14,8 @@ class VideoListFilterTest {
         ).toBilibiliSearchOptions()
 
     assertEquals("stow", options.order)
-    assertEquals(VideoListDateFilter.THIS_WEEK.ordinal, options.pubdate)
-    assertEquals(VideoListDurationFilter.MEDIUM.ordinal, options.duration)
+    assertEquals(2, options.pubdate)
+    assertEquals(2, options.duration)
   }
 
   @Test
@@ -47,6 +47,20 @@ class VideoListFilterTest {
             .filterRecommendations(recommendations, now)
             .map { it.videoId },
     )
+  }
+
+  @Test
+  fun everySearchSortAndRangeIsMappedOnlyByTheBilibiliAdapter() {
+    assertEquals(listOf("totalrank", "pubdate", "dm", "stow"),
+        VideoListSort.entries.map { VideoListFilterState(sort = it).toBilibiliSearchOptions().order })
+    assertEquals(listOf(null, 1, 2, 3),
+        VideoListDateFilter.entries.map { VideoListFilterState(date = it).toBilibiliSearchOptions().pubdate })
+    assertEquals(listOf(null, 1, 2, 3),
+        VideoListDurationFilter.entries.map { VideoListFilterState(duration = it).toBilibiliSearchOptions().duration })
+    assertEquals(emptySet<String>(), VideoListFilterState::class.java.declaredFields
+        .map { it.name }.filter { it == "order" || it == "qn" }.toSet())
+    assertEquals(emptySet<String>(), PlaybackQuality::class.java.declaredFields
+        .map { it.name }.filter { it == "qn" }.toSet())
   }
 
   private fun recommendation(

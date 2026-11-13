@@ -234,7 +234,7 @@ private fun CenterContentWorkspace(
   val coroutineScope = rememberCoroutineScope()
   fun applyFilter(next: VideoListFilterState) {
     filterState = next
-    if (state.isShowingSearchResults) appState.submitSearch(next.toBilibiliSearchOptions())
+    if (state.isShowingSearchResults) appState.submitSearch(next)
   }
 
   val panelStyle = remember(palette) { WorkbenchPanelStyle.fromPalette(palette) }
@@ -245,8 +245,7 @@ private fun CenterContentWorkspace(
         } else {
           ListScrollPosition(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
         }
-    appState.selectRecommendation(recommendation, position)
-    onVideoSelected?.invoke()
+    if (appState.selectRecommendation(recommendation, position)) onVideoSelected?.invoke()
   }
   LaunchedEffect(listState, gridState, isGridView, state.recommendations.size, state.canLoadMore, state.isLoadingNextPage) {
     snapshotFlow {
@@ -330,7 +329,7 @@ private fun CenterContentWorkspace(
                 onTopOrRefresh = {
                   if (if (isGridView) gridState.firstVisibleItemIndex == 0 else listState.firstVisibleItemIndex == 0) {
                     if (route == SearchWorkspaceRoute.SEARCH_RESULTS) {
-                      appState.submitSearch(filterState.toBilibiliSearchOptions())
+                      appState.submitSearch(filterState)
                     } else {
                       appState.refreshRecommendations()
                     }
@@ -376,6 +375,11 @@ private fun CenterContentWorkspace(
                 palette = palette,
                 onSelect = selectRecommendation,
                 onToggleLayout = { isGridView = !isGridView },
+                onRetryPagination = {
+                  if (state.nextCursor != null) appState.loadNextPage(retryFailed = true)
+                  else if (state.isShowingSearchResults) appState.submitSearch()
+                  else appState.refreshRecommendations()
+                },
                 localFilter = if (route == SearchWorkspaceRoute.RECOMMENDATIONS) filterState else null,
                 modifier = Modifier.fillMaxSize(),
             )
@@ -389,6 +393,7 @@ private fun CenterContentWorkspace(
             ) {
               SearchDiscoveryContent(
                   workspace = state.searchWorkspace,
+                  showSuggestions = appState.supports(PlatformFeature.HOT_SEARCH),
                   style = panelStyle,
                   onSelectHistory = appState::selectSearchHistory,
                   onRemoveHistory = appState::removeSearchHistory,
@@ -421,6 +426,10 @@ private fun CenterWorkspaceHeader(
       SearchWorkspaceRoute.RECOMMENDATIONS -> Unit
       SearchWorkspaceRoute.SEARCH_EMPTY,
       SearchWorkspaceRoute.SEARCH_RESULTS -> {
+        if (!appState.supports(PlatformFeature.SEARCH)) {
+          Text("当前平台不支持搜索", color = style.secondaryText)
+          return@Row
+        }
         val inputHandle = remember { InputFieldHandle() }
         Icon(Icons.Default.Search, contentDescription = null, tint = style.secondaryText)
         Surface(
@@ -479,6 +488,7 @@ private fun CenterWorkspaceHeader(
 @Composable
 private fun SearchDiscoveryContent(
     workspace: SearchWorkspaceState,
+    showSuggestions: Boolean,
     style: WorkbenchPanelStyle,
     onSelectHistory: (String) -> Unit,
     onRemoveHistory: (String) -> Unit,
@@ -522,6 +532,7 @@ private fun SearchDiscoveryContent(
         }
       }
     }
+    if (!showSuggestions) return@Column
     SearchDiscoverySectionHeader(
         title = stringResource(R.string.search_recommendations),
         action = stringResource(R.string.search_refresh),
@@ -574,6 +585,7 @@ internal fun VideoListPanel(
     palette: CinemaPalette,
     onSelect: (Recommendation) -> Unit,
     onToggleLayout: () -> Unit,
+    onRetryPagination: () -> Unit = {},
     localFilter: VideoListFilterState? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -586,13 +598,18 @@ internal fun VideoListPanel(
             modifier = modifier,
         )
     recommendations.isEmpty() && state.error != null ->
-        Text(state.error, color = palette.composeColor(CinemaColorRole.DANGER), modifier = modifier)
+        Column(modifier = modifier) {
+          Text(state.error, color = palette.composeColor(CinemaColorRole.DANGER))
+          if (state.paginationError != null || state.paginationPaused) PaginationStatus(state, palette, onRetryPagination)
+        }
     recommendations.isEmpty() ->
-        Text(
-            if (state.isShowingSearchResults) stringResource(R.string.list_no_results) else stringResource(R.string.list_no_recommendations),
-            color = style.text,
-            modifier = modifier,
-        )
+        Column(modifier = modifier) {
+          Text(
+              if (state.isShowingSearchResults) stringResource(R.string.list_no_results) else stringResource(R.string.list_no_recommendations),
+              color = style.text,
+          )
+          if (state.paginationPaused || state.paginationError != null) PaginationStatus(state, palette, onRetryPagination)
+        }
     isGridView ->
         LazyVerticalGrid(
             columns = GridCells.Fixed(CENTER_VIDEO_GRID_COLUMNS),
@@ -601,7 +618,7 @@ internal fun VideoListPanel(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-          items(recommendations, key = { it.videoId }) { recommendation ->
+          items(recommendations, key = { it.identity.stableKey }) { recommendation ->
             RecommendationCard(
                 recommendation = recommendation,
                 thumbnailState = thumbnailStates[normalizedThumbnailUrl(recommendation.coverUrl)],
@@ -610,7 +627,7 @@ internal fun VideoListPanel(
             )
           }
           item(key = "pagination-status", span = { GridItemSpan(maxLineSpan) }) {
-            PaginationStatus(state, palette)
+            PaginationStatus(state, palette, onRetryPagination)
           }
         }
     else ->
@@ -619,7 +636,7 @@ internal fun VideoListPanel(
             modifier = modifier,
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-          items(recommendations, key = { it.videoId }) { recommendation ->
+          items(recommendations, key = { it.identity.stableKey }) { recommendation ->
             RecommendationRow(
                 recommendation = recommendation,
                 thumbnailState = thumbnailStates[normalizedThumbnailUrl(recommendation.coverUrl)],
@@ -627,13 +644,13 @@ internal fun VideoListPanel(
                 onClick = { onSelect(recommendation) },
             )
           }
-          item(key = "pagination-status") { PaginationStatus(state, palette) }
+          item(key = "pagination-status") { PaginationStatus(state, palette, onRetryPagination) }
         }
   }
 }
 
 @Composable
-private fun PaginationStatus(state: ViriViriUiState, palette: CinemaPalette) {
+private fun PaginationStatus(state: ViriViriUiState, palette: CinemaPalette, onRetryPagination: () -> Unit) {
   when {
     state.isLoadingNextPage ->
         Text(
@@ -641,6 +658,17 @@ private fun PaginationStatus(state: ViriViriUiState, palette: CinemaPalette) {
             color = palette.composeColor(CinemaColorRole.SECONDARY_TEXT),
             modifier = Modifier.padding(8.dp),
         )
+    state.paginationError != null || state.paginationPaused ->
+        Column(modifier = Modifier.padding(8.dp)) {
+          Text(
+              state.paginationError ?: "此页没有新增视频，自动加载已暂停",
+              color = palette.composeColor(CinemaColorRole.SECONDARY_TEXT),
+          )
+          TextButton(onClick = onRetryPagination) {
+            Text(if (state.paginationPaused) "继续加载" else stringResource(R.string.retry),
+                color = palette.composeColor(CinemaColorRole.NORMAL_TEXT))
+          }
+        }
     state.error != null ->
         Text(
             state.error,

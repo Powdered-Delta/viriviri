@@ -11,8 +11,11 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 
 /** Reference-counted visible avatar requests reuse thumbnail decoding and bounded cache behavior. */
-internal class AvatarImageLoader(private val scope: CoroutineScope) {
-  private val repository = ThumbnailRepository(maxEntries = 24)
+internal class AvatarImageLoader(
+    private val scope: CoroutineScope,
+    requestHeaders: () -> Map<String, String> = { emptyMap() },
+) {
+  private val repository = ThumbnailRepository(maxEntries = 24, requestHeaders = requestHeaders)
   private val downloads = Semaphore(4)
   private class Request(var refs: Int = 1, var job: Job? = null)
   private val requests = mutableMapOf<String, Request>()

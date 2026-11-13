@@ -18,7 +18,7 @@ internal fun VideoMetadata(app: ViriViriAppState, palette: CinemaPalette) {
   val context by app.videoContext.collectAsState()
   val selected = ui.selected ?: return
   val style = WorkbenchPanelStyle.fromPalette(palette)
-  val details = context.takeIf { it.videoId == selected.videoId && it.detailsLoaded }?.details
+  val details = context.takeIf { it.identity == selected.identity && it.detailsLoaded }?.details
   val date = details?.publishedAt ?: selected.publishedAtEpochSeconds?.takeIf { it > 0 && it <= Long.MAX_VALUE / 1000 }
   val metrics = listOfNotNull(
       (details?.views ?: selected.viewCount)?.let { "${detailCount(it)} 播放" },

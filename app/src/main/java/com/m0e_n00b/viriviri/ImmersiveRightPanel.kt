@@ -32,20 +32,21 @@ internal fun ImmersiveRightPanel(appState: ViriViriAppState) {
   val thumbnails by appState.thumbnailStates.collectAsState()
   val selected = state.selected
   // Keep a proven same-BV default during retries; initial loading/failure cannot imply empty.
-  val detailsKnown = selected != null && context.videoId == selected.videoId && context.detailsLoaded
+  val detailsKnown = selected != null && context.identity == selected.identity && context.detailsLoaded
   val hasCollectionContent = context.details.parts.size > 1 ||
       context.details.sections.any { it.videos.isNotEmpty() }
-  var tabSelection by rememberSaveable(selected?.videoId) { mutableStateOf<Int?>(null) }
+  var tabSelection by rememberSaveable(selected?.identity) { mutableStateOf<Int?>(null) }
   // A user's explicit tab choice wins; another video gets its own data-derived default.
-  val tab = tabSelection ?: if (detailsKnown && !hasCollectionContent) 1 else 0
-  val collectionScroll = rememberSaveable(selected?.videoId, saver = LazyListState.Saver) { LazyListState() }
-  val relatedScroll = rememberSaveable(selected?.videoId, saver = LazyListState.Saver) { LazyListState() }
+  val tab = tabSelection ?: if (appState.supports(PlatformFeature.RELATED) && (!appState.supports(PlatformFeature.DETAILS) || (detailsKnown && !hasCollectionContent))) 1 else 0
+  val collectionScroll = rememberSaveable(selected?.identity, saver = LazyListState.Saver) { LazyListState() }
+  val relatedScroll = rememberSaveable(selected?.identity, saver = LazyListState.Saver) { LazyListState() }
   val style = DefaultWorkbenchPanelStyle
   WorkbenchPanelShell(style = style) {
     TabRow(selectedTabIndex = tab, backgroundColor = style.background, contentColor = style.accent) {
       listOf("合集", "相关视频").forEachIndexed { index, label ->
-        Tab(selected = tab == index, onClick = { tabSelection = index }, modifier = Modifier.height(40.dp)) {
-          Text(label, color = if (tab == index) style.accent else style.secondaryText, fontSize = 14.sp)
+        val supported = appState.supports(if (index == 0) PlatformFeature.DETAILS else PlatformFeature.RELATED)
+        Tab(selected = tab == index, enabled = supported, onClick = { if (supported) tabSelection = index }, modifier = Modifier.height(40.dp)) {
+          Text(if (supported) label else "$label（不支持）", color = if (tab == index) style.accent else style.secondaryText, fontSize = 14.sp)
         }
       }
     }
@@ -65,7 +66,9 @@ internal fun ImmersiveRightPanel(appState: ViriViriAppState) {
                   retry = if (state.isResolvingPlayback) null else appState::retrySelectedVideo)
             }
           }
-          if (context.videoId != selected.videoId) {
+          if (!appState.supports(if (tab == 0) PlatformFeature.DETAILS else PlatformFeature.RELATED)) {
+            item { ContextStatus(if (tab == 0) "当前平台不支持详情和选集" else "当前平台不支持相关视频") }
+          } else if (context.identity != selected.identity) {
             item { ContextStatus("正在加载…") }
           } else if (tab == 0) {
             if (context.loadingDetails) item("loading") { ContextStatus("正在加载选集…") }
@@ -74,14 +77,14 @@ internal fun ImmersiveRightPanel(appState: ViriViriAppState) {
             }
             if (context.details.parts.size > 1) {
               item("parts-title") { ContextSectionTitle("分P · ${context.details.parts.size}") }
-              items(context.details.parts, key = { "part:${it.contentId}" }) { part ->
+              items(context.details.parts, key = { "part:${it.identity.stableKey}" }) { part ->
                 RequestContextThumbnail(appState, selected.coverUrl, thumbnails)
                 ContextVideoRow(
                     title = "P${part.number}  ${part.title}", duration = part.durationSeconds,
                     thumbnail = thumbnails[normalizedThumbnailUrl(selected.coverUrl)],
                     selected = selected.matchesPart(part),
                     onRetryThumbnail = { appState.requestThumbnail(selected.coverUrl, retryFailed = true) },
-                    onClick = { appState.selectContextPart(part.contentId) })
+                    onClick = { appState.selectContextPart(part.identity, selected.identity) })
               }
             }
             context.details.collectionTitle?.let { title ->
@@ -93,12 +96,12 @@ internal fun ImmersiveRightPanel(appState: ViriViriAppState) {
               if (context.details.sections.size > 1 && section.title.isNotBlank()) {
                 item("section:$index") { ContextSectionTitle("${section.title} · ${section.videos.size}集") }
               }
-              items(section.videos, key = { "collection:$index:${it.videoId}" }) { video ->
+              items(section.videos, key = { "collection:$index:${it.identity.stableKey}" }) { video ->
                 RequestContextThumbnail(appState, video.coverUrl, thumbnails)
                 ContextRecommendationRow(video, thumbnails[normalizedThumbnailUrl(video.coverUrl)],
-                    selected = selected.videoId == video.videoId,
+                    selected = selected.identity == video.identity,
                     onRetryThumbnail = { appState.requestThumbnail(video.coverUrl, retryFailed = true) }) {
-                  appState.selectContextVideo(video)
+                  appState.selectContextVideo(video, selected.identity)
                 }
               }
             }
@@ -111,11 +114,11 @@ internal fun ImmersiveRightPanel(appState: ViriViriAppState) {
             context.relatedError?.let { error ->
               item("error") { ContextStatus(error, appState::retryVideoContext) }
             }
-            items(context.related, key = { it.videoId }) { video ->
+            items(context.related, key = { it.identity.stableKey }) { video ->
               RequestContextThumbnail(appState, video.coverUrl, thumbnails)
               ContextRecommendationRow(video, thumbnails[normalizedThumbnailUrl(video.coverUrl)],
                   onRetryThumbnail = { appState.requestThumbnail(video.coverUrl, retryFailed = true) }) {
-                appState.selectContextVideo(video)
+                appState.selectContextVideo(video, selected.identity)
               }
             }
             if (!context.loadingRelated && context.relatedError == null && context.related.isEmpty()) {

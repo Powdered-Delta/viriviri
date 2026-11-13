@@ -38,14 +38,18 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 
 @Composable
 internal fun EngagementScreen(app: ViriViriAppState, palette: CinemaPalette) {
-  val s by app.engagement.state.collectAsState()
   val controller = app.engagement
+  if (!app.supports(PlatformFeature.LEGACY_INTERACTIONS) || controller == null) {
+    Text("当前平台不支持评论互动")
+    return
+  }
+  val s by controller.state.collectAsState()
   val style = WorkbenchPanelStyle.fromPalette(palette)
   val lifecycle = LocalLifecycleOwner.current.lifecycle
   val id = s.identity
   val ui by app.state.collectAsState()
-  val selectedVideoId = ui.selected?.videoId
-  key(id, s.window, s.mode) {
+  val mediaIdentity = ui.selected?.identity
+  key(id, mediaIdentity, s.window, s.mode) {
     val window = s.window
     val list = rememberLazyListState()
     var lease by remember { mutableStateOf<EngagementView?>(null) }
@@ -55,7 +59,7 @@ internal fun EngagementScreen(app: ViriViriAppState, palette: CinemaPalette) {
     var composerExpanded by remember { mutableStateOf(false) }
     var input by remember { mutableStateOf(TextFieldValue(s.draft)) }
     LaunchedEffect(s.draft) { if (input.text != s.draft) input = TextFieldValue(s.draft) }
-    DisposableEffect(id, window, lifecycle) {
+    DisposableEffect(id, mediaIdentity, window, lifecycle) {
       fun release() {
         handle.dismiss()
         input = input.copy(composition = null)
@@ -70,7 +74,7 @@ internal fun EngagementScreen(app: ViriViriAppState, palette: CinemaPalette) {
         if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
           if (lease == null && id != null) lease = controller.claim(id) {
             lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && app.state.value.engagementOpen &&
-                app.state.value.selected?.videoId == id.videoId && !app.state.value.accountOpen && !app.state.value.profileOpen
+                mediaIdentity != null && app.currentLegacyMedia(id.videoId) == mediaIdentity && !app.state.value.accountOpen && !app.state.value.profileOpen
           }
         } else release()
       }
@@ -107,7 +111,7 @@ internal fun EngagementScreen(app: ViriViriAppState, palette: CinemaPalette) {
       if (app.imageViewer.state.value.source != null) {
         action { app.closeImageViewer() }
       } else {
-        if (id == null && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) app.closeUnavailableEngagement(selectedVideoId)
+        if (id == null && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) app.closeUnavailableEngagement(mediaIdentity)
         action { value ->
           controller.saveScroll(value, window, ListScrollPosition(list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset))
           handle.dismiss()
@@ -142,7 +146,7 @@ internal fun EngagementScreen(app: ViriViriAppState, palette: CinemaPalette) {
                 Column {
                   s.root?.let { root ->
                     Text(root.name, color = style.text)
-                    CommentBody(root, app, palette, id?.videoId) { picture -> action { app.openCommentImage(it, root, picture) } }
+                    CommentBody(root, app, palette, mediaIdentity?.takeIf { it.videoId == id?.videoId }) { picture -> action { app.openCommentImage(it, root, picture) } }
                     CommentActions(root, s, active != null, style,
                         onLike = { action { controller.likeComment(it, root) } },
                         onReply = { action { controller.reply(it, root); composerExpanded = true } },
@@ -160,7 +164,7 @@ internal fun EngagementScreen(app: ViriViriAppState, palette: CinemaPalette) {
                       comment.created?.let { created -> Text(java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.CHINA).format(java.util.Date(created * 1000)), color = style.secondaryText) }
                     }
                   }
-                  CommentBody(comment, app, palette, id?.videoId) { picture -> action { app.openCommentImage(it, comment, picture) } }
+                  CommentBody(comment, app, palette, mediaIdentity?.takeIf { it.videoId == id?.videoId }) { picture -> action { app.openCommentImage(it, comment, picture) } }
                   CommentActions(comment, s, active != null, style,
                       onLike = { action { controller.likeComment(it, comment) } },
                       onReply = { action { controller.reply(it, comment); composerExpanded = true } },
@@ -173,7 +177,7 @@ internal fun EngagementScreen(app: ViriViriAppState, palette: CinemaPalette) {
                         TextButton(enabled = active != null, onClick = { action { controller.thread(it, comment) } }) {
                           Text(if (parent != null) "${child.name} 回复 ${parent.name}" else child.name, color = style.text)
                         }
-                        VideoRichText(child.text, app, palette, id?.videoId, emotes = child.emotes, maxLines = 2,
+                        VideoRichText(child.text, app, palette, mediaIdentity?.takeIf { it.videoId == id?.videoId }, emotes = child.emotes, maxLines = 2,
                             onOpen = { action { controller.thread(it, comment) } })
                         if (child.pictures.isNotEmpty()) Text("含图片 · 进入楼中楼查看", color = style.secondaryText)
                       }

@@ -5,7 +5,11 @@ import android.app.Application
 class ViriViriApplication : Application() {
   override fun onCreate() {
     super.onCreate()
-    appState = ViriViriAppState(applicationContext)
+    val services = BuiltInPlatforms.load(
+        openConfiguration = { assets.open(PlatformConfigurationLoader.ASSET_PATH) },
+        developmentBuild = BuildConfig.DEBUG,
+    )
+    appState = ViriViriAppState(applicationContext, services = services)
   }
 
   override fun onTerminate() {

@@ -17,8 +17,11 @@ import com.m0e_n00b.spatialworkbench.core.CinemaPalette
 /** Profile action only. Caller provides a live UID/route predicate for final protocol admission. */
 @Composable
 internal fun FollowButton(app: ViriViriAppState, uid: Long, palette: CinemaPalette, admitted: () -> Boolean) {
-  val account by app.accountController.state.collectAsState()
-  val states by app.follows.states.collectAsState()
+  if (!app.supports(PlatformFeature.LEGACY_INTERACTIONS)) return
+  val accountController = app.accountController ?: return
+  val follows = app.follows ?: return
+  val account by accountController.state.collectAsState()
+  val states by follows.states.collectAsState()
   val lifecycle = LocalLifecycleOwner.current.lifecycle
   val style = WorkbenchPanelStyle.fromPalette(palette)
   val actor = account.account?.uid
@@ -32,7 +35,7 @@ internal fun FollowButton(app: ViriViriAppState, uid: Long, palette: CinemaPalet
       var release: (() -> Unit)? = null
       fun sync() {
         if (key != null && allowed && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-          if (release == null) release = app.follows.acquire(key)
+          if (release == null) release = follows.acquire(key)
         } else { release?.invoke(); release = null }
       }
       val observer = LifecycleEventObserver { _, _ -> sync() }
@@ -47,7 +50,7 @@ internal fun FollowButton(app: ViriViriAppState, uid: Long, palette: CinemaPalet
             if (active()) {
               if (actor == null) app.openAccountWorkspace()
               else if (value?.following == true) confirm = true
-              else if (key != null) app.follows.change(key, true) { active() }
+              else if (key != null) follows.change(key, true) { active() }
             }
           }, colors = ButtonDefaults.buttonColors(backgroundColor = style.accent, contentColor = style.accentContent)) {
         Icon(if (value?.following == true) Icons.Default.Check else Icons.Default.PersonAdd, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -56,13 +59,13 @@ internal fun FollowButton(app: ViriViriAppState, uid: Long, palette: CinemaPalet
           value.attribute == 128 -> "已拉黑"; value.uncertain -> "关系待同步"; value.following -> if (value.attribute == 6) "已互关" else "已关注"; else -> "关注" })
       }
       if (confirm && key != null) Row {
-        TextButton(onClick = { if (active()) { confirm = false; app.follows.change(key, false) { active() } } }) { Text("确认取消关注", color = style.text) }
+        TextButton(onClick = { if (active()) { confirm = false; follows.change(key, false) { active() } } }) { Text("确认取消关注", color = style.text) }
         TextButton(onClick = { confirm = false }) { Text("保留关注", color = style.text) }
       }
       value?.message?.let { Text(it, color = style.secondaryText) }
       value?.error?.let { Text(it, color = style.secondaryText) }
       if (key != null && (value?.error != null || value?.uncertain == true)) TextButton(enabled = value?.busy != true && value?.loading != true,
-          onClick = { if (active()) app.follows.refresh(key) }) { Text("重试读取关注状态", color = style.text) }
+          onClick = { if (active()) follows.refresh(key) }) { Text("重试读取关注状态", color = style.text) }
     }
   }
 }

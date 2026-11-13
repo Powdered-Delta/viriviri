@@ -40,6 +40,7 @@ private val navigationContent = Color(0xFFF1F4F7)
 
 @Composable
 fun GlobalNavigation(isMrModeDefault: Boolean) {
+  val appState = ViriViriApplication.appState
   val (isMrMode, setMrMode) = remember { mutableStateOf(isMrModeDefault) }
 
   Column(
@@ -65,12 +66,12 @@ fun GlobalNavigation(isMrModeDefault: Boolean) {
         Text(stringResource(R.string.nav_brand), fontSize = 11.sp)
       }
       Spacer(Modifier.weight(1f))
-      IconButton(onClick = {
+      if (appState.supports(PlatformFeature.SEARCH)) IconButton(onClick = {
         SpatialActivityManager.executeOnVrActivity<SpatialVideoSampleActivity> { it.openSearchCanvas() }
       }) {
         Icon(Icons.Default.Search, contentDescription = stringResource(R.string.nav_search), tint = navigationContent)
       }
-      IconButton(onClick = {
+      if (appState.supports(PlatformFeature.LEGACY_ACCOUNT) && appState.accountController != null) IconButton(onClick = {
         SpatialActivityManager.executeOnVrActivity<SpatialVideoSampleActivity> { it.openOwnProfileCanvas() }
       }) {
         Icon(Icons.Default.Person, contentDescription = "我的主页", tint = navigationContent)

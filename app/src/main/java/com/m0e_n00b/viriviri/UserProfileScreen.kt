@@ -73,19 +73,19 @@ internal fun UserAvatar(appState: ViriViriAppState, url: String?, name: String?,
 @Composable
 internal fun CreatorProfileEntry(appState: ViriViriAppState, palette: CinemaPalette = CinemaPalette.DARK,
     onOpen: (() -> Unit)? = null) {
+  if (!appState.supports(PlatformFeature.CREATOR_PROFILES)) return
   val state by appState.state.collectAsState()
   val context by appState.videoContext.collectAsState()
   val selected = state.selected
-  val creator = context.takeIf { it.videoId == selected?.videoId }?.details?.creator
-      ?: selected?.authorUid?.let { UserProfile(it, selected.authorName, selected.authorAvatarUrl) }
+  val creator = context.takeIf { it.identity == selected?.identity }?.details?.creator
+      ?: selected?.creatorIdentity?.let { CreatorProfile(it, selected.authorName, selected.authorAvatarUrl) }
   val style = WorkbenchPanelStyle.fromPalette(palette)
   Column(Modifier.fillMaxWidth().padding(8.dp)) {
     Row(Modifier.fillMaxWidth().clickable(enabled = creator != null) {
-      // A queued tap belongs to the displayed BV/creator, never a newly selected video.
       val latest = appState.state.value.selected
-      val latestCreator = appState.videoContext.value.takeIf { it.videoId == latest?.videoId }?.details?.creator
-          ?: latest?.authorUid?.let { UserProfile(it, latest.authorName, latest.authorAvatarUrl) }
-      if (selected?.videoId == latest?.videoId && creator?.uid == latestCreator?.uid) {
+      val latestCreator = appState.videoContext.value.takeIf { it.identity == latest?.identity }?.details?.creator
+          ?: latest?.creatorIdentity?.let { CreatorProfile(it, latest.authorName, latest.authorAvatarUrl) }
+      if (selected?.identity == latest?.identity && creator?.identity == latestCreator?.identity) {
         if (onOpen != null) onOpen() else appState.openSelectedCreator()
       }
     }.padding(8.dp), verticalAlignment = Alignment.CenterVertically,
@@ -93,20 +93,22 @@ internal fun CreatorProfileEntry(appState: ViriViriAppState, palette: CinemaPale
       UserAvatar(appState, creator?.avatarUrl, creator?.name ?: selected?.authorName, palette)
       Column {
         Text(creator?.name ?: selected?.authorName ?: "未知作者", color = style.text)
-        Text(if (creator != null) "查看 UP 主页" else if (context.loadingDetails) "正在加载 UP 信息…" else "UP 信息暂不可用",
+        Text(if (creator != null) "查看作者主页" else if (context.loadingDetails) "正在加载作者信息…" else "作者信息暂不可用",
             color = style.secondaryText)
       }
     }
     creator?.let { displayed ->
-      FollowButton(appState, displayed.uid, palette) {
-        val current = appState.state.value
-        val latest = current.selected
-        val currentCreator = appState.videoContext.value.takeIf { it.videoId == latest?.videoId }?.details?.creator?.uid ?: latest?.authorUid
-        !current.profileOpen && !current.accountOpen && !current.engagementOpen && latest?.videoId == selected?.videoId && currentCreator == displayed.uid
+      appState.legacyCreatorUid(displayed.identity)?.let { uid ->
+        FollowButton(appState, uid, palette) {
+          val current = appState.state.value
+          val latest = current.selected
+          val currentCreator = appState.videoContext.value.takeIf { it.identity == latest?.identity }?.details?.creator?.identity ?: latest?.creatorIdentity
+          !current.profileOpen && !current.accountOpen && !current.engagementOpen && latest?.identity == selected?.identity && currentCreator == displayed.identity
+        }
       }
     }
-    if (creator == null && context.detailsError != null) {
-      TextButton(onClick = appState::retryVideoContext) { Text("重试 UP 信息", color = style.text) }
+    if (creator == null && context.detailsError != null && appState.supports(PlatformFeature.DETAILS)) {
+      TextButton(onClick = appState::retryVideoContext) { Text("重试作者信息", color = style.text) }
     }
   }
 }
@@ -114,8 +116,13 @@ internal fun CreatorProfileEntry(appState: ViriViriAppState, palette: CinemaPale
 @Composable
 internal fun UserProfileScreen(appState: ViriViriAppState, palette: CinemaPalette,
     onVideoSelected: (() -> Unit)? = null) {
+  if (!appState.supports(PlatformFeature.CREATOR_PROFILES)) {
+    Text("当前平台不支持作者主页")
+    return
+  }
   val state by appState.userProfiles.state.collectAsState()
-  val account by appState.accountController.state.collectAsState()
+  val account = appState.accountController?.state?.collectAsState()?.value
+  val legacyUid = state.creator?.let(appState::legacyCreatorUid)
   val style = WorkbenchPanelStyle.fromPalette(palette)
   val lifecycle = LocalLifecycleOwner.current.lifecycle
   val identity = state.identity
@@ -175,7 +182,7 @@ internal fun UserProfileScreen(appState: ViriViriAppState, palette: CinemaPalett
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
           TextButton(onClick = close) { Text("返回", color = style.text) }
           Text("用户主页", color = style.text, fontWeight = FontWeight.Bold)
-          if (account.account?.uid == state.uid) TextButton(onClick = {
+          if (legacyUid != null && account?.account?.uid == legacyUid) TextButton(onClick = {
             if (currentView != null && appState.userProfiles.isCurrentView(currentView)) {
               appState.userProfiles.saveScroll(currentView,
                   ListScrollPosition(list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset))
@@ -189,15 +196,15 @@ internal fun UserProfileScreen(appState: ViriViriAppState, palette: CinemaPalett
               Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 UserAvatar(appState, state.profile?.avatarUrl, state.profile?.name, palette, Modifier.size(72.dp))
                 Column {
-                  Text(state.profile?.name ?: "用户 ${state.uid}", color = style.text, fontWeight = FontWeight.Bold)
-                  Text("UID ${state.uid}", color = style.secondaryText)
+                  Text(state.profile?.name ?: "用户 ${state.creator?.creatorId.orEmpty()}", color = style.text, fontWeight = FontWeight.Bold)
+                  Text("ID ${state.creator?.creatorId.orEmpty()}", color = style.secondaryText)
                   state.profile?.level?.let { Text("等级 $it", color = style.secondaryText) }
                 }
               }
-              FollowButton(appState, state.uid, palette) {
+              if (legacyUid != null) FollowButton(appState, legacyUid, palette) {
                 val current = appState.state.value
                 current.profileOpen && !current.accountOpen && !current.engagementOpen &&
-                    appState.userProfiles.state.value.identity == identity && appState.userProfiles.state.value.uid == state.uid
+                    appState.userProfiles.state.value.identity == identity && appState.userProfiles.state.value.creator == state.creator
               }
               state.profile?.biography?.let { Text(it, color = style.text) }
               state.profile?.verification?.let { Text(it, color = style.secondaryText) }
@@ -209,13 +216,13 @@ internal fun UserProfileScreen(appState: ViriViriAppState, palette: CinemaPalett
                 TextButton(onClick = { currentView?.let(appState.userProfiles::retryProfile) }) { Text("重试资料", color = style.text) }
               }
               Text("视频投稿", color = style.text, fontWeight = FontWeight.Bold)
-              if (state.firstPage > 1) TextButton(onClick = { currentView?.let(appState.userProfiles::loadPrevious) },
-                  enabled = !state.loadingUploads && !state.uploadsPaused && state.uploadsError == null) {
-                Text("加载前一页（当前从第 ${state.firstPage} 页开始）", color = style.text)
+              if (state.firstPage > 1) TextButton(onClick = { currentView?.let { if (state.canLoadPrevious) appState.userProfiles.loadPrevious(it) else appState.userProfiles.loadFirstPage(it) } },
+                  enabled = currentView != null && !state.loadingUploads && !state.uploadsPaused && state.uploadsError == null) {
+                Text(if (state.canLoadPrevious) "加载前一页（当前从第 ${state.firstPage} 页开始）" else "更早游标已释放，返回第一页", color = style.text)
               }
             }
           }
-          items(state.videos, key = { it.videoId }) { video ->
+          items(state.videos, key = { it.identity.stableKey }) { video ->
             ProfileUploadRow(video, appState, palette) {
               if (currentView != null && appState.selectProfileVideo(currentView, video,
                   ListScrollPosition(list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset))) {
@@ -237,6 +244,12 @@ internal fun UserProfileScreen(appState: ViriViriAppState, palette: CinemaPalett
               } else if (state.videos.isEmpty() && !state.hasMore) Text("暂无可播放的视频投稿", color = style.secondaryText)
               else if (state.hasMore) TextButton(onClick = { currentView?.let(appState.userProfiles::loadMore) }) { Text("加载更多", color = style.text) }
               else Text("已到最后一页", color = style.secondaryText)
+              if (state.uploadsError != null || state.uploadsPaused) {
+                TextButton(onClick = { currentView?.let(appState.userProfiles::loadFirstPage) },
+                    enabled = currentView != null && !state.loadingUploads) {
+                  Text("重新加载第一页", color = style.text)
+                }
+              }
               if (state.pages.size >= 5) Text("保留最近浏览的 5 页；可加载前一页或继续浏览。", color = style.secondaryText)
             }
           }

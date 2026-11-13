@@ -25,7 +25,11 @@ internal data class ImageViewerState(val token: Long = 0, val source: ImageSourc
 internal data class ImageViewerLease(val token: Long, val host: Long)
 
 /** One current original, no history. No account credentials, comment state, Surface or player. */
-internal class ImageViewerController(private val context: Context, private val scope: CoroutineScope) {
+internal class ImageViewerController(
+    private val context: Context,
+    private val scope: CoroutineScope,
+    private val requestHeaders: () -> Map<String, String> = { emptyMap() },
+) {
   private val mutable = MutableStateFlow(ImageViewerState())
   val state = mutable.asStateFlow()
   private var sequence = 0L
@@ -107,7 +111,7 @@ internal class ImageViewerController(private val context: Context, private val s
         var decoded: ViewerImage? = null
         try {
           // Keep ownership outside runInterruptible: cancellation can discard its return value.
-          runInterruptible(Dispatchers.IO) { decoded = loadOriginalImage(source.url) }
+          runInterruptible(Dispatchers.IO) { decoded = loadOriginalImage(source.url, requestHeaders()) }
           ensureActive()
           if (state.value.token == token) {
             mutable.value = state.value.copy(image = decoded, loading = false)
@@ -153,7 +157,7 @@ internal class ImageViewerController(private val context: Context, private val s
 }
 
 /** Original-source bytes are bounded independently from thumbnail decoding. */
-private fun loadOriginalImage(raw: String): ViewerImage {
+private fun loadOriginalImage(raw: String, headers: Map<String, String>): ViewerImage {
   var url = URL(normalizedThumbnailUrl(raw) ?: throw IOException("无效图片地址"))
   var bytes: ByteArray? = null
   repeat(6) {
@@ -165,7 +169,7 @@ private fun loadOriginalImage(raw: String): ViewerImage {
       connection.connectTimeout = 8000; connection.readTimeout = 12000
       connection.instanceFollowRedirects = false
       connection.setRequestProperty("User-Agent", "ViriViri/0.1")
-      connection.setRequestProperty("Referer", "https://www.bilibili.com/")
+      headers.forEach { (name, value) -> connection.setRequestProperty(name, value) }
       val code = connection.responseCode
       if (code in listOf(301, 302, 303, 307, 308)) {
         url = URL(url, connection.getHeaderField("Location") ?: throw IOException("图片跳转地址缺失"))

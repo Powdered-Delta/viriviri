@@ -34,7 +34,7 @@ internal fun ImmersiveLeftPanel(
     onOpenEngagement: ((EngagementIdentity, EngagementMode) -> Unit)? = null,
 ) {
   val state by appState.state.collectAsState()
-  val detailScroll = androidx.compose.runtime.remember(state.selected?.videoId) { androidx.compose.foundation.ScrollState(0) }
+  val detailScroll = androidx.compose.runtime.remember(state.selected?.identity) { androidx.compose.foundation.ScrollState(0) }
   if (state.engagementOpen && !state.accountOpen && !state.profileOpen) {
     EngagementScreen(appState, palette)
   } else {
@@ -55,7 +55,8 @@ private fun ImmersiveVideoDetailPanel(
     detailScroll: androidx.compose.foundation.ScrollState,
 ) {
   val style = WorkbenchPanelStyle.fromPalette(palette)
-  val engagement by appState.engagement.state.collectAsState()
+  val controller = appState.engagement
+  val engagement = controller?.state?.collectAsState()?.value
   val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
 
   Box(modifier = Modifier.fillMaxSize()) {
@@ -78,14 +79,17 @@ private fun ImmersiveVideoDetailPanel(
           VideoDescription(appState, palette)
         }
       }
-      WorkbenchFooterAction(label = stringResource(R.string.detail_comments), icon = Icons.AutoMirrored.Filled.Comment, style = style,
-          onClick = {
-            val id = engagement.identity
-            if (id != null && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) && appState.engagement.state.value.identity == id) {
-              if (onOpenEngagement != null) onOpenEngagement(id, EngagementMode.COMMENTS)
-              else appState.openEngagement(id, EngagementMode.COMMENTS)
-            }
-          })
+      if (controller != null && appState.supports(PlatformFeature.LEGACY_INTERACTIONS)) {
+        WorkbenchFooterAction(label = stringResource(R.string.detail_comments), icon = Icons.AutoMirrored.Filled.Comment, style = style,
+            onClick = {
+              val id = engagement?.identity
+              if (id != null && appState.currentLegacyMedia(id.videoId) == selected?.identity &&
+                  lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) && controller.state.value.identity == id) {
+                if (onOpenEngagement != null) onOpenEngagement(id, EngagementMode.COMMENTS)
+                else appState.openEngagement(id, EngagementMode.COMMENTS)
+              }
+            })
+      }
     }
   }
 }

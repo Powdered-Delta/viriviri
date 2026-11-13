@@ -26,19 +26,6 @@ data class VideoListFilterState(
     val date: VideoListDateFilter = VideoListDateFilter.ANY,
     val duration: VideoListDurationFilter = VideoListDurationFilter.ANY,
 ) {
-  fun toBilibiliSearchOptions(): BilibiliSearchOptions =
-      BilibiliSearchOptions(
-          order =
-              when (sort) {
-                VideoListSort.COMPREHENSIVE -> "totalrank"
-                VideoListSort.LATEST -> "pubdate"
-                VideoListSort.DANMAKU -> "dm"
-                VideoListSort.FAVORITES -> "stow"
-              },
-          pubdate = date.takeIf { it != VideoListDateFilter.ANY }?.ordinal,
-          duration = duration.takeIf { it != VideoListDurationFilter.ANY }?.ordinal,
-      )
-
   fun filterRecommendations(
       recommendations: List<Recommendation>,
       nowEpochSeconds: Long = System.currentTimeMillis() / 1_000L,

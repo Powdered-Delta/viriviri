@@ -19,6 +19,10 @@ import com.m0e_n00b.spatialworkbench.core.CinemaPalette
 @Composable
 internal fun AccountScreen(appState: ViriViriAppState, palette: CinemaPalette, onBack: () -> Unit) {
   val controller = appState.accountController
+  if (!appState.supports(PlatformFeature.LEGACY_ACCOUNT) || controller == null) {
+    Text("当前平台不支持账号登录")
+    return
+  }
   val state by controller.state.collectAsState()
   val style = remember(palette) { WorkbenchPanelStyle.fromPalette(palette) }
   var method by remember { mutableStateOf(LoginPurpose.SMS) }

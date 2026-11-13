@@ -29,12 +29,12 @@ import com.m0e_n00b.spatialworkbench.core.CinemaPalette
 
 /** Shared description/comment renderer; callbacks carry the displayed media request, never a player. */
 @Composable
-internal fun VideoRichText(text: String, app: ViriViriAppState, palette: CinemaPalette, videoId: String?,
+internal fun VideoRichText(text: String, app: ViriViriAppState, palette: CinemaPalette, identity: MediaIdentity?,
     modifier: Modifier = Modifier, emotes: List<CommentEmote> = emptyList(), maxLines: Int = Int.MAX_VALUE,
     onTextLayout: (TextLayoutResult) -> Unit = {}, onOpen: (() -> Unit)? = null) {
   val style = WorkbenchPanelStyle.fromPalette(palette)
   val lifecycle = LocalLifecycleOwner.current.lifecycle
-  val target = app.textPlaybackTarget(videoId)
+  val target = app.textPlaybackTarget(identity)
   val times = remember(text) { videoTimeLinks(text) }
   val rendered = remember(text, emotes, times, style.accent) {
     buildAnnotatedString {
@@ -120,10 +120,10 @@ private fun ContentImage(app: ViriViriAppState, url: String, label: String, pale
 }
 
 @Composable
-internal fun CommentBody(comment: VideoComment, app: ViriViriAppState, palette: CinemaPalette, videoId: String?,
+internal fun CommentBody(comment: VideoComment, app: ViriViriAppState, palette: CinemaPalette, identity: MediaIdentity?,
     onOpenImage: (CommentPicture) -> Unit) {
   Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-    VideoRichText(comment.text, app, palette, videoId, emotes = comment.emotes)
+    VideoRichText(comment.text, app, palette, identity, emotes = comment.emotes)
     comment.pictures.forEachIndexed { index, picture ->
       val ratio = if (picture.width != null && picture.height != null) picture.width.toFloat() / picture.height else 16f / 9f
       Column(Modifier.fillMaxWidth()) {

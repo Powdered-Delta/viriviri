@@ -32,21 +32,23 @@ import com.m0e_n00b.spatialworkbench.core.CinemaPalette
 @Composable
 internal fun EngagementEntry(app: ViriViriAppState, palette: CinemaPalette,
     onOpen: ((EngagementIdentity, EngagementMode) -> Unit)? = null, includeComments: Boolean = true) {
-  val s by app.engagement.state.collectAsState()
+  if (!app.supports(PlatformFeature.LEGACY_INTERACTIONS)) return
+  val controller = app.engagement ?: return
+  val s by controller.state.collectAsState()
   val ui by app.state.collectAsState()
   val context by app.videoContext.collectAsState()
-  val controller = app.engagement
   val lifecycle = LocalLifecycleOwner.current.lifecycle
   val style = WorkbenchPanelStyle.fromPalette(palette)
   val id = s.identity
-  val allowed = !ui.engagementOpen && !ui.accountOpen && !ui.profileOpen && ui.selected?.videoId == id?.videoId
-  key(id) {
+  val mediaIdentity = ui.selected?.identity
+  val allowed = mediaIdentity != null && !ui.engagementOpen && !ui.accountOpen && !ui.profileOpen && app.currentLegacyMedia(id?.videoId) == mediaIdentity
+  key(id, mediaIdentity) {
     var sheet by remember { mutableStateOf<EngagementMode?>(null) }
     var amount by remember { mutableStateOf(1) }
     var withLike by remember { mutableStateOf(false) }
     var recovery by remember { mutableStateOf(false) }
     var lease by remember { mutableStateOf<EngagementView?>(null) }
-    DisposableEffect(id, lifecycle, allowed) {
+    DisposableEffect(id, mediaIdentity, lifecycle, allowed) {
       fun release() { lease?.let(controller::release); lease = null; sheet = null; recovery = false }
       fun sync() {
         if (allowed && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
@@ -54,7 +56,7 @@ internal fun EngagementEntry(app: ViriViriAppState, palette: CinemaPalette,
             // Re-read on every admission, including protocol preflight on the IO thread.
             // Do not wait for recomposition or the asynchronous identity binder to revoke old callbacks.
             val current = app.state.value
-            lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && current.selected?.videoId == id.videoId &&
+            lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && current.selected?.identity == mediaIdentity && app.currentLegacyMedia(id.videoId) == mediaIdentity &&
                 !current.engagementOpen && !current.accountOpen && !current.profileOpen
           }
         } else release()
@@ -98,11 +100,11 @@ internal fun EngagementEntry(app: ViriViriAppState, palette: CinemaPalette,
         }
       }
       if (id == null) {
-        val loading = context.videoId == ui.selected?.videoId && context.loadingDetails
+        val loading = context.identity == ui.selected?.identity && context.loadingDetails
         Text(if (loading) "互动信息加载中" else "视频详情未就绪，互动暂不可用", color = style.secondaryText)
         if (!loading && ui.selected != null) TextButton(onClick = {
           val current = app.state.value
-          if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && current.selected?.videoId == ui.selected?.videoId &&
+          if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && current.selected?.identity == ui.selected?.identity &&
               !current.engagementOpen && !current.accountOpen && !current.profileOpen) app.retryVideoContext()
         }) { Text("重试视频详情", color = style.text) }
       }

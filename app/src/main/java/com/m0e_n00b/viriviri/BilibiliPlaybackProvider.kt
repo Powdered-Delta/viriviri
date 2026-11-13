@@ -1,13 +1,6 @@
 package com.m0e_n00b.viriviri
 
-import android.net.Uri
 import android.util.Log
-import androidx.media3.common.MediaItem
-import androidx.media3.common.MimeTypes
-import androidx.media3.datasource.DefaultHttpDataSource
-import androidx.media3.exoplayer.source.MediaSource
-import androidx.media3.exoplayer.source.MergingMediaSource
-import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import com.m0e_n00b.spatialworkbench.core.DanmakuEvent
 import java.io.ByteArrayInputStream
 import java.net.HttpURLConnection
@@ -20,27 +13,6 @@ import java.util.zip.InflaterInputStream
 import org.json.JSONArray
 import org.json.JSONObject
 import com.m0e_n00b.spatialworkbench.core.ContentAccess
-
-data class Recommendation(
-    val videoId: String,
-    val title: String,
-    val authorName: String,
-    val coverUrl: String?,
-    val durationSeconds: Int?,
-    val viewCount: Long?,
-    val displayLabel: String?,
-    val videoUrl: String,
-    val access: ContentAccess = ContentAccess.STANDARD,
-    val likeCount: Long? = null,
-    val publishedAtEpochSeconds: Long? = null,
-    val danmakuCount: Long? = null,
-    val favoriteCount: Long? = null,
-    val contentId: Long? = null,
-    val partNumber: Int? = null,
-    val partTitle: String? = null,
-    val authorUid: Long? = null,
-    val authorAvatarUrl: String? = null,
-)
 
 internal fun recommendationAccess(
     isChargeableSeason: Boolean,
@@ -73,6 +45,8 @@ internal data class BilibiliSearchVideo(
     val isChargeableSeason: Boolean = false,
     val danmakuCount: Long = -1L,
     val favoriteCount: Long = -1L,
+    val authorUid: Long? = null,
+    val authorAvatarUrl: String? = null,
 )
 
 data class BilibiliSearchOptions(
@@ -81,11 +55,11 @@ data class BilibiliSearchOptions(
     val duration: Int? = null,
 )
 
-class PlaybackProviderException(message: String, cause: Throwable? = null) : Exception(message, cause)
-
 class BilibiliPlaybackProvider(
     private val apiBaseUrl: String = "https://api.bilibili.com",
     private val clockSeconds: () -> Long = { System.currentTimeMillis() / 1000L },
+    private val jsonTransport: ((String, Map<String, String>) -> JSONObject)? = null,
+    private val binaryTransport: ((String, Map<String, String>) -> ByteArray)? = null,
 ) {
   /** Supplied by the account owner. Never attached to media/CDN data sources. */
   internal var sessionCookieHeader: ((String) -> String?)? = null
@@ -101,6 +75,12 @@ class BilibiliPlaybackProvider(
 
     internal fun recommendationEndpointPath(): String = RECOMMENDATION_ENDPOINT_PATH
     internal fun videoSearchEndpointPath(): String = VIDEO_SEARCH_ENDPOINT_PATH
+
+    internal fun publicImageHeaders(): Map<String, String> = mapOf(
+        "Origin" to "https://www.bilibili.com",
+        "Referer" to "https://www.bilibili.com/",
+        "User-Agent" to USER_AGENT,
+    )
 
     internal fun recommendationPageUrl(apiBaseUrl: String, freshIndex: Int, pageSize: Int): String =
         "$apiBaseUrl$RECOMMENDATION_ENDPOINT_PATH" +
@@ -125,6 +105,7 @@ class BilibiliPlaybackProvider(
             )
         )?.copy(
             authorUid = item.optJSONObject("owner")?.optLong("mid")?.takeIf { it > 0 },
+            creatorId = item.optJSONObject("owner")?.optLong("mid")?.takeIf { it > 0 }?.toString(),
             authorAvatarUrl = item.optJSONObject("owner")?.profileText("face"),
         )
 
@@ -142,17 +123,20 @@ class BilibiliPlaybackProvider(
           danmakuCount = video.danmakuCount.takeIf { it >= 0 },
           favoriteCount = video.favoriteCount.takeIf { it >= 0 },
           displayLabel = video.displayLabel?.takeIf { it.isNotBlank() },
-          videoUrl = "https://www.bilibili.com/video/$bvid",
+          videoUrl = bilibiliVideoPageUrl(bvid),
+          platformId = BILIBILI_PLATFORM_ID,
           access = recommendationAccess(video.isChargeableSeason),
       )
     }
 
     internal fun mapVideoSearchResults(response: JSONObject): List<Recommendation> {
-      val results = response.optJSONObject("data")?.optJSONArray("result") ?: JSONArray()
+      val results = response.optJSONObject("data")?.optJSONArray("result")
+          ?: throw PlaybackProviderException("Bilibili returned invalid search results")
       return mapVideoSearchResults(
           buildList {
         for (index in 0 until results.length()) {
-          val result = results.optJSONObject(index) ?: continue
+          val result = results.optJSONObject(index)
+              ?: throw PlaybackProviderException("Bilibili returned invalid search results")
           add(
               BilibiliSearchVideo(
                   bvid = result.optString("bvid"),
@@ -165,6 +149,8 @@ class BilibiliPlaybackProvider(
                   isChargeableSeason = result.optBoolean("is_chargeable_season"),
                   danmakuCount = result.optLong("video_review", -1L),
                   favoriteCount = result.optLong("favorites", -1L),
+                  authorUid = result.optLong("mid").takeIf { it > 0 },
+                  authorAvatarUrl = result.profileText("upic"),
               )
           )
         }
@@ -186,7 +172,11 @@ class BilibiliPlaybackProvider(
               publishedAtEpochSeconds = result.pubdate?.toLongOrNull(),
               danmakuCount = result.danmakuCount.takeIf { it >= 0 },
               favoriteCount = result.favoriteCount.takeIf { it >= 0 },
-              videoUrl = "https://www.bilibili.com/video/$bvid",
+              videoUrl = bilibiliVideoPageUrl(bvid),
+              platformId = BILIBILI_PLATFORM_ID,
+              creatorId = result.authorUid?.toString(),
+              authorUid = result.authorUid,
+              authorAvatarUrl = result.authorAvatarUrl,
               access = recommendationAccess(result.isChargeableSeason),
           )
         }
@@ -272,6 +262,7 @@ class BilibiliPlaybackProvider(
     val keyword = normalizeSearchQuery(query)
     if (keyword.isBlank()) return emptyList()
     val nav = getJson("$apiBaseUrl/x/web-interface/nav")
+    requireNavStatus(nav)
     // Anonymous nav responses use code -101 but still expose the public WBI key material.
     val wbi = nav.optJSONObject("data")?.optJSONObject("wbi_img")
         ?: throw PlaybackProviderException("Bilibili did not provide WBI signing data")
@@ -315,15 +306,16 @@ class BilibiliPlaybackProvider(
         data.optLong("archive_count", -1).takeIf { it >= 0 })
   }
 
-  internal fun loadUserUploads(uid: Long, page: Int): UserUploadPage {
-    require(uid > 0 && page > 0)
+  internal fun loadUserUploads(uid: Long, page: Int, pageSize: Int = 30): UserUploadPage {
+    require(uid > 0 && page > 0 && pageSize in 1..100)
     val nav = getJson("$apiBaseUrl/x/web-interface/nav")
+    requireNavStatus(nav)
     val wbi = nav.optJSONObject("data")?.optJSONObject("wbi_img")
         ?: throw PlaybackProviderException("Bilibili did not provide WBI signing data")
     val key = BilibiliWbi.mixinKey(wbi.optString("img_url"), wbi.optString("sub_url"))
         ?: throw PlaybackProviderException("Bilibili returned invalid WBI signing data")
     val query = BilibiliWbi.sign(mapOf("mid" to uid.toString(), "pn" to page.toString(),
-        "ps" to "30", "tid" to "0", "order" to "pubdate", "platform" to "web",
+        "ps" to pageSize.toString(), "tid" to "0", "order" to "pubdate", "platform" to "web",
         "web_location" to "333.1387"), key, clockSeconds())
     val response = getJson("$apiBaseUrl/x/space/wbi/arc/search?$query", mapOf(
         "Origin" to "https://space.bilibili.com", "Referer" to "https://space.bilibili.com/$uid"))
@@ -341,14 +333,15 @@ class BilibiliPlaybackProvider(
         if (owner != uid) continue
         add(Recommendation(bv, item.profileText("title") ?: bv, item.profileText("author").orEmpty(),
             item.profileText("pic"), parseSearchDuration(item.profileText("length").orEmpty()),
-            item.optLong("play", -1).takeIf { it >= 0 }, null, "https://www.bilibili.com/video/$bv",
+            item.optLong("play", -1).takeIf { it >= 0 }, null, bilibiliVideoPageUrl(bv),
             access = recommendationAccess(item.optBoolean("is_charging_arc")), authorUid = owner,
+            platformId = BILIBILI_PLATFORM_ID, creatorId = owner.toString(),
             publishedAtEpochSeconds = item.optLong("created").takeIf { it > 0 },
             danmakuCount = item.optLong("video_review", -1).takeIf { it >= 0 }))
       }
     }.distinctBy { it.videoId }
     val total = data.optJSONObject("page")?.optLong("count", -1)?.takeIf { it >= 0 }
-    return UserUploadPage(page, videos, total?.let { page.toLong() * 30 < it } ?: (list.length() >= 30))
+    return UserUploadPage(page, videos, total?.let { page.toLong() * pageSize < it } ?: (list.length() >= pageSize))
   }
 
   internal fun loadVideoContext(videoId: String): VideoContextDetails {
@@ -363,22 +356,25 @@ class BilibiliPlaybackProvider(
   internal fun loadRelatedVideos(videoId: String): List<Recommendation> {
     val response = getJson("$apiBaseUrl/x/web-interface/archive/related?bvid=${encode(videoId)}")
     requireSuccess(response)
-    val data = response.optJSONArray("data") ?: return emptyList()
+    val data = response.optJSONArray("data")
+        ?: throw PlaybackProviderException("Bilibili returned invalid related videos")
     return buildList {
       for (i in 0 until data.length()) {
-        val item = data.optJSONObject(i) ?: continue
+        val item = data.optJSONObject(i)
+            ?: throw PlaybackProviderException("Bilibili returned invalid related videos")
         mapRecommendationItem(item)?.takeIf { it.videoId != videoId }?.let { add(it) }
       }
     }.distinctBy { it.videoId }
   }
 
-  fun createMediaSource(
+  internal fun resolvePlaybackSource(
       videoId: String,
       quality: PlaybackQuality = PlaybackQuality.AUTO,
       contentId: Long? = null,
-  ): MediaSource {
+  ): PlaybackSource {
     val cid = contentId?.takeIf { it > 0 } ?: resolveContentId(videoId)
     val nav = getJson("$apiBaseUrl/x/web-interface/nav")
+    requireNavStatus(nav)
     // Anonymous nav responses use code -101 but still expose the public WBI key material.
     val wbi = nav.optJSONObject("data")?.optJSONObject("wbi_img")
         ?: throw PlaybackProviderException("Bilibili did not provide WBI signing data")
@@ -390,7 +386,7 @@ class BilibiliPlaybackProvider(
             "cid" to cid.toString(),
             "fnval" to "16",
             "fourk" to "1",
-            "qn" to quality.qn.toString(),
+            "qn" to quality.bilibiliQn.toString(),
         ),
         mixinKey,
         clockSeconds(),
@@ -400,7 +396,7 @@ class BilibiliPlaybackProvider(
             "$apiBaseUrl/x/player/wbi/playurl?$query",
             mapOf(
                 "Origin" to "https://www.bilibili.com",
-                "Referer" to "https://www.bilibili.com/video/$videoId",
+                "Referer" to bilibiliVideoPageUrl(videoId),
             ),
         )
     requireSuccess(playUrl)
@@ -410,17 +406,15 @@ class BilibiliPlaybackProvider(
         ?: throw PlaybackProviderException("No compatible AVC DASH video stream is available")
     val audio = selectAudio(dash.optJSONArray("audio"))
         ?: throw PlaybackProviderException("No DASH audio stream is available")
-    val factory =
-        DefaultHttpDataSource.Factory().setDefaultRequestProperties(
-            mapOf(
-                "Origin" to "https://www.bilibili.com",
-                "Referer" to "https://www.bilibili.com/video/$videoId",
-                "User-Agent" to USER_AGENT,
-            )
-        )
-    return MergingMediaSource(
-        ProgressiveMediaSource.Factory(factory).createMediaSource(dashItem(video, MimeTypes.VIDEO_MP4)),
-        ProgressiveMediaSource.Factory(factory).createMediaSource(dashItem(audio, MimeTypes.AUDIO_MP4)),
+    // Account cookies stay on the scoped API transport, never in the returned CDN description.
+    val headers = mapOf(
+        "Origin" to "https://www.bilibili.com",
+        "Referer" to bilibiliVideoPageUrl(videoId),
+        "User-Agent" to USER_AGENT,
+    )
+    return PlaybackSource.Merged(
+        video = dashStream(video, "video/mp4", headers),
+        audio = dashStream(audio, "audio/mp4", headers),
     )
   }
 
@@ -438,25 +432,43 @@ class BilibiliPlaybackProvider(
    */
   fun loadDanmakuSegment(contentId: Long, segmentIndex: Int): List<DanmakuEvent> {
     if (segmentIndex <= 0) return emptyList()
-    val url = "$apiBaseUrl/x/v2/dm/web/seg.so?type=1&oid=$contentId&segment_index=$segmentIndex"
-    return runCatching { BilibiliDanmakuProto.parse(getBinary(url)) }
+    return runCatching {
+          require(contentId > 0)
+          BilibiliDanmakuProto.parse(getBinary(danmakuSegmentUrl(contentId, segmentIndex)))
+        }
         .getOrElse { error ->
           Log.w("ViriViriDanmaku", "seg.so segment $segmentIndex for cid $contentId failed", error)
           emptyList()
         }
   }
 
+  /** Neutral time-window callers must distinguish a failed request from a successful empty window. */
+  internal fun loadDanmakuSegmentOrThrow(contentId: Long, segmentIndex: Int): List<DanmakuEvent> {
+    require(contentId > 0 && segmentIndex > 0)
+    return BilibiliDanmakuProto.parseStrict(getBinary(danmakuSegmentUrl(contentId, segmentIndex)))
+  }
+
+  private fun danmakuSegmentUrl(contentId: Long, segmentIndex: Int): String =
+      "$apiBaseUrl/x/v2/dm/web/seg.so?type=1&oid=$contentId&segment_index=$segmentIndex"
+
   private fun resolveContentId(videoId: String): Long {
     val detail = getJson("$apiBaseUrl/x/web-interface/view?bvid=${encode(videoId)}")
     requireSuccess(detail)
-    return detail.optJSONObject("data")?.optLong("cid")?.takeIf { it > 0L }
+    val data = detail.optJSONObject("data")
+        ?: throw PlaybackProviderException("Bilibili did not provide a playable video part")
+    if (data.optString("bvid") != videoId) throw PlaybackProviderException("Video details identity mismatch")
+    return data.optLong("cid").takeIf { it > 0L }
         ?: throw PlaybackProviderException("Bilibili did not provide a playable video part")
   }
 
-  private fun dashItem(stream: JSONObject, mimeType: String): MediaItem {
+  private fun dashStream(
+      stream: JSONObject,
+      mimeType: String,
+      headers: Map<String, String>,
+  ): PlaybackSource.Progressive {
     val url = stream.optString("base_url").ifBlank { stream.optString("baseUrl") }
     if (url.isBlank()) throw PlaybackProviderException("Bilibili returned a DASH stream without a URL")
-    return MediaItem.Builder().setUri(Uri.parse(url)).setMimeType(mimeType).build()
+    return PlaybackSource.Progressive(url, mimeType, headers)
   }
 
   private fun selectAvcVideo(streams: JSONArray?, quality: PlaybackQuality): JSONObject? = streams?.let { list ->
@@ -481,19 +493,18 @@ class BilibiliPlaybackProvider(
   }
 
   private fun getJson(url: String, headers: Map<String, String> = emptyMap()): JSONObject {
+    val requestHeaders = apiRequestHeaders(url, headers)
+    jsonTransport?.let { return it(url, requestHeaders) }
     val connection = URL(url).openConnection() as HttpURLConnection
     try {
       connection.connectTimeout = NETWORK_TIMEOUT_MS
       connection.readTimeout = NETWORK_TIMEOUT_MS
       connection.requestMethod = "GET"
-      connection.setRequestProperty("User-Agent", USER_AGENT)
       connection.instanceFollowRedirects = false
-      sessionCookieHeader?.invoke(url)?.let { connection.setRequestProperty("Cookie", it) }
-      headers.forEach(connection::setRequestProperty)
+      requestHeaders.forEach(connection::setRequestProperty)
       val responseCode = connection.responseCode
       if (responseCode !in 200..299) {
-        val responseBody = connection.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
-        throw PlaybackProviderException("Bilibili request failed with HTTP $responseCode: ${responseBody.take(160)}")
+        throw PlaybackProviderException("Bilibili request failed with HTTP $responseCode")
       }
       return connection.inputStream.bufferedReader().use { JSONObject(it.readText()) }
     } catch (error: Exception) {
@@ -502,6 +513,12 @@ class BilibiliPlaybackProvider(
     } finally {
       connection.disconnect()
     }
+  }
+
+  private fun apiRequestHeaders(url: String, headers: Map<String, String>): Map<String, String> = buildMap {
+    put("User-Agent", USER_AGENT)
+    sessionCookieHeader?.invoke(url)?.let { put("Cookie", it) }
+    putAll(headers)
   }
 
   private fun getText(url: String): String {
@@ -526,17 +543,16 @@ class BilibiliPlaybackProvider(
   }
 
   private fun getBinary(url: String): ByteArray {
+    // seg.so requires the web Origin/Referer like the other Bilibili web endpoints.
+    val headers = apiRequestHeaders(url, publicImageHeaders())
+    binaryTransport?.let { return it(url, headers) }
     val connection = URL(url).openConnection() as HttpURLConnection
     try {
       connection.connectTimeout = NETWORK_TIMEOUT_MS
       connection.readTimeout = NETWORK_TIMEOUT_MS
       connection.requestMethod = "GET"
-      connection.setRequestProperty("User-Agent", USER_AGENT)
       connection.instanceFollowRedirects = false
-      sessionCookieHeader?.invoke(url)?.let { connection.setRequestProperty("Cookie", it) }
-      // seg.so requires the web Origin/Referer like the other bilibili web endpoints.
-      connection.setRequestProperty("Origin", "https://www.bilibili.com")
-      connection.setRequestProperty("Referer", "https://www.bilibili.com/")
+      headers.forEach(connection::setRequestProperty)
       if (connection.responseCode !in 200..299) {
         throw PlaybackProviderException("Bilibili danmaku segment failed with HTTP ${connection.responseCode}")
       }
@@ -565,8 +581,26 @@ class BilibiliPlaybackProvider(
     return decoded.toString(Charsets.UTF_8)
   }
 
+  private fun readResponseStatus(response: JSONObject): Int {
+    val rawCode = response.opt("code")
+    val code = if (rawCode is Number) {
+      runCatching { java.math.BigDecimal(rawCode.toString()).intValueExact() }.getOrNull()
+    } else null
+    return code ?: throw PlaybackProviderException("Bilibili returned an invalid response status")
+  }
+
   private fun requireSuccess(response: JSONObject) {
-    if (response.optInt("code") != 0) throw PlaybackProviderException(response.optString("message", "Bilibili request failed"))
+    if (readResponseStatus(response) != 0) {
+      throw PlaybackProviderException(response.optString("message", "Bilibili request failed"))
+    }
+  }
+
+  /** Anonymous navigation is the only status exception, and only for public WBI key material. */
+  private fun requireNavStatus(response: JSONObject) {
+    val code = readResponseStatus(response)
+    if (code != 0 && code != -101) {
+      throw PlaybackProviderException("Bilibili returned an unsuccessful navigation status")
+    }
   }
 
   private fun encode(value: String): String = URLEncoder.encode(value, Charsets.UTF_8.name())
@@ -597,5 +631,3 @@ object BilibiliWbi {
   private fun encode(value: String): String = URLEncoder.encode(value, Charsets.UTF_8.name()).replace("+", "%20")
   private fun md5(value: String): String = MessageDigest.getInstance("MD5").digest(value.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
 }
-
-internal fun normalizeSearchQuery(query: String): String = query.trim().replace(Regex("\\s+"), " ")

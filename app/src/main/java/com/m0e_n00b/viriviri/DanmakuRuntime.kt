@@ -5,16 +5,19 @@ import android.util.Log
 import com.m0e_n00b.spatialworkbench.core.DanmakuEvent
 import com.m0e_n00b.spatialworkbench.core.DanmakuLaneFamily
 import java.lang.ref.WeakReference
-import java.util.concurrent.ConcurrentHashMap
+import java.util.Collections
+import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 
-/** Lead time before a segment boundary at which to prefetch the next segment. */
+/** Maximum lead time before a window boundary at which to prefetch the next window. */
 private const val PREFETCH_LEAD_MS = 60_000L
+private const val MAX_WINDOW_ATTEMPTS = 3
+private const val RETRY_BASE_DELAY_MS = 1_000L
 
-/** Background daemon thread for segment network loads (shared; draw loop only submits tasks). */
-private val DEFAULT_EXECUTOR: java.util.concurrent.Executor =
-    java.util.concurrent.Executors.newSingleThreadExecutor { runnable ->
-      Thread(runnable, "DanmakuSeg").apply { isDaemon = true }
+/** Background daemon for window loads (shared; the draw loop only submits tasks). */
+private val DEFAULT_EXECUTOR: Executor =
+    Executors.newSingleThreadExecutor { runnable ->
+      Thread(runnable, "DanmakuWindow").apply { isDaemon = true }
     }
 /** Position jumps larger than this are treated as seeks (active set is rebuilt). */
 private const val SEEK_RESET_THRESHOLD_MS = 2_000L
@@ -37,105 +40,217 @@ internal class ActiveDanmaku {
 }
 
 /**
- * Shared, streaming danmaku data layer for ONE video. Lazily fetches 6-minute protobuf segments
- * by playback position, buckets events by 0.1s, and caches measured [DanmakuRenderMetrics].
- *
- * Multi-canvas: this source is shared across every danmaku canvas (single network/cache, one
- * measurement pass). Each canvas owns a [DanmakuCanvasRuntime] that schedules its own lanes over
- * this shared source.
+ * Shared streaming data for one immutable media identity. The provider owns window duration and
+ * protocol mapping; this layer owns loading, 0.1s buckets and measured [DanmakuRenderMetrics].
+ * Each canvas keeps independent lanes over this shared cache.
  */
 internal class DanmakuStreamSource(
-    /** Resolves the danmaku cid; invoked lazily on the background fetch thread (it does network I/O). */
-    private val resolveContentId: () -> Long = { -1L },
-    private val fetchSegment: (contentId: Long, segmentIndex: Int) -> List<DanmakuEvent> = { _, _ -> emptyList() },
+    private val source: DanmakuDataSource = EmptyDanmakuDataSource,
     private val measure: (DanmakuEvent, Float) -> DanmakuRenderMetrics = defaultMeasure,
-    /** Segment loads run off the UI thread in production; tests inject a synchronous executor. */
-    private val executor: java.util.concurrent.Executor = DEFAULT_EXECUTOR,
-) {
-  @Volatile private var contentId: Long = 0L // 0 = unresolved; -1 = failed
-  private val segments = ConcurrentHashMap<Int, List<DanmakuEvent>>()
-  private val inFlight = ConcurrentHashMap.newKeySet<Int>()
-  /** Buckets keyed by startMs/100; populated lazily (off the UI thread) as segments load. */
-  private val buckets = ConcurrentHashMap<Long, MutableList<DanmakuEvent>>()
-  private val metricsCache = ConcurrentHashMap<String, DanmakuRenderMetrics>()
-  private val canvases = mutableListOf<WeakReference<DanmakuCanvasRuntime>>()
+    /** Production loads run off the UI thread; tests may inject a synchronous executor. */
+    private val executor: Executor = DEFAULT_EXECUTOR,
+    /** Retry timing is independent of playback/seek position and wall-clock adjustments. */
+    private val monotonicTimeMs: () -> Long = { System.nanoTime() / 1_000_000L },
+) : AutoCloseable {
+  val windowDurationMs: Long = source.windowDurationMs.also {
+    require(it in 100L..3_600_000L) { "windowDurationMs must be within 100..3_600_000 milliseconds" }
+  }
 
-  // Debug/telemetry counters (cheap; updated only when a segment finishes loading).
-  @Volatile private var totalEvents = 0
-  @Volatile private var lastSegment = 0
+  private enum class WindowState { LOADING, LOADED, FAILED }
+
+  /** One attempt identity; mutable fields are accessed only under [stateLock]. */
+  private class WindowLoad(val generation: Long, val attempt: Int) {
+    var state = WindowState.LOADING
+    var retryAtMs: Long? = null
+  }
+
+  private val stateLock = Any()
+  private val windows = HashMap<Long, WindowLoad>()
+  /** Both the map and each immutable bucket snapshot are published under [stateLock]. */
+  private val buckets = HashMap<Long, List<DanmakuEvent>>()
+  private val eventIds = HashSet<String>()
+  private val metricsCache = HashMap<String, DanmakuRenderMetrics>()
+  private val canvases = mutableListOf<WeakReference<DanmakuCanvasRuntime>>()
+  private var lastWindowStartMs: Long? = null
+
+  @Volatile var generation: Long = 0L
+    private set
+  @Volatile var publicationRevision: Long = 0L
+    private set
+  @Volatile var isClosed: Boolean = false
+    private set
 
   fun registerCanvas(runtime: DanmakuCanvasRuntime) {
-    canvases.removeAll { it.get() == null || it.get() === runtime }
-    canvases.add(WeakReference(runtime))
+    synchronized(stateLock) {
+      if (isClosed) return
+      canvases.removeAll { it.get() == null || it.get() === runtime }
+      canvases.add(WeakReference(runtime))
+    }
   }
 
-  private fun activeCanvasCount(): Int {
-    var alive = 0
-    val iter = canvases.iterator()
-    while (iter.hasNext()) if (iter.next().get() != null) alive++
-    return alive
+  /** Live one-line status; failures are distinct from successfully loaded empty windows. */
+  fun debugSummary(): String = synchronized(stateLock) {
+    "windows " + windows.values.count { it.state == WindowState.LOADED } +
+        "|last " + (lastWindowStartMs ?: "-") +
+        " | loading " + windows.values.count { it.state == WindowState.LOADING } +
+        " | failed " + windows.values.count { it.state == WindowState.FAILED } +
+        " | retryable " + windows.values.count { it.state == WindowState.FAILED && it.retryAtMs != null } +
+        " | danmaku " + eventIds.size +
+        " | canvas " + canvases.count { it.get() != null } +
+        if (isClosed) " | closed" else ""
   }
 
-  /** Live one-line status for the debug panel / logcat. */
-  fun debugSummary(): String =
-      "seg " + segments.size + "|last " + lastSegment +
-          " | danmaku " + totalEvents +
-          " | canvas " + activeCanvasCount() +
-          when (contentId) {
-            0L -> " | cid resolving"
-            -1L -> " | cid n/a"
-            else -> " | cid " + contentId
+  fun metricsFor(event: DanmakuEvent): DanmakuRenderMetrics = synchronized(stateLock) {
+    val scale = event.styleOverride?.fontScale?.coerceIn(0.6f, 2.5f) ?: 1f
+    if (isClosed) measure(event, scale)
+    else metricsCache.getOrPut(event.id) { measure(event, scale) }
+  }
+
+  /** A stable read-only snapshot; later loads, resets and closes never mutate a returned list. */
+  fun eventsInBucket(bucketIndex: Long): List<DanmakuEvent> = synchronized(stateLock) {
+    buckets[bucketIndex].orEmpty()
+  }
+
+  /** Loads the current window and, in its last fifth (at most 60s), prefetches the next one. */
+  fun ensureWindowLoaded(progressMs: Long) {
+    val positionMs = progressMs.coerceAtLeast(0L)
+    val startMs = windowStartFor(positionMs)
+    loadWindow(startMs)
+    val leadMs = minOf(PREFETCH_LEAD_MS, (windowDurationMs / 5L).coerceAtLeast(1L))
+    if (positionMs - startMs >= windowDurationMs - leadMs &&
+        startMs <= Long.MAX_VALUE - windowDurationMs) {
+      loadWindow(startMs + windowDurationMs)
+    }
+  }
+
+  /** Compatibility name only: window indexing and duration remain provider-neutral. */
+  fun ensureSegmentLoaded(progressMs: Long) = ensureWindowLoaded(progressMs)
+
+  /** Covers a canvas's bounded admission/lookback range, including any crossed window boundaries. */
+  fun ensureWindowsLoaded(startMs: Long, endInclusiveMs: Long) {
+    val first = startMs.coerceAtLeast(0L)
+    val last = endInclusiveMs.coerceAtLeast(0L)
+    if (first > last) return
+    require(last - first <= maxOf(LOOKBACK_MS, SEEK_RESET_THRESHOLD_MS)) {
+      "Canvas admission ranges must not exceed the seek/lookback horizon"
+    }
+    var windowStart = windowStartFor(first)
+    val lastWindowStart = windowStartFor(last)
+    while (true) {
+      loadWindow(windowStart)
+      if (windowStart == lastWindowStart || windowStart > Long.MAX_VALUE - windowDurationMs) return
+      windowStart += windowDurationMs
+    }
+  }
+
+  /** Explicitly clears data and retry budgets for the same media; closed streams stay closed. */
+  fun reset() {
+    synchronized(stateLock) {
+      if (isClosed) return
+      generation++
+      clearCache()
+    }
+  }
+
+  /** Terminal media-owner cleanup. Does not shut down the shared/injected executor. */
+  override fun close() {
+    synchronized(stateLock) {
+      if (isClosed) return
+      isClosed = true
+      generation++
+      clearCache()
+      canvases.clear()
+    }
+  }
+
+  private fun clearCache() {
+    windows.clear()
+    buckets.clear()
+    eventIds.clear()
+    metricsCache.clear()
+    lastWindowStartMs = null
+  }
+
+  private fun windowStartFor(positionMs: Long): Long = positionMs - positionMs % windowDurationMs
+
+  private fun loadWindow(startMs: Long) {
+    // A full half-open window must have a representable end; never wrap into negative timestamps.
+    if (startMs > Long.MAX_VALUE - windowDurationMs) return
+    val request = synchronized(stateLock) {
+      if (isClosed) return
+      val previous = windows[startMs]
+      if (previous != null) {
+        val retryAtMs = previous.retryAtMs
+        if (previous.state != WindowState.FAILED || previous.attempt >= MAX_WINDOW_ATTEMPTS ||
+            retryAtMs == null || monotonicTimeMs() < retryAtMs) return
+      }
+      WindowLoad(generation, (previous?.attempt ?: 0) + 1).also { windows[startMs] = it }
+    }
+    val endExclusiveMs = startMs + windowDurationMs
+    try {
+      executor.execute {
+        if (!isCurrentLoad(startMs, request)) return@execute
+        try {
+          // Prepare a copy off the draw thread. Ignore out-of-window rows before deduplicating so
+          // an overbroad provider response cannot steal an ID from its actual owning window.
+          val events = source.loadWindow(startMs, endExclusiveMs)
+              .filter { it.startMs >= startMs && it.startMs < endExclusiveMs }
+              .distinctBy { it.id }
+              .sortedBy { it.startMs }
+          synchronized(stateLock) {
+            if (!isCurrentLoad(startMs, request)) return@execute
+            val accepted = events.filter { eventIds.add(it.id) }
+            for ((bucket, additions) in accepted.groupBy { it.startMs / 100L }) {
+              val merged = ArrayList(buckets[bucket].orEmpty())
+              merged.addAll(additions)
+              merged.sortBy { it.startMs }
+              buckets[bucket] = Collections.unmodifiableList(merged)
+            }
+            request.state = WindowState.LOADED
+            lastWindowStartMs = startMs
+            publicationRevision++
           }
-
-  fun metricsFor(event: DanmakuEvent): DanmakuRenderMetrics =
-      metricsCache.getOrPut(event.id) {
-        val scale = event.styleOverride?.fontScale?.coerceIn(0.6f, 2.5f) ?: 1f
-        measure(event, scale)
+        } catch (error: Exception) {
+          failWindow(startMs, request, error)
+        }
       }
-
-  /** Events scheduled at [bucketIndex] (startMs/100); empty when the segment is not loaded yet. */
-  fun eventsInBucket(bucketIndex: Long): List<DanmakuEvent> = buckets[bucketIndex].orEmpty()
-
-  /** Loads the segment containing [progressMs] (plus a prefetch hint); safe to call every tick. */
-  fun ensureSegmentLoaded(progressMs: Long) {
-    val index = BilibiliDanmakuProto.segmentIndexFor(progressMs)
-    loadSegment(index)
-    // Near a segment boundary, prefetch the next one so playback never waits on a fetch.
-    if (progressMs.rem(BilibiliDanmakuProto.SEGMENT_DURATION_MS) >
-        BilibiliDanmakuProto.SEGMENT_DURATION_MS - PREFETCH_LEAD_MS) {
-      loadSegment(index + 1)
+    } catch (error: Exception) {
+      // Executor rejection consumes this attempt too and uses the same bounded backoff gate.
+      failWindow(startMs, request, error)
     }
   }
 
-  private fun loadSegment(index: Int) {
-    if (index <= 0 || segments.containsKey(index) || !inFlight.add(index)) return
-    executor.execute {
-      try {
-        if (contentId == 0L) {
-          contentId = runCatching { resolveContentId() }.getOrElse { -1L }
-        }
-        val events = fetchSegment(contentId, index)
-        for (event in events) {
-          buckets.getOrPut(event.startMs / 100L) { java.util.Collections.synchronizedList(ArrayList()) }.add(event)
-        }
-        segments[index] = events
-        totalEvents += events.size
-        lastSegment = index
-        danmakuLog("seg.so cid=" + contentId + " seg=" + index + " elems=" + events.size + " total=" + totalEvents)
-      } catch (error: Throwable) {
-        danmakuLog("seg.so seg=" + index + " failed: " + error.message)
-      } finally {
-        inFlight.remove(index)
+  private fun isCurrentLoad(startMs: Long, request: WindowLoad): Boolean = synchronized(stateLock) {
+    !isClosed && generation == request.generation && windows[startMs] === request &&
+        request.state == WindowState.LOADING
+  }
+
+  private fun failWindow(startMs: Long, request: WindowLoad, error: Exception) {
+    if (error is InterruptedException) Thread.currentThread().interrupt()
+    synchronized(stateLock) {
+      if (!isCurrentLoad(startMs, request)) return
+      // At most two retries, 1s then 2s after the preceding failure. No timer, sleeping worker or
+      // frame-driven immediate loop: a later ensure call may admit just one due attempt.
+      if (request.attempt < MAX_WINDOW_ATTEMPTS) {
+        val delayMs = RETRY_BASE_DELAY_MS * (1L shl (request.attempt - 1))
+        val nowMs = monotonicTimeMs()
+        // An exhausted injected clock cannot represent a future deadline; don't wrap and flood.
+        request.retryAtMs = if (nowMs <= Long.MAX_VALUE - delayMs) nowMs + delayMs else null
       }
+      request.state = WindowState.FAILED
     }
+    danmakuLog("window start=" + startMs + " attempt=" + request.attempt +
+        " failed: " + error.javaClass.simpleName)
   }
 
   companion object {
-    // Lazily created (and never touched in JVM tests that inject their own measure) so simply
-    // loading the class does not require android.graphics.Paint.
-    @Volatile private var paint: Paint? = null
+    // Lazily allocated per thread: multiple sources/canvases must not share mutable Android Paint.
+    // JVM tests inject measure and never instantiate Paint.
+    private val paint = ThreadLocal<Paint>()
     val defaultMeasure: (DanmakuEvent, Float) -> DanmakuRenderMetrics = { event, scale ->
-      val p = paint ?: Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = DANMAKU_TEXT_SIZE_PX }.also { paint = it }
+      val p = paint.get() ?: Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textSize = DANMAKU_TEXT_SIZE_PX
+      }.also { paint.set(it) }
       DanmakuRenderMetrics(
           textWidthPx = p.measureText(event.text) * scale,
           fontScale = scale,
@@ -165,38 +280,66 @@ internal class DanmakuCanvasRuntime(
   private val scrollingFreeAt = LongArray(config.scrollingLaneCount)
   private val topFreeAt = LongArray(config.fixedLaneCount)
   private val bottomFreeAt = LongArray(config.fixedLaneCount)
-  private val seenIds = HashSet<String>()
+  /** Keep recently seen IDs through the late-arrival horizon, even after a short-lived item retires. */
+  private val seenIds = HashMap<String, Long>()
   private var lastPositionMs = Long.MIN_VALUE
+  private var lastSourceGeneration = source.generation
+  private var lastPublicationRevision = source.publicationRevision
 
   fun advance(positionMs: Long) {
-    source.ensureSegmentLoaded(positionMs)
-
-    // Seek detection: a backward jump (or large forward jump) means the active set is stale.
-    val firstFrame = lastPositionMs == Long.MIN_VALUE
-    val bigJump = !firstFrame && Math.abs(positionMs - lastPositionMs) > SEEK_RESET_THRESHOLD_MS
-    if (!firstFrame && (positionMs < lastPositionMs || bigJump)) {
+    val sourceGeneration = source.generation
+    if (source.isClosed) {
       resetActive()
+      lastPositionMs = Long.MIN_VALUE
+      return
     }
-    // On the first frame (or after a seek) admit from slightly before now so nearby comments show
-    // immediately; on playback ticks admit only the new events in (lastPosition, position].
-    val windowStart =
-        if (firstFrame || bigJump) (positionMs - LOOKBACK_MS).coerceAtLeast(0L) else lastPositionMs
-    lastPositionMs = positionMs
+    if (sourceGeneration != lastSourceGeneration) {
+      resetActive()
+      lastPositionMs = Long.MIN_VALUE
+      lastSourceGeneration = sourceGeneration
+    }
+    val nowMs = positionMs.coerceAtLeast(0L)
+    // A small backward seek also needs lookback; comparing a signed non-negative delta avoids
+    // abs(Long.MIN_VALUE) and timestamp-subtraction overflow.
+    val firstFrame = lastPositionMs == Long.MIN_VALUE
+    val seek = !firstFrame &&
+        (nowMs < lastPositionMs || nowMs - lastPositionMs > SEEK_RESET_THRESHOLD_MS)
+    if (seek) resetActive()
+    val lookbackStart = (nowMs - LOOKBACK_MS).coerceAtLeast(0L)
+    val admissionStart = if (firstFrame || seek) lookbackStart else lastPositionMs
 
-    retireExpired(positionMs)
+    source.ensureWindowLoaded(nowMs)
+    // A seek just past a boundary also needs previous windows, even when they are shorter than
+    // the lookback interval. Normal ticks span at most the seek threshold (2s).
+    source.ensureWindowsLoaded(admissionStart, nowMs)
+    val publicationRevision = source.publicationRevision
+    // Asynchronous arrivals get one bounded catch-up scan. Comments older than the lookback
+    // horizon are not replayed as a burst after a slow request.
+    val windowStart = if (publicationRevision != lastPublicationRevision) {
+      minOf(admissionStart, lookbackStart)
+    } else admissionStart
+    if (windowStart < admissionStart) source.ensureWindowsLoaded(windowStart, nowMs)
+    lastPositionMs = nowMs
+    lastPublicationRevision = publicationRevision
+    retireExpired(nowMs)
+    val oldestSeenMs = minOf(windowStart, lookbackStart)
+    seenIds.entries.removeAll { it.value < oldestSeenMs }
 
-    // Admit events whose start falls in [windowStart, positionMs], deduped, so a segment that
-    // arrives slightly late still shows (the draw loop is the UI thread; the fetch is background).
     val firstBucket = windowStart / 100L
-    val lastBucketIndex = positionMs / 100L
+    val lastBucketIndex = nowMs / 100L
     var bucket = firstBucket
     while (bucket <= lastBucketIndex) {
       for (event in source.eventsInBucket(bucket)) {
-        if (event.startMs in windowStart..positionMs && seenIds.add(event.id)) {
-          admit(event, positionMs)
+        if (event.startMs in windowStart..nowMs && seenIds.putIfAbsent(event.id, event.startMs) == null) {
+          admit(event, nowMs)
         }
       }
       bucket++
+    }
+    // A reset/close racing this frame must not leave comments from the old cache generation.
+    if (source.isClosed || source.generation != sourceGeneration) {
+      resetActive()
+      lastPositionMs = Long.MIN_VALUE
     }
   }
 
@@ -276,7 +419,6 @@ internal class DanmakuCanvasRuntime(
         write++
       } else {
         pool.addLast(item)
-        seenIds.remove(item.event.id)
       }
     }
     while (active.size > write) active.removeAt(active.size - 1)

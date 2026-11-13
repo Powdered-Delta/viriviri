@@ -74,7 +74,7 @@ private fun PancakeScreen(appState: ViriViriAppState, onReturnToImmersive: () ->
           verticalAlignment = Alignment.CenterVertically,
       ) {
         Text("ViriViri", style = MaterialTheme.typography.h5, color = Color.White)
-        Button(onClick = appState::openOwnProfile) { Text("我的主页") }
+        if (appState.supports(PlatformFeature.LEGACY_ACCOUNT) && appState.accountController != null) Button(onClick = appState::openOwnProfile) { Text("我的主页") }
         Button(onClick = onReturnToImmersive) { Text("Return to immersive") }
       }
       Box(modifier = Modifier.weight(1f).fillMaxWidth()) {

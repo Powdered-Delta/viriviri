@@ -1581,8 +1581,7 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
                 // boundary, is the intended split: the overlay itself owns no global state.
                 DanmakuOverlay(
                     DanmakuOverlayProps(
-                        selectedVideoId = uiState.selected?.videoId,
-                        selectedContentId = uiState.selected?.contentId,
+                        playbackRequest = uiState.appliedDanmakuRequest()?.takeIf { ViriViriApplication.appState.supports(PlatformFeature.DANMAKU) },
                         streamSourceFor = ViriViriApplication.appState::danmakuStreamSource,
                         playerPositionMs = {
                           ViriViriApplication.appState.playerSession.player.currentPosition
@@ -2106,7 +2105,7 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
   fun openHomeCanvas() {
     val appState = ViriViriApplication.appState
     val wasShowingSearchResults = appState.state.value.isShowingSearchResults
-    immersiveBrowseSession = ImmersiveBrowseSessionReducer.open(appState.state.value.selected?.videoId)
+    immersiveBrowseSession = ImmersiveBrowseSessionReducer.open(appState.state.value.selected?.identity?.stableKey)
     appState.closeSearchWorkspace()
     appState.closeUserProfile()
     appState.openRecommendationList()
@@ -2117,7 +2116,7 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
 
   fun openBrowseCanvas() {
     val appState = ViriViriApplication.appState
-    immersiveBrowseSession = ImmersiveBrowseSessionReducer.open(appState.state.value.selected?.videoId)
+    immersiveBrowseSession = ImmersiveBrowseSessionReducer.open(appState.state.value.selected?.identity?.stableKey)
     appState.closeSearchWorkspace()
     appState.returnToRecommendations()
     dispatchPlaybackCanvas(PlaybackCanvasEvent.OpenBrowse)
@@ -2125,14 +2124,16 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
 
   fun openSearchCanvas() {
     val appState = ViriViriApplication.appState
-    immersiveBrowseSession = ImmersiveBrowseSessionReducer.open(appState.state.value.selected?.videoId)
+    if (!appState.supports(PlatformFeature.SEARCH)) return
+    immersiveBrowseSession = ImmersiveBrowseSessionReducer.open(appState.state.value.selected?.identity?.stableKey)
     appState.openSearchWorkspace()
     dispatchPlaybackCanvas(PlaybackCanvasEvent.OpenBrowse)
   }
 
   fun openOwnProfileCanvas() {
     val appState = ViriViriApplication.appState
-    immersiveBrowseSession = ImmersiveBrowseSessionReducer.open(appState.state.value.selected?.videoId)
+    if (!appState.supports(PlatformFeature.LEGACY_ACCOUNT) || appState.accountController == null) return
+    immersiveBrowseSession = ImmersiveBrowseSessionReducer.open(appState.state.value.selected?.identity?.stableKey)
     appState.openOwnProfile()
     dispatchPlaybackCanvas(PlaybackCanvasEvent.OpenBrowse)
   }
@@ -2149,21 +2150,23 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
 
   fun openCreatorProfileCanvas() {
     val appState = ViriViriApplication.appState
-    immersiveBrowseSession = ImmersiveBrowseSessionReducer.open(appState.state.value.selected?.videoId)
+    if (!appState.supports(PlatformFeature.CREATOR_PROFILES)) return
+    immersiveBrowseSession = ImmersiveBrowseSessionReducer.open(appState.state.value.selected?.identity?.stableKey)
     appState.openSelectedCreator()
     if (appState.state.value.profileOpen) dispatchPlaybackCanvas(PlaybackCanvasEvent.OpenBrowse)
   }
 
   fun openProfileReturnCanvas() {
     val appState = ViriViriApplication.appState
-    immersiveBrowseSession = ImmersiveBrowseSessionReducer.open(appState.state.value.selected?.videoId)
+    immersiveBrowseSession = ImmersiveBrowseSessionReducer.open(appState.state.value.selected?.identity?.stableKey)
     appState.returnToRecommendations()
     dispatchPlaybackCanvas(PlaybackCanvasEvent.OpenBrowse)
   }
 
   fun openAccountCanvas() {
     val appState = ViriViriApplication.appState
-    immersiveBrowseSession = ImmersiveBrowseSessionReducer.open(appState.state.value.selected?.videoId)
+    if (!appState.supports(PlatformFeature.LEGACY_ACCOUNT) || appState.accountController == null) return
+    immersiveBrowseSession = ImmersiveBrowseSessionReducer.open(appState.state.value.selected?.identity?.stableKey)
     appState.openAccountWorkspace()
     dispatchPlaybackCanvas(PlaybackCanvasEvent.OpenBrowse)
   }

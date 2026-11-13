@@ -25,12 +25,12 @@ class VideoContextTest {
   }
 
   @Test fun partsPreserveCidOrderAndSkipInvalidOrDuplicatePages() {
-    val details = parseVideoContext(JSONObject("""{"pages":[
+    val details = parseVideoContext(JSONObject("""{"bvid":"BVsample","pages":[
       {"cid":101,"page":1,"part":"First","duration":60},
       {"cid":202,"page":2,"part":"Second","duration":90},
       {"cid":202,"page":2,"part":"Duplicate"},{"cid":0,"page":3}]}"""))
     assertEquals(listOf(101L, 202L), details.parts.map { it.contentId })
-    assertEquals(VideoPart(202, 2, "Second", 90), details.parts[1])
+    assertEquals(bilibiliPart(202, 2, "Second", 90), details.parts[1])
   }
 
   @Test fun collectionPreservesSectionsAndExplicitEpisodeCid() {
@@ -49,7 +49,7 @@ class VideoContextTest {
 
   @Test fun selectingSecondPartChangesMediaIdentityWithoutLosingVideoMetadata() {
     val original = Recommendation("BVsample", "Video", "Creator", null, 200, 25, null, "https://example.com")
-    val second = VideoPart(202, 2, "Second", 90)
+    val second = bilibiliPart(202, 2, "Second", 90)
     val selected = original.withPart(second)
     assertEquals("BVsample", selected.videoId)
     assertEquals("Creator", selected.authorName)
@@ -58,22 +58,49 @@ class VideoContextTest {
     assertEquals("Second", selected.partTitle)
     assertTrue(selected.videoUrl.endsWith("?p=2"))
     assertTrue(selected.matchesPart(second))
-    assertFalse(selected.matchesPart(VideoPart(101, 1, "First", 60)))
+    assertFalse(selected.matchesPart(bilibiliPart(101, 1, "First", 60)))
     // Quality changes/retries consume this immutable selection, including its cid.
     assertEquals(202L, selected.copy().contentId)
   }
 
   @Test fun initialSelectionHighlightsFirstPartButNotAllPartsWithSameBv() {
     val video = Recommendation("BVsample", "Video", "Creator", null, null, null, null, "")
-    assertTrue(video.matchesPart(VideoPart(101, 1, "First", 60)))
-    assertFalse(video.matchesPart(VideoPart(202, 2, "Second", 90)))
+    assertTrue(video.matchesPart(bilibiliPart(101, 1, "First", 60)))
+    assertFalse(video.matchesPart(bilibiliPart(202, 2, "Second", 90)))
   }
 
   @Test fun singleVideoWithoutCollectionHasValidEmptyContext() {
-    val details = parseVideoContext(JSONObject("""{"pages":[{"cid":101,"page":1,"part":"Only"}]}"""))
+    val details = parseVideoContext(JSONObject("""{"bvid":"BVsample","pages":[{"cid":101,"page":1,"part":"Only"}]}"""))
     assertEquals(1, details.parts.size)
     assertTrue(details.sections.isEmpty())
     assertNull(details.collectionTitle)
     assertNull(details.parts.single().durationSeconds)
   }
+
+  @Test fun neutralPartSelectionUsesOnlyTheAdapterIdentityAndUrl() {
+    val original = Recommendation("clip/intro", "Video", "Creator", null, 200, 25, null,
+        "asset:///sample.mp4", platformId = "fixture", creatorId = "artist:river")
+    val part = VideoPart(MediaIdentity("fixture", "clip/intro", "chapter:two"), 2, "Second", 90,
+        "asset:///sample.mp4#chapter-two")
+    val selected = original.withPart(part)
+    assertEquals(part.identity, selected.identity)
+    assertEquals("asset:///sample.mp4#chapter-two", selected.videoUrl)
+    assertEquals(CreatorIdentity("fixture", "artist:river"), selected.creatorIdentity)
+    assertNull(selected.contentId)
+    assertNull(selected.authorUid)
+    assertTrue(selected.matchesPart(part))
+    assertFalse(selected.matchesPart(part.copy(identity = MediaIdentity("other", "clip/intro", "chapter:two"))))
+    assertThrows(IllegalArgumentException::class.java) {
+      original.withPart(part.copy(identity = MediaIdentity("other", "clip/intro", "chapter:two")))
+    }
+  }
+
+  @Test fun partWithoutMatchingVideoIdentityIsNotFabricatedFromJson() {
+    val details = parseVideoContext(JSONObject("""{"pages":[{"cid":123,"page":1}]}"""))
+    assertTrue(details.parts.isEmpty())
+  }
+
+  private fun bilibiliPart(cid: Long, number: Int, title: String, duration: Int?) =
+      VideoPart(MediaIdentity("bilibili", "BVsample", cid.toString()), number, title, duration,
+          "https://www.bilibili.com/video/BVsample?p=$number", contentId = cid)
 }

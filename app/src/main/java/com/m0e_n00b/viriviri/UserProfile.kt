@@ -2,19 +2,17 @@ package com.m0e_n00b.viriviri
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 
 /** JSONObject.NULL is not profile text; preserve genuine string values without inventing defaults. */
 internal fun JSONObject.profileText(key: String): String? =
     (opt(key) as? String)?.takeIf { it.isNotBlank() }
 
+/** Bilibili protocol compatibility DTOs, consumed only by that adapter. */
 internal data class UserProfile(
     val uid: Long,
     val name: String? = null,
@@ -26,40 +24,99 @@ internal data class UserProfile(
     val uploadCount: Long? = null,
 )
 internal data class UserUploadPage(val number: Int, val videos: List<Recommendation>, val hasMore: Boolean)
+
+internal data class CreatorUploadPage(
+    val number: Int,
+    val requestCursor: String?,
+    val videos: List<Recommendation>,
+    val nextCursor: String?,
+)
 /** Immutable identity for a specific open and its retained page window. */
-internal data class UserProfileIdentity(val uid: Long, val sessionId: Long, val windowRevision: Long)
+internal data class UserProfileIdentity(val creator: CreatorIdentity?, val sessionId: Long, val windowRevision: Long)
 internal class UserProfileView(val identity: UserProfileIdentity)
 
 internal data class UserProfileState(
     val sessionId: Long = 0,
-    val uid: Long = 0,
-    val profile: UserProfile? = null,
+    val creator: CreatorIdentity? = null,
+    val profile: CreatorProfile? = null,
     val loadingProfile: Boolean = false,
     val profileLoaded: Boolean = false,
     val profileError: String? = null,
-    val pages: List<UserUploadPage> = emptyList(),
+    val pages: List<CreatorUploadPage> = emptyList(),
     val loadingUploads: Boolean = false,
     val uploadsPaused: Boolean = false,
     val uploadsError: String? = null,
     val failedPage: Int? = null,
+    val failedReset: Boolean = false,
     val scroll: ListScrollPosition = ListScrollPosition(),
     val windowRevision: Long = 0,
+    // Page numbers are display positions only; the provider alone interprets these stored cursors.
+    val requestCursors: Map<Int, String?> = mapOf(1 to null),
 ) {
-  val identity get() = UserProfileIdentity(uid, sessionId, windowRevision)
-  val videos get() = pages.flatMap { it.videos }.distinctBy { it.videoId }
-  val hasMore get() = pages.lastOrNull()?.hasMore ?: true
+  val identity get() = UserProfileIdentity(creator, sessionId, windowRevision)
+  val videos get() = pages.flatMap { it.videos }.distinctBy { it.identity }
+  val hasMore get() = pages.lastOrNull()?.nextCursor != null || pages.isEmpty()
   val firstPage get() = pages.firstOrNull()?.number ?: 1
+  val canLoadPrevious get() = firstPage > 1 && requestCursors.containsKey(firstPage - 1)
+}
+
+private const val CREATOR_UPLOAD_PAGE_SIZE = 30
+private const val CREATOR_UPLOAD_WINDOW_SIZE = 5
+private const val CREATOR_CURSOR_BOOKMARK_LIMIT = 128
+
+/** The controller's only successful page commit; cursor equality never implies a page number. */
+internal fun UserProfileState.applyCreatorUploadPage(
+    page: Int,
+    cursor: String?,
+    response: VideoPage,
+    resetWindow: Boolean = false,
+): UserProfileState {
+  // A late result cannot publish against a cursor bookmark replaced by another request/reset.
+  if (page < 1 || !requestCursors.containsKey(page) || requestCursors[page] != cursor) return this
+  fun rejected(message: String) = copy(
+      loadingUploads = false, uploadsPaused = false, uploadsError = message,
+      failedPage = page, failedReset = resetWindow,
+  )
+  if (response.items.size > CREATOR_UPLOAD_PAGE_SIZE) {
+    return rejected("平台返回过多投稿，请重新加载第一页")
+  }
+  val next = response.nextCursor
+  if (next != null && (next.isBlank() || page == Int.MAX_VALUE)) {
+    return rejected("投稿分页游标无效，请重新加载第一页")
+  }
+  val known = if (resetWindow) emptyMap() else requestCursors
+  // Backward window navigation may legitimately return the already-bookmarked immediate successor.
+  // A self-loop or an edge to any other known position would fabricate new display pages forever.
+  if (next != null && (next == cursor || known.any { (number, value) -> value == next && number != page + 1 })) {
+    return rejected("平台返回重复投稿分页游标，请重试或重新加载第一页")
+  }
+  val previous = page < firstPage
+  val loaded = CreatorUploadPage(page, cursor, response.items, next)
+  val all = if (resetWindow) listOf(loaded) else (pages.filter { it.number != page } + loaded).sortedBy { it.number }
+  val retained = if (previous) all.take(CREATOR_UPLOAD_WINDOW_SIZE) else all.takeLast(CREATOR_UPLOAD_WINDOW_SIZE)
+  val shifted = resetWindow || previous || all.size > CREATOR_UPLOAD_WINDOW_SIZE
+  val bookmarks = if (resetWindow) mutableMapOf(1 to null as String?) else requestCursors.toMutableMap()
+  bookmarks[page] = cursor
+  if (next != null) bookmarks[page + 1] = next else if (page < Int.MAX_VALUE) bookmarks.remove(page + 1)
+  val bounded = mapOf(1 to null) + bookmarks.entries.filter { it.key != 1 }.sortedBy { it.key }
+      .takeLast(CREATOR_CURSOR_BOOKMARK_LIMIT - 1).associate { it.toPair() }
+  return copy(
+      pages = retained, requestCursors = bounded, loadingUploads = false, uploadsPaused = false,
+      uploadsError = null, failedPage = null, failedReset = false,
+      scroll = if (shifted) ListScrollPosition() else scroll,
+      windowRevision = windowRevision + if (shifted) 1 else 0,
+  )
 }
 
 /** App-lifetime read state, independent of both panel hosts and of PlayerSession. */
 internal class UserProfileController(
     private val scope: CoroutineScope,
-    private val provider: BilibiliPlaybackProvider,
+    private val session: PlatformContentSession,
 ) {
   private val mutableState = MutableStateFlow(UserProfileState())
   val state = mutableState.asStateFlow()
-  // Three users, each with at most five 30-item pages. Older windows remain navigable by request.
-  private val cache = LinkedHashMap<Long, UserProfileState>()
+  // Three creators, each with five 30-item pages and at most 128 opaque cursor bookmarks.
+  private val cache = LinkedHashMap<CreatorIdentity, UserProfileState>()
   private var generation = 0L
   private var activeView: UserProfileView? = null
   private var detailsJob: Job? = null
@@ -68,32 +125,31 @@ internal class UserProfileController(
 
   private fun publish(next: UserProfileState) {
     mutableState.value = next
-    if (next.uid > 0) {
-      cache.remove(next.uid)
-      cache[next.uid] = next.copy(loadingProfile = false, loadingUploads = false)
+    next.creator?.let { creator ->
+      cache.remove(creator)
+      cache[creator] = next.copy(loadingProfile = false, loadingUploads = false)
       while (cache.size > 3) cache.remove(cache.keys.first())
     }
   }
 
-  fun open(uid: Long, seed: UserProfile? = null) {
-    if (uid <= 0) return
+  fun open(identity: CreatorIdentity, seed: CreatorProfile? = null) {
+    if (!session.supports(PlatformFeature.CREATOR_PROFILES) || identity.platformId != session.descriptor.id) return
     generation++
     activeView = null
     detailsJob?.cancel()
     uploadsJob?.cancel()
-    val retained = cache.remove(uid)
-    publish((retained ?: UserProfileState(uid = uid, profile = seed)).copy(sessionId = generation))
+    val retained = cache.remove(identity)
+    publish((retained ?: UserProfileState(creator = identity, profile = seed?.takeIf { it.identity == identity })).copy(sessionId = generation))
     if (retained == null || !retained.profileLoaded || retained.profileError != null) requestProfile()
-    // A cancelled previous/append request keeps its exact target, including on playback return.
     val pendingPage = state.value.failedPage
     if (!state.value.uploadsPaused && state.value.uploadsError == null) {
-      if (pendingPage != null) loadPage(pendingPage)
+      if (pendingPage != null) loadPage(pendingPage, state.value.failedReset)
       else if (state.value.pages.isEmpty()) loadPage(1)
     }
   }
 
   fun claimView(identity: UserProfileIdentity): UserProfileView? {
-    if (state.value.identity != identity) return null
+    if (identity.creator == null || state.value.identity != identity || !session.supports(PlatformFeature.CREATOR_PROFILES)) return null
     return UserProfileView(identity).also { activeView = it }
   }
 
@@ -115,7 +171,6 @@ internal class UserProfileController(
 
   fun suspendUploadsForPlayback(view: UserProfileView) {
     if (!isCurrentView(view) || !state.value.loadingUploads) return
-    // Freeze the selected row's window before hiding the profile. Header loading is independent.
     uploadsRequestId++
     uploadsJob?.cancel()
     uploadsJob = null
@@ -127,14 +182,14 @@ internal class UserProfileController(
   }
 
   private fun requestProfile() {
-    val uid = state.value.uid
-    if (uid <= 0 || state.value.loadingProfile) return
+    val creator = state.value.creator ?: return
+    if (state.value.loadingProfile) return
     val request = generation
     publish(state.value.copy(loadingProfile = true, profileError = null))
     detailsJob = scope.launch {
       try {
-        val profile = withTimeout(45_000) { withContext(Dispatchers.IO) { provider.loadUserProfile(uid) } }
-        if (request == generation) publish(state.value.copy(profile = profile, loadingProfile = false, profileLoaded = true))
+        val profile = awaitPlatformOperation(scope) { session.loadCreatorProfile(creator) }
+        if (request == generation && state.value.creator == creator) publish(state.value.copy(profile = profile, loadingProfile = false, profileLoaded = true))
       } catch (error: Exception) {
         if (request != generation) return@launch
         if (error is CancellationException && !kotlin.coroutines.coroutineContext[Job]!!.isActive) return@launch
@@ -149,34 +204,32 @@ internal class UserProfileController(
     }
   }
   fun loadPrevious(view: UserProfileView) {
-    if (isCurrentView(view) && !state.value.uploadsPaused && state.value.uploadsError == null && state.value.firstPage > 1) {
+    if (isCurrentView(view) && !state.value.uploadsPaused && state.value.uploadsError == null && state.value.canLoadPrevious) {
       loadPage(state.value.firstPage - 1)
     }
   }
+  fun loadFirstPage(view: UserProfileView) {
+    if (isCurrentView(view)) loadPage(1, resetWindow = true)
+  }
   fun retryUploads(view: UserProfileView) {
-    if (isCurrentView(view)) state.value.failedPage?.let { loadPage(it) }
+    if (isCurrentView(view)) state.value.failedPage?.let { loadPage(it, state.value.failedReset) }
   }
 
-  private fun loadPage(page: Int) {
+  private fun loadPage(page: Int, resetWindow: Boolean = false) {
     val current = state.value
-    if (current.uid <= 0 || current.loadingUploads) return
+    val creator = current.creator ?: return
+    if (current.loadingUploads || !current.requestCursors.containsKey(page)) return
+    val cursor = current.requestCursors[page]
     val request = generation
     val uploadRequest = ++uploadsRequestId
-    val uid = current.uid
-    publish(current.copy(loadingUploads = true, uploadsPaused = false, uploadsError = null, failedPage = page))
+    publish(current.copy(loadingUploads = true, uploadsPaused = false, uploadsError = null, failedPage = page, failedReset = resetWindow))
     uploadsJob = scope.launch {
       try {
-        val result = withTimeout(45_000) { withContext(Dispatchers.IO) { provider.loadUserUploads(uid, page) } }
-        if (request != generation || uploadRequest != uploadsRequestId) return@launch
-        val latest = state.value
-        val previous = page < latest.firstPage
-        val all = (latest.pages.filter { it.number != page } + result).sortedBy { it.number }
-        val pages = if (previous) all.take(5) else all.takeLast(5)
-        val dropped = all.size > 5
-        // A window shift has an explicit new top; ordinary appends retain the exact list position.
-        publish(latest.copy(pages = pages, loadingUploads = false, uploadsError = null, failedPage = null,
-            scroll = if (dropped || previous) ListScrollPosition() else latest.scroll,
-            windowRevision = latest.windowRevision + if (dropped || previous) 1 else 0))
+        val result = awaitPlatformOperation(scope) {
+          session.loadCreatorUploads(creator, VideoPageRequest(cursor, pageSize = CREATOR_UPLOAD_PAGE_SIZE))
+        }
+        if (request != generation || uploadRequest != uploadsRequestId || state.value.creator != creator) return@launch
+        publish(state.value.applyCreatorUploadPage(page, cursor, result, resetWindow))
       } catch (error: Exception) {
         if (request != generation || uploadRequest != uploadsRequestId) return@launch
         if (error is CancellationException && !kotlin.coroutines.coroutineContext[Job]!!.isActive) return@launch
