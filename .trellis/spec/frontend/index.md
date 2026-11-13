@@ -26,7 +26,8 @@ This directory contains guidelines for frontend development. Fill in each file w
 | [Playback Stage Geometry](./playback-stage-geometry.md) | Single geometry owner, complete-panel commit and coordinate contract | Filled |
 | [Playback Stage Core](../../../playback-stage-core/README.md) | SDK-independent contracts; production renderer lives in the app | Filled |
 | [Quest Spatial Panel Debugging](./quest-spatial-panel-debugging.md) | Quest Spatial SDK panel lifecycle, visibility, orientation, and media diagnostics | Filled |
-| [Bilibili Recommendation Playback](./bilibili-recommendation-playback.md) | Shared Bilibili provider, selection state, and 2D/immersive playback contract | Filled |
+| [Video Platform Boundary](./video-platforms.md) | Startup-selected adapters, opaque identities, capability admission and danmaku windows | Filled |
+| [Bilibili Recommendation Playback](./bilibili-recommendation-playback.md) | Bilibili protocol adapter and shared selection/playback regression contract | Filled |
 | [User Profile and Avatar](./user-profile-avatar.md) | Stable UID, bounded profile/uploads, shared host entry and playback return | Filled |
 | [Image Viewer](./image-viewer.md) | Original-source viewer, bounded assets, scene placement, save/share | Filled |
 | [Account Engagement](./account-engagement.md) | Captured session/video identity, explicit mutations, unknown outcomes and shared host comment/favorite UI | Filled |

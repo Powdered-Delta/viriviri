@@ -11,9 +11,11 @@ window and an immersive Spatial panel.
 ### 2. Signatures
 
 ```kotlin
-fun BilibiliPlaybackProvider.loadRecommendations(): List<Recommendation>
-fun BilibiliPlaybackProvider.createMediaSource(videoId: String): MediaSource
-fun ViriViriAppState.selectRecommendation(recommendation: Recommendation)
+fun VideoPlatform.loadRecommendations(request: VideoPageRequest): VideoPage
+fun VideoPlatform.resolvePlaybackSource(identity: MediaIdentity, quality: PlaybackQuality): PlaybackSource
+fun BilibiliPlaybackProvider.loadRecommendations(freshIndex: Int, pageSize: Int): List<Recommendation>
+fun BilibiliPlaybackProvider.resolvePlaybackSource(videoId: String, quality: PlaybackQuality, contentId: Long?): PlaybackSource
+fun ViriViriAppState.selectRecommendation(recommendation: Recommendation, scrollPosition: ListScrollPosition): Boolean
 fun PlayerSession.beginOutputHandoff()
 fun PlayerSession.attachImmersiveSurface(surface: Surface)
 fun PlayerSession.attach2dSurface(surface: Surface)
@@ -26,29 +28,37 @@ fun PlayerSession.attach2dSurface(surface: Surface)
   `bvid` becomes a `Recommendation`.
 * Playback resolves `cid` with `/x/web-interface/view`, obtains public WBI key
   material from `/x/web-interface/nav`, then signs `/x/player/wbi/playurl`.
-* The provider exposes only neutral `Recommendation` and Media3 `MediaSource`
-  objects. UI code and Activities must not construct Bilibili URLs, parse DTOs,
-  or sign requests.
+* The app consumes neutral cards/pages and a pure `PlaybackSource` through
+  `BilibiliVideoPlatform` and `PlatformContentSession`. `PlatformMediaSourceFactory`
+  builds Media3 sources for the existing player; the protocol provider does not
+  create a player or Surface. UI and Activities must not construct Bilibili URLs,
+  parse DTOs, or sign requests.
 * DASH video must select an AVC track and audio must select an MPEG-4 audio
-  track. The DASH HTTP source includes the selected video page as `Referer` and
-  a stable, non-credential user agent.
+  track. The returned stream descriptions include the selected video page as
+  `Referer` and a stable, non-credential user agent.
 * Anonymous requests send no account Cookie, SESSDATA, access key, CSRF value,
   device identifier or playback heartbeat. Explicit authenticated sessions attach
   scoped cookies only to HTTPS Bilibili API requests (never media CDN headers).
   No credentials or login response bodies are logged. See bilibili-login.md.
-* `ViriViriAppState` owns retryable playback resolution for the selected video.
-  Selection and explicit retry share one source-resolution path. Starting either
-  cancels the prior resolution job, increments a request ID, and bounds source
-  resolution to 45 seconds. Only the latest request may set the existing
-  `PlayerSession` MediaSource or publish its error; retry is disabled while
-  resolution is active. A superseded job exits silently, while a current timeout
-  settles to a readable retryable viewer error.
-* Recommendation pagination advances web-feed `fresh_idx` and `brush` together
-  from the loaded-result count. Search pagination advances the WBI-signed
-  `page` parameter. Refresh or a new search cancels/invalidates earlier list
-  requests; one current source may have at most one append request in flight.
-  Append results are de-duplicated by `videoId`. A short page or page with no
-  new IDs terminates pagination.
+* `ViriViriAppState` owns retryable playback resolution for the selected media.
+  Selection and explicit retry share one description-resolution path. Starting
+  either cancels the prior await, increments the request generation, and waits
+  at most 45 seconds through `awaitPlatformOperation`. A sibling app-lifetime IO
+  worker cannot hold this deadline open even if adapter code is uninterruptible;
+  such work may finish later, but its description cannot be admitted. Only a
+  timely, current request may build/set the existing `PlayerSession` source or
+  publish its error. A superseded request exits silently; a current timeout is
+  retryable. Applied identity/generation is recorded after successful player
+  source assignment, never merely because a new intent started.
+* `BilibiliVideoPlatform` interprets query/page-size-scoped opaque cursors. It
+  advances feed `fresh_idx`/`brush` from the previous protocol result count and
+  search `page` internally, preserving its existing short-page termination
+  policy. Common state consumes only `VideoPage.nextCursor`: null is terminal,
+  and short pages from another platform can continue. Refresh/new search
+  invalidates old requests; one append may be in flight. Deduplicate by full
+  `MediaIdentity`, reject repeated/visited cursors, and pause automatic append
+  on fresh-cursor pages with no new identity while allowing explicit continue.
+  Failed requests require explicit retry instead of repeated near-end loading.
 * `Recommendation.coverUrl` is consumed only through the app-state-owned,
   bounded `ThumbnailRepository`. It normalizes protocol-relative/HTTP URLs to
   HTTPS and exposes loading, ready, and failed view states. Compose renders
@@ -76,8 +86,11 @@ fun PlayerSession.attach2dSurface(surface: Surface)
 | --- | --- |
 | Recommendation HTTP/API/JSON failure | Keep the browse UI alive and display a recoverable error. |
 | Missing `bvid` or incomplete recommendation item | Skip the item without failing the full list. |
-| Duplicate item in a later feed/search page | Retain first occurrence and do not reinsert the video. |
-| Later page HTTP/API/JSON failure | Preserve already loaded items, end append loading, and show a recoverable inline error. |
+| Duplicate item with the same complete identity in a later feed/search page | Retain first occurrence; a distinct platform/part identity is not a duplicate. |
+| Search/related missing required arrays, non-object rows or invalid status code | Report a protocol failure; no valid prefix or successful empty substitute. Recommendation feed/creator vlist row skipping and hot-search best-effort are intentionally retained. |
+| Repeated/visited next cursor | Retain accepted unique items, clear continuation and expose reset/refresh recovery; do not request further pages or auto-loop. |
+| Fresh cursor with no new media identity | Pause automatic prefetch and retain explicit continue; page length alone does not end generic pagination. |
+| Later page HTTP/API/JSON failure | Preserve already loaded items, end append loading, and show an explicit retry action without automatic retry. |
 | Missing/invalid/unavailable cover | Preserve fixed thumbnail geometry and display a loading or failure placeholder. |
 | Public charging-exclusive list field | Render the non-interactive `充电` cover badge. Absence or `rights.elec` alone renders no badge. |
 | Missing `cid`, WBI key, DASH object, AVC track, or MPEG-4 audio track | Enter viewer error state; do not replace the prior request's player source. For charging/restricted candidates, treat absent DASH as a possible access restriction, not proof of a decoder failure; capture only bounded result metadata and never attempt credential bypass or speculative MP4 fallback. |
@@ -130,7 +143,7 @@ shared player session.
 #### Correct
 
 ```kotlin
-Button(onClick = { appState.selectRecommendation(video) }) { /* ... */ }
+Button(onClick = { appState.selectRecommendation(video, scrollPosition) }) { /* ... */ }
 ```
 
 `ViriViriAppState` delegates parsing to the provider and updates the shared
@@ -142,49 +155,65 @@ viewer state while the active host manages only its output Surface.
 Context parts/UGC collection/current-BV related videos. No automatic queue takeover.
 
 ### 2. Signatures
-BilibiliPlaybackProvider.createMediaSource(videoId, quality, contentId: Long? = null)
-BilibiliPlaybackProvider.danmakuContentId(videoId, contentId: Long? = null)
-Internal loadVideoContext(videoId), loadRelatedVideos(videoId).
-AppState.selectContextPart(contentId), selectContextVideo(video), retryVideoContext().
+```kotlin
+fun VideoPlatform.loadVideoContext(identity: MediaIdentity): VideoContextDetails
+fun VideoPlatform.loadRelatedVideos(identity: MediaIdentity): List<Recommendation>
+fun VideoPlatform.resolvePlaybackSource(identity: MediaIdentity, quality: PlaybackQuality): PlaybackSource
+fun VideoPlatform.danmakuSource(identity: MediaIdentity): DanmakuDataSource
+fun ViriViriAppState.selectContextPart(identity: MediaIdentity, expectedContext: MediaIdentity)
+fun ViriViriAppState.selectContextVideo(video: Recommendation, expectedContext: MediaIdentity)
+fun ViriViriAppState.retryVideoContext()
+```
+Bilibili translates a positive numeric `identity.partId` to the protocol CID;
+`Recommendation.contentId` is retained only as optional legacy metadata.
 
 ### 3. Contracts
-view.data.pages -> VideoPart(cid, page, part, duration); invalid cid skipped.
-view.data.ugc_season.sections[].episodes -> ordered collection sections/videos.
-archive/related?bvid -> related list; skip current BV and deduplicate BV.
-Explicit positive cid bypasses first-page cid resolution for media and danmaku.
-Selection retains cid across quality/retry. DanmakuOverlay runtime keys on BV+cid.
-Context state is separate from center browse state. Part/context selection must
-preserve browse return target and scroll. Separate detail/related jobs and errors;
-request generation + currently selected BV gate completion after cancellation.
+Bilibili `view.data.pages` produces ordered `VideoPart` rows with full identities,
+page numbers and titles; invalid CIDs are skipped inside its parser.
+`view.data.ugc_season.sections[].episodes` produces ordered collection rows.
+`archive/related?bvid` skips the current BV and deduplicates complete identities;
+non-object rows fail the entire required array before any prefix is published.
+Explicit positive part CID bypasses first-page resolution for media and danmaku.
+Selection retains the opaque part identity across quality/retry. Overlay admission
+uses `appliedDanmakuRequest()` and a nullable `ContentPlaybackRequest`; only the
+identity/generation actually assigned to the player may use its clock. A pending
+or failed intent renders no new-media danmaku. The source and frame-clock remember
+keys are the applied request, not bare BV/CID or latest intent.
+Context state stays separate from browse state. Part/context selection preserves
+browse return target and scroll. Separate detail/related requests retain their
+errors, blocking deadlines, generation and complete selected-identity guards.
 
 ### 4. Validation / Error Matrix
-Empty/single-P with no collection video rows -> default directly to related videos,
-not fake collection items. Missing BV/cid -> skip row. VideoContextState.detailsLoaded
-starts false on a new BV and becomes true only with a gated successful detail result;
-retain it and the payload during same-BV retries. Never infer empty from initial loading,
-errors, a collection title alone or a mismatched BV. ImmersiveRightPanel derives the
-default from parts.size > 1 or sections.any { videos.isNotEmpty() }; explicit per-BV
-tabSelection wins. New BV resets the preference. Related loading/empty/error/retry
-and existing browse/playback return remain unchanged. Pancake Viewer has no right rail;
-do not add a second context host or player for this behavior.
-Detail failure -> retryable details error; related result remains usable and vice versa.
-Late A result after B selection or A/B/A -> ignore stale generation even if BV matches.
-User selects P2 -> video and danmaku use P2 cid, not merely highlighted title.
+For Bilibili, a successful empty/single-part result without collection rows defaults
+to related videos when that capability exists. Other platforms first gate supported
+tabs; missing details capability is not an empty detail response. `detailsLoaded`
+starts false on a new identity and becomes true only with a gated success; retain
+it and payload for same-identity retry. Never infer empty from initial loading,
+errors, a collection title alone or mismatched identity. Explicit `tabSelection`
+is remembered by complete identity and overrides the supported default. Related
+loading/empty/error/retry and browse/playback return remain unchanged; Pancake
+Viewer gets no second context host/player. A detail failure does not erase usable
+related results, or vice versa. A/B/A late results are rejected even if BV matches.
+P2 selection must resolve and display P2 content, not merely highlight its title.
 
 ### 5. Good / Base / Bad Cases
-Good: explicit P2 selection changes immutable cid, source and overlay runtime.
-Base: HTTP412 shown as a detail error, not successful empty data.
-Bad: all parts call createMediaSource(BV) with no cid or reuse P1 overlay runtime.
+Good: P2 changes full media identity, source and the applied overlay request.
+Base: HTTP 412 is a retryable detail failure, not successful empty data.
+Bad: resolving every part as a whole BV, or loading new-media danmaku on the prior
+player source while its replacement is still pending.
 
 ### 6. Tests Required
-VideoContextTest covers part order/dedup/invalid cid, section order and episode
-cid, immutable part selection metadata/URL and first-part highlighting/empty data.
-Headset checks still required for source content, input, scrolling, thumbnail and menus.
+`VideoContextTest` covers part order/dedup/invalid CID, collection order and episode
+identities, immutable part metadata/URL and first-part highlighting. Platform,
+resolution and canvas tests cover full identity/applied generation and stale loads.
+Headset checks remain required for content, input, scrolling, thumbnails and menus.
 
 ### 7. Wrong vs Correct
-Wrong: select a P2 row but resolveContentId(BV) unconditionally chooses P1.
-Correct: retain Recommendation.contentId, pass to media/danmaku provider methods,
-and include it in the overlay remember key. Do not create a second player.
+Wrong: a P2 selection unconditionally resolves the first CID or keys the overlay
+only by the latest requested BV.
+Correct: retain `MediaIdentity.partId`, translate it only at the Bilibili adapter,
+and admit `DanmakuOverlayProps.playbackRequest` from the applied player request.
+Do not create a second player or Surface.
 
 ## Shared video description (2026-10-27)
 
@@ -199,8 +228,9 @@ and include it in the overlay remember key. Do not create a second player.
    shared details, no new UI-owned API call. Superseded request cannot publish.
 5. Cases: ordinary text renders, long text folds to five lines and expands in
    a bounded 240dp scroll; switching BV resets expansion and hides prior content.
-6. Verification: this task forbids automated tests and devices. Static trace +
-   Windows -SkipTests build only; user must accept real/empty/failure/long text,
-   quick switching and dual-host return. Build is not data/UI acceptance.
+6. Verification: the original 2026-10-27 description task used static tracing and
+   a Windows `-SkipTests` build only. The later platform slice adds JVM regression
+   and a full Windows build; neither proves real/empty/failure/long text or quick
+   switching and dual-host UI acceptance on a headset.
 7. Wrong: fixed no-description placeholder or independent host fetch. Correct:
    one shared identity-guarded detail source and VideoDescription in both hosts.

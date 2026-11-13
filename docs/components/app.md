@@ -2,21 +2,29 @@
 
 核对日期：2026-10-29。本文描述当前工作区源码，包含尚未提交的输入台改动；不把设计目标、目录登记或测试源码存在当成运行时能力。
 
-[统一组件目录](README.md) · [共享 UI](shared-ui.md) · [核心契约](core.md) · [应用模块入口](../../app/README.md)
+平台内容入口专项核对：2026-11-13，仅更新编译期适配器、启动配置、媒体身份与弹幕路径；Windows JVM／APK 证据见[专项验收记录](../../.trellis/tasks/11-10-platform-provider-slice/verification.md)，不代表头显验收通过。
+
+[统一组件目录](README.md) · [共享 UI](shared-ui.md) · [核心契约](core.md) · [应用模块入口](../../app/README.md) · [视频平台接入](../video-platforms.md)
 
 ## 1. 组件边界与接入路径
 
 ```text
-ViriViriApplication -> ViriViriAppState -> PlayerSession（一个播放器、一个活动输出）
-                     |-> 业务 Controller / Bilibili provider / 图片与输入服务
-                     |-> PancakeActivity -> 共享 Compose + 2D 输出
-                     `-> SpatialVideoSampleActivity
-                         |-> 面板注册 / ECS / 舞台渲染
-                         |-> MoviePanel / MRPanel 内容宿主
-                         `-> Host / System -> 状态、显隐、输入、几何提交
+ViriViriApplication -> BuiltInPlatforms.load
+                       |-> PlatformConfigurationLoader -> PlatformRegistry（仅创建选中工厂）
+                       `-> PlatformAppServices（VideoPlatform + 可选 B站 legacy 服务）
+                           `-> ViriViriAppState
+                               |-> PlatformContentSession（内容接口、能力与请求身份）
+                               |-> PlaybackSource -> PlatformMediaSourceFactory
+                               |                     `-> PlayerSession（一个播放器、一个活动输出）
+                               |-> 图片与输入服务 / 可选业务 Controller
+                               |-> PancakeActivity -> 共享 Compose + 2D 输出
+                               `-> SpatialVideoSampleActivity
+                                   |-> 面板注册 / ECS / 舞台渲染
+                                   |-> MoviePanel / MRPanel 内容宿主
+                                   `-> Host / System -> 状态、显隐、输入、几何提交
 ```
 
-可复用 UI 接收状态及回调；平台行为仍由 app 层拥有。`ViriViriAppState` 当前直接依赖具体 `BilibiliPlaybackProvider`，不是已完成的多平台 provider 插件框架。下列组件通常是 app 内部实现，不承诺外部稳定 API。
+可复用 UI 接收状态及回调；内容能力由 app 的 [PlatformContentSession](../../app/src/main/java/com/m0e_n00b/viriviri/PlatformContentSession.kt) 转发给选中的 [VideoPlatform](../../app/src/main/java/com/m0e_n00b/viriviri/VideoPlatform.kt)，通用 `ViriViriAppState` 不再直接构造具体 `BilibiliPlaybackProvider`。这是**编译期适配器 + 打包配置选择**，不是下载脚本、反射插件或主题 renderer。下列组件通常是 app 内部实现，不承诺外部稳定 API。
 
 ### 1.1 受控目录不等于运行时工厂
 
@@ -40,6 +48,14 @@ ViriViriApplication -> ViriViriAppState -> PlayerSession（一个播放器、一
 | `shortsCommentsRail` | 未接线 | 目录写明未实现，没有对应实体 | `SHORTS_COMMENTS` |
 
 `contextRail.implementationRef` 仍指向 `R.layout.mode_panel`，实际内容以 Activity 的 `modePanelRegistration()` 为准。本次仅修正文档并记录差异，不修改 Kotlin 目录。18 个未注册主题语义 ID 见统一目录；不能把它们与已有不同名称的功能直接画等号。
+
+### 1.2 启动选择、媒体身份与能力边界
+
+[实现，app] [Application](../../app/src/main/java/com/m0e_n00b/viriviri/ViriViriApplication.kt) 与离线测试使用同一个 [BuiltInPlatforms](../../app/src/main/java/com/m0e_n00b/viriviri/BuiltInPlatforms.kt) 入口。打包 JSON 默认显式选择 B 站；缺失、损坏、未知 schema／平台或错误工厂身份进入可读的不可用状态，不创建 B 站作为 fallback。选择在进程启动时固定，Fake 仅在开发构建显式选择，配置不是运行时偏好。
+
+内容身份为 `MediaIdentity(platformId, videoId, partId)`，作者为 `CreatorIdentity(platformId, creatorId)`；分集／作者 ID 是不透明字符串。`stableKey` 包含平台命名空间，列表与缓存不能只用裸 BV／CID。`Recommendation.contentId`／`authorUid` 只保留为 B 站兼容元数据，新平台不必填写。`VideoPageRequest`／`VideoPage.nextCursor` 由适配器定义游标，通用状态不解释 B 站页码或推荐偏移；短页仍可能有下一页。
+
+播放与弹幕绑定 `ContentPlaybackRequest` 的完整媒体身份和代次，同媒体重试／切清晰度也属于新请求。`PlaybackSource` 是纯播放源描述，由 [PlatformMediaSourceFactory](../../app/src/main/java/com/m0e_n00b/viriviri/PlatformMediaSourceFactory.kt) 构建现有 `PlayerSession` 使用的 Media3 source；适配器不创建播放器或 Surface。UI 和命令均按 `PlatformCapabilities` 准入；推荐／搜索列表、详情／相关和弹幕窗口区分错误／不支持与成功空结果。热词保留旧 best-effort 默认／上次值策略。配置约束、Fake 素材与新增适配器步骤见[视频平台接入](../video-platforms.md)。
 
 ## 2. 面板接入与空间所有权
 
@@ -94,25 +110,26 @@ appState.playerSession.detachSurface(surface)
 | 组件组 | 接入责任 | 说明入口 |
 | --- | --- | --- |
 | `RecommendationContent`／`RecommendationPanel`／`VideoListPanel` | 从应用状态渲染列表、观看及搜索；回调进入现有状态操作 | [推荐播放规范](../../.trellis/spec/frontend/bilibili-recommendation-playback.md) |
-| `RecommendationPagination.kt`（`mergeRecommendationPage`） | 合并分页、去重与翻页状态的纯辅助逻辑 | [源码](../../app/src/main/java/com/m0e_n00b/viriviri/RecommendationPagination.kt)及对应测试 |
-| `VideoListFilterState`／`VideoListFilterBar` | 状态与可视筛选入口分离；本地推荐过滤和远端搜索参数映射不同 | 本节下表 |
-| `BilibiliPlaybackProvider`／`BilibiliWbi` | HTTP、协议 DTO、签名、详情和播放源解析 | [推荐播放规范](../../.trellis/spec/frontend/bilibili-recommendation-playback.md) |
-| `VideoContextState`／`VideoContextDetails`／`ImmersiveRightPanel` | 选集、合集、相关视频；详情／相关独立加载与错误 | [右侧上下文 rail](../right-context-rail.md) |
-| `VideoMetadata`／`VideoDescription` | 当前视频的元数据和说明；无网络 owner | [UI 内容结构](../ui-structure-and-terminology.md#5-面板内容结构) |
-| `BilibiliAccountController`／登录 API、WebView、协议、Cookie／Vault、`AccountScreen` | 登录流程、风险验证、身份和凭据生命周期 | [登录说明](../bilibili-login.md)、[登录规范](../../.trellis/spec/frontend/bilibili-login.md) |
-| `UserProfileController`／`UserProfileScreen`／作者入口／头像 | 稳定 UID、主页、投稿、返回来源 | [主页头像规范](../../.trellis/spec/frontend/user-profile-avatar.md) |
-| `FollowController`／`FollowButton` | 关注请求、会话有效性及忙碌／失败状态 | 同上 |
-| `EngagementController`／API／Entry／Screen／`CommentVotes` | 点赞、投币、收藏、评论及投票；捕获账号和视频身份 | [互动规范](../../.trellis/spec/frontend/account-engagement.md) |
+| `RecommendationPagination.kt`（`applyVideoPage`／`mergeRecommendationPage`） | 前者按不透明游标准入续页，拒绝循环并暂停无新增页的自动预取；后者只负责完整媒体身份合并去重，不能用旧页长提示判断平台分页结束 | [源码](../../app/src/main/java/com/m0e_n00b/viriviri/RecommendationPagination.kt)及对应测试 |
+| `VideoListFilterState`／`VideoListFilterBar` | 状态与可视筛选入口分离；语义筛选交给选中平台映射，不把协议参数放进通用 UI | 本节下表 |
+| `VideoPlatform`／`PlatformContentSession` | 推荐、搜索、热词、详情、相关、播放与弹幕的中立入口；能力、平台身份与播放代次检查 | [视频平台接入](../video-platforms.md) |
+| `BilibiliVideoPlatform`／`BilibiliPlaybackProvider`／`BilibiliWbi` | B 站适配、HTTP、协议 DTO、签名；BV／CID、页码、清晰度与分段换算留在适配器 | [推荐播放规范](../../.trellis/spec/frontend/bilibili-recommendation-playback.md) |
+| `VideoContextState`／`VideoContextDetails`／`ImmersiveRightPanel` | 按完整媒体身份选集、合集、相关视频；详情／相关独立加载与错误 | [右侧上下文 rail](../right-context-rail.md) |
+| `VideoMetadata`／`VideoDescription` | 当前平台视频的真实元数据和说明；无网络 owner，不假定视频 ID 为 BV | [UI 内容结构](../ui-structure-and-terminology.md#5-面板内容结构) |
+| `BilibiliAccountController`／登录 API、WebView、协议、Cookie／Vault、`AccountScreen` | 可选 B 站 legacy：登录流程、风险验证、身份和凭据生命周期 | [登录说明](../bilibili-login.md)、[登录规范](../../.trellis/spec/frontend/bilibili-login.md) |
+| `UserProfileController`／`UserProfileScreen`／作者入口／头像 | 可选公开作者能力；`CreatorIdentity`、不透明投稿游标、主页及返回来源，不等于登录账号 | [主页头像规范](../../.trellis/spec/frontend/user-profile-avatar.md) |
+| `FollowController`／`FollowButton` | 可选 B 站 legacy：关注请求、会话有效性及忙碌／失败状态 | 同上 |
+| `EngagementController`／API／Entry／Screen／`CommentVotes` | 可选 B 站 legacy：点赞、投币、收藏、评论及投票；捕获账号和视频身份 | [互动规范](../../.trellis/spec/frontend/account-engagement.md) |
 | `ImageViewerController`／Panel／`ViewerAnimation`／导出 | 原图、动图、保存、分享及资源释放 | [图片查看器规范](../../.trellis/spec/frontend/image-viewer.md) |
 | `HostBackHandler`／`PanelIconButton` | 宿主返回与图标语义，复用现有窗口／焦点边界 | 图标固定 48 dp，tooltip 不获取焦点；`busy` 展示提交状态，业务层决定禁用 |
 
-`BilibiliPlaybackProvider.sessionCookieHeader` 由账号 owner 提供，媒体／CDN 数据源不应继承账号凭据。互动遇到结果未知不能自动重复写入，失败与未知状态必须按专题规范区分。
+[PlatformAppServices](../../app/src/main/java/com/m0e_n00b/viriviri/PlatformAppServices.kt) 只为选中的 B 站注册 legacy 闭包，并在 AppState 状态就绪后按能力创建。Fake／不可用选择不会创建账号 owner、访问会话 Vault 或恢复 B 站登录；公开作者资料经独立 `CreatorProfileProvider` 能力提供，不视为账号协议已中立化。B 站路径的 `BilibiliPlaybackProvider.sessionCookieHeader` 仍由账号 owner 提供，图片及媒体／CDN 数据源不应继承账号凭据。互动遇到结果未知不能自动重复写入，失败与未知状态必须按专题规范区分。
 
 ### 4.1 筛选语义
 
-源码：[VideoListFilter.kt](../../app/src/main/java/com/m0e_n00b/viriviri/VideoListFilter.kt)、[VideoListFilterBar.kt](../../app/src/main/java/com/m0e_n00b/viriviri/VideoListFilterBar.kt)。
+源码：[VideoListFilter.kt](../../app/src/main/java/com/m0e_n00b/viriviri/VideoListFilter.kt)、[VideoListFilterBar.kt](../../app/src/main/java/com/m0e_n00b/viriviri/VideoListFilterBar.kt)。右列仅是 [BilibiliVideoPlatform](../../app/src/main/java/com/m0e_n00b/viriviri/BilibiliVideoPlatform.kt) 的协议映射；通用 UI 传递语义筛选，Fake 等适配器可本地实现。
 
-| 输入 | 本地推荐列表 | 远端搜索映射 |
+| 输入 | 本地推荐列表 | B 站适配器的远端搜索映射 |
 | --- | --- | --- |
 | `COMPREHENSIVE`／`LATEST`／`DANMAKU`／`FAVORITES` | 保持输入顺序／按发布时间、弹幕数、收藏数降序 | `totalrank`／`pubdate`／`dm`／`stow` |
 | 日期 `ANY`／`TODAY`／`THIS_WEEK`／`THIS_MONTH` | 不限／过去 24 小时、7 天、30 天的滚动窗口 | 不限传 null，其余使用枚举序号 |
@@ -123,6 +140,7 @@ appState.playerSession.detachSurface(surface)
 ```kotlin
 val filter = VideoListFilterState(sort = VideoListSort.LATEST)
 val visible = filter.filterRecommendations(recommendations, nowEpochSeconds)
+// Only inside the Bilibili adapter; generic callers pass filter to VideoPlatform unchanged.
 val searchOptions = filter.toBilibiliSearchOptions()
 ```
 
@@ -130,13 +148,13 @@ val searchOptions = filter.toBilibiliSearchOptions()
 
 [VideoRichContent](../../app/src/main/java/com/m0e_n00b/viriviri/VideoRichContent.kt) 只解析数据，不创建网络请求或播放器。`parseCommentEmotes` 最多检查 48 个 token，丢弃空／过长 token 和无效 URL；`parseCommentPictures` 最多处理前 9 张图片，只保留可归一化 URL，尺寸仅接纳 1..100000 的值，否则留空。
 
-`videoTimeLinks(text)` 返回字符范围与秒数，最多 200 项；拒绝 URL 片段、非法秒数及三段格式中非法分钟。UI 使用 [VideoRichText](../../app/src/main/java/com/m0e_n00b/viriviri/VideoRichText.kt)／`CommentBody` 展示；时间链接点击仍通过应用的当前视频／分 P 身份准入，不能直接对任意已切换的视频 seek。图片点击交给独立查看器，不在评论行内创建第二套查看宿主。
+`videoTimeLinks(text)` 返回字符范围与秒数，最多 200 项；拒绝 URL 片段、非法秒数及三段格式中非法分钟。UI 使用 [VideoRichText](../../app/src/main/java/com/m0e_n00b/viriviri/VideoRichText.kt)／`CommentBody` 展示；时间链接点击通过 `TextPlaybackTarget` 的完整 `MediaIdentity`、播放请求代次和实际时长准入，同视频切分集／重试后旧点击也不能 seek 新请求。图片点击交给独立查看器，不在评论行内创建第二套查看宿主。
 
 ## 5. 图片缓存与持久化
 
 ### 5.1 缩略图与头像
 
-[ThumbnailRepository](../../app/src/main/java/com/m0e_n00b/viriviri/ThumbnailRepository.kt) 接收 URL，提供 `state`、`markLoading`、`download`、`store`、`abandon`；`download` 是阻塞工作，调用方安排线程与并发。默认已完成结果 LRU 为 80 项，正在执行的集合独立保存，避免 LRU 淘汰造成重复下载。状态为 `Loading`／`Ready`／`Failed`；失败只有 `retryFailed=true` 时重新准入。
+[ThumbnailRepository](../../app/src/main/java/com/m0e_n00b/viriviri/ThumbnailRepository.kt) 接收 URL 及可注入的公开 `requestHeaders`，生产入口由 `PlatformContentSession.imageRequestHeaders` 提供；默认不附加 B 站 Referer。头像、评论图片和独立查看器沿用同一选中平台的公开头，不获取账号 Cookie。它提供 `state`、`markLoading`、`download`、`store`、`abandon`；`download` 是阻塞工作，调用方安排线程与并发。默认已完成结果 LRU 为 80 项，正在执行的集合独立保存，避免 LRU 淘汰造成重复下载。状态为 `Loading`／`Ready`／`Failed`；失败只有 `retryFailed=true` 时重新准入。
 
 归一化接受 HTTP／HTTPS，并将协议相对 URL 和 HTTP 转为 HTTPS。一次响应最多 8 MiB，以同一字节数组检查尺寸并采样解码到不超过 480×270；网络／解码异常返回 null，由 `store` 转成失败。缓存命中仍需由调用方发布到 UI 状态，不能只阻止请求而遗漏展示。
 
@@ -191,11 +209,13 @@ AppInputField(
 
 ### 7.2 实际弹幕路径与遗留辅助逻辑
 
-当前路径为：应用为当前播放选择创建并重用一个 `DanmakuStreamSource`，创建时捕获视频 ID 与可用的 cid，播放解析新选择时重置该引用 → 延迟读取六分钟 protobuf 分段并缓存测量 → `DanmakuOverlay` 每个 Canvas 的 `DanmakuCanvasRuntime` 管理活跃项、车道与播放时钟。这不是按任意视频 ID 查询的多视频缓存；已有引用会直接返回。`ensureSegmentLoaded(progressMs)` 去重在途分段，并在边界前预取；后台 executor 不在绘制线程执行网络。跳跃超过阈值时 runtime 重建活跃集合。
+[实现，app] 当前路径为：`PlatformContentSession` 按当前 `ContentPlaybackRequest` 创建绑定完整媒体身份的 `DanmakuDataSource` → AppState 为该请求重用一个 `DanmakuStreamSource` → 各 `DanmakuOverlay` 的 `DanmakuCanvasRuntime` 独立管理活跃项、车道与播放时钟。视频／分集、同媒体重试或清晰度代次变化时关闭旧 stream；旧回调不能重新取得或发布到新 stream。`appliedDanmakuRequest()` 只接受已交给唯一播放器、仍匹配当前意图的完整媒体身份与代次；`DanmakuOverlayProps.playbackRequest` 是 runtime 与帧时钟重建键。解析尚未完成或失败时没有新请求的弹幕覆盖，不能用旧视频时钟加载新视频弹幕。
+
+通用层只使用 `windowDurationMs` 和 `loadWindow(startMs, endExclusiveMs)` 的毫秒半开窗口，时长范围 100 ms–1 小时。`ensureWindowLoaded(progressMs)` 去重在途窗口，并在边界前预取；后台 executor 不在绘制线程执行网络。B 站 6 分钟 protobuf 分片与 CID 换算留在 `BilibiliVideoPlatform`，Fake 用 10 秒离线窗口。失败不是成功空窗：每窗最多 3 次总尝试（初次加 2 次重试），失败后按单调时钟分别等待 1 秒、2 秒，后续 ensure／tick 到期才非阻塞提交；没有定时器或 sleep，也不随 seek／播放时钟改变期限。耗尽后保留失败，`reset()` 清理缓存、度量与重试预算并更新 generation，旧 I/O 即使完成也不能发布；`close()` 终结 stream，但不关闭共享 executor。异步发布补接最近事件，seek 重建当前 Canvas 的活跃集合，不清空共享数据或另一个 Canvas 的车道。
 
 `DanmakuRenderConfig`、`DanmakuRenderMetrics` 和 `danmakuBaseline` 共享字号、轮廓及基线几何，不能只改绘制字号不改测量。当前压暗与弹幕是非视频覆盖层，不拥有额外视频 Surface。多 surface 的 core 分配契约存在，不等于当前主题能动态增减弹幕实体。
 
-`DanmakuLaneScheduler.prepareDanmaku` → `mergeDanmakuEvents`／`scheduleDanmakuLanes` 仍有源码及测试；它们由私有 `ViriViriAppState.loadDanmaku` 引用，但该旧加载入口无生产调用者。当前运行时使用 streaming 路径，不能按旧调度器文档推断实际车道占用。
+[DanmakuLaneScheduler](../../app/src/main/java/com/m0e_n00b/viriviri/DanmakuLaneScheduler.kt) 的 `prepareDanmaku` → `mergeDanmakuEvents`／`scheduleDanmakuLanes` 仍有源码及测试，但不是生产 streaming 入口。AppState 已移除旧的无人调用预加载路径；实际车道占用由 `DanmakuCanvasRuntime` 按 Canvas 管理，不能按旧调度器推断。
 
 ## 8. ECS 与系统完整清单
 
@@ -258,6 +278,8 @@ AppInputField(
 | [BilibiliLoginWebView.kt](../../app/src/main/java/com/m0e_n00b/viriviri/BilibiliLoginWebView.kt) | 见本文对应职责章节；源码为准确签名与默认值来源 |
 | [BilibiliPlaybackProvider.kt](../../app/src/main/java/com/m0e_n00b/viriviri/BilibiliPlaybackProvider.kt) | 见本文对应职责章节；源码为准确签名与默认值来源 |
 | [BilibiliSession.kt](../../app/src/main/java/com/m0e_n00b/viriviri/BilibiliSession.kt) | 见本文对应职责章节；源码为准确签名与默认值来源 |
+| [BilibiliVideoPlatform.kt](../../app/src/main/java/com/m0e_n00b/viriviri/BilibiliVideoPlatform.kt) | B 站中立接口适配、opaque cursor、清晰度与弹幕窗口协议映射 |
+| [BuiltInPlatforms.kt](../../app/src/main/java/com/m0e_n00b/viriviri/BuiltInPlatforms.kt) | Application 与离线测试共用的惰性平台组合入口 |
 | [CommentVotes.kt](../../app/src/main/java/com/m0e_n00b/viriviri/CommentVotes.kt) | 见本文对应职责章节；源码为准确签名与默认值来源 |
 | [DanmakuLaneScheduler.kt](../../app/src/main/java/com/m0e_n00b/viriviri/DanmakuLaneScheduler.kt) | 见本文对应职责章节；源码为准确签名与默认值来源 |
 | [DanmakuLayout.kt](../../app/src/main/java/com/m0e_n00b/viriviri/DanmakuLayout.kt) | 见本文对应职责章节；源码为准确签名与默认值来源 |
@@ -266,10 +288,12 @@ AppInputField(
 | [DanmakuRenderConfig.kt](../../app/src/main/java/com/m0e_n00b/viriviri/DanmakuRenderConfig.kt) | 见本文对应职责章节；源码为准确签名与默认值来源 |
 | [DanmakuRenderMetrics.kt](../../app/src/main/java/com/m0e_n00b/viriviri/DanmakuRenderMetrics.kt) | 见本文对应职责章节；源码为准确签名与默认值来源 |
 | [DanmakuRuntime.kt](../../app/src/main/java/com/m0e_n00b/viriviri/DanmakuRuntime.kt) | 见本文对应职责章节；源码为准确签名与默认值来源 |
+| [DanmakuSource.kt](../../app/src/main/java/com/m0e_n00b/viriviri/DanmakuSource.kt) | 单媒体身份的毫秒半开窗口数据源与显式空源 |
 | [DebugInputBridge.kt](../../app/src/main/java/com/m0e_n00b/viriviri/DebugInputBridge.kt) | 见本文对应职责章节；源码为准确签名与默认值来源 |
 | [EngagementController.kt](../../app/src/main/java/com/m0e_n00b/viriviri/EngagementController.kt) | 见本文对应职责章节；源码为准确签名与默认值来源 |
 | [EngagementEntry.kt](../../app/src/main/java/com/m0e_n00b/viriviri/EngagementEntry.kt) | 见本文对应职责章节；源码为准确签名与默认值来源 |
 | [EngagementScreen.kt](../../app/src/main/java/com/m0e_n00b/viriviri/EngagementScreen.kt) | 见本文对应职责章节；源码为准确签名与默认值来源 |
+| [FakeVideoPlatform.kt](../../app/src/main/java/com/m0e_n00b/viriviri/FakeVideoPlatform.kt) | 开发构建显式选择的离线视频、分集、游标与 10 秒弹幕窗夹具 |
 | [FollowButton.kt](../../app/src/main/java/com/m0e_n00b/viriviri/FollowButton.kt) | 见本文对应职责章节；源码为准确签名与默认值来源 |
 | [FollowController.kt](../../app/src/main/java/com/m0e_n00b/viriviri/FollowController.kt) | 见本文对应职责章节；源码为准确签名与默认值来源 |
 | [GrabBarHoverSystem.kt](../../app/src/main/java/com/m0e_n00b/viriviri/GrabBarHoverSystem.kt) | 见本文对应职责章节；源码为准确签名与默认值来源 |
@@ -304,10 +328,16 @@ AppInputField(
 | [PancakeActivity.kt](../../app/src/main/java/com/m0e_n00b/viriviri/PancakeActivity.kt) | 见本文对应职责章节；源码为准确签名与默认值来源 |
 | [PanelIconButton.kt](../../app/src/main/java/com/m0e_n00b/viriviri/PanelIconButton.kt) | 见本文对应职责章节；源码为准确签名与默认值来源 |
 | [PanelLayerAlphaSystem.kt](../../app/src/main/java/com/m0e_n00b/viriviri/PanelLayerAlphaSystem.kt) | 见本文对应职责章节；源码为准确签名与默认值来源 |
+| [PlatformAppServices.kt](../../app/src/main/java/com/m0e_n00b/viriviri/PlatformAppServices.kt) | 选中内容平台与可选 B 站账号／互动服务的显式组合 |
+| [PlatformConfiguration.kt](../../app/src/main/java/com/m0e_n00b/viriviri/PlatformConfiguration.kt) | 严格、有界的启动 JSON 配置，不读网络或运行时偏好 |
+| [PlatformContentSession.kt](../../app/src/main/java/com/m0e_n00b/viriviri/PlatformContentSession.kt) | 中立内容协调、能力／身份检查及播放代次 |
+| [PlatformMediaSourceFactory.kt](../../app/src/main/java/com/m0e_n00b/viriviri/PlatformMediaSourceFactory.kt) | Context-aware Media3 source 构建，支持 asset progressive 与双流合并 |
+| [PlatformRegistry.kt](../../app/src/main/java/com/m0e_n00b/viriviri/PlatformRegistry.kt) | 惰性工厂快照、选中身份校验与 fail-closed 不可用实现 |
 | [PlaybackCanvasSize.kt](../../app/src/main/java/com/m0e_n00b/viriviri/PlaybackCanvasSize.kt) | 见本文对应职责章节；源码为准确签名与默认值来源 |
 | [PlaybackDisplayRatio.kt](../../app/src/main/java/com/m0e_n00b/viriviri/PlaybackDisplayRatio.kt) | 见本文对应职责章节；源码为准确签名与默认值来源 |
 | [PlaybackQuality.kt](../../app/src/main/java/com/m0e_n00b/viriviri/PlaybackQuality.kt) | 见本文对应职责章节；源码为准确签名与默认值来源 |
 | [PlaybackResolutionOutcome.kt](../../app/src/main/java/com/m0e_n00b/viriviri/PlaybackResolutionOutcome.kt) | 见本文对应职责章节；源码为准确签名与默认值来源 |
+| [PlaybackSource.kt](../../app/src/main/java/com/m0e_n00b/viriviri/PlaybackSource.kt) | 无 Android 类型的 progressive／合并播放源描述 |
 | [PlaybackSpeedControl.kt](../../app/src/main/java/com/m0e_n00b/viriviri/PlaybackSpeedControl.kt) | 见本文对应职责章节；源码为准确签名与默认值来源 |
 | [PlaybackStageController.kt](../../app/src/main/java/com/m0e_n00b/viriviri/PlaybackStageController.kt) | 见本文对应职责章节；源码为准确签名与默认值来源 |
 | [PlaybackStageCurvature.kt](../../app/src/main/java/com/m0e_n00b/viriviri/PlaybackStageCurvature.kt) | 见本文对应职责章节；源码为准确签名与默认值来源 |
@@ -336,6 +366,8 @@ AppInputField(
 | [VideoListFilter.kt](../../app/src/main/java/com/m0e_n00b/viriviri/VideoListFilter.kt) | 见本文对应职责章节；源码为准确签名与默认值来源 |
 | [VideoListFilterBar.kt](../../app/src/main/java/com/m0e_n00b/viriviri/VideoListFilterBar.kt) | 见本文对应职责章节；源码为准确签名与默认值来源 |
 | [VideoMetadata.kt](../../app/src/main/java/com/m0e_n00b/viriviri/VideoMetadata.kt) | 见本文对应职责章节；源码为准确签名与默认值来源 |
+| [VideoModels.kt](../../app/src/main/java/com/m0e_n00b/viriviri/VideoModels.kt) | 带平台命名空间的媒体／作者身份、卡片与游标页 |
+| [VideoPlatform.kt](../../app/src/main/java/com/m0e_n00b/viriviri/VideoPlatform.kt) | 编译期平台接口、能力声明与可选公开作者资料接口 |
 | [VideoRichContent.kt](../../app/src/main/java/com/m0e_n00b/viriviri/VideoRichContent.kt) | 见本文对应职责章节；源码为准确签名与默认值来源 |
 | [VideoRichText.kt](../../app/src/main/java/com/m0e_n00b/viriviri/VideoRichText.kt) | 见本文对应职责章节；源码为准确签名与默认值来源 |
 | [ViewerAnimation.kt](../../app/src/main/java/com/m0e_n00b/viriviri/ViewerAnimation.kt) | 见本文对应职责章节；源码为准确签名与默认值来源 |

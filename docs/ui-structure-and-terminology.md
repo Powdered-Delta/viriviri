@@ -8,11 +8,14 @@
 2. 它挂在哪个宿主、哪个 Spatial 实体、哪个槽位（slot）下？
 3. 它是**已接线到 runtime**，还是只存在于 `spatial-workbench-core` / `playback-stage-core` 的**契约层**？
 
+平台内容入口专项核对：2026-11-13。仅同步编译期适配器、启动配置、身份／能力与弹幕运行路径；不更改既有空间／输入台事实。Windows JVM／APK 证据见[专项验收记录](../.trellis/tasks/11-10-platform-provider-slice/verification.md)，不将测试源码存在或构建通过当作实机通过。
+
 与本文的关系：
 
 | 文档 | 内容 |
 | --- | --- |
 | 本文 | 当前实现的结构与命名事实 |
+| [视频平台接入](video-platforms.md) | 编译期适配器、受限打包配置、能力降级与离线 Fake 验证边界 |
 | [immersive-ui-low-code-architecture.md](immersive-ui-low-code-architecture.md) | 目标架构与主题系统设计（含大量未实现项） |
 | [prototypes/workbench/README.md](prototypes/workbench/README.md) | Web 原型的交互契约与信息层级 |
 | [spatial-coordinates.md](spatial-coordinates.md) | 坐标系与正负方向 |
@@ -35,7 +38,11 @@
 
 ```text
 ViriViriApplication
+├── BuiltInPlatforms.load                # 打包 JSON -> 配置校验 / 惰性工厂选择
+│   └── PlatformAppServices              # VideoPlatform + 可选 B站 legacy 服务
 └── appState: ViriViriAppState            # 全局产品状态（唯一）
+    ├── contentSession: PlatformContentSession # 内容能力、平台身份与请求代次
+    ├── PlatformMediaSourceFactory       # 纯 PlaybackSource -> Media3 source；不建播放器
     └── playerSession: PlayerSession      # 唯一 ExoPlayer + 唯一活动 Surface
 
 宿主（Host）
@@ -68,6 +75,14 @@ ViriViriApplication
 > 详见 `.trellis/spec/frontend/media3-surface-handoff.md`。
 
 ---
+
+### 1.1 内容平台不拥有空间或播放器
+
+[实现，app] [Application](../app/src/main/java/com/m0e_n00b/viriviri/ViriViriApplication.kt) 经 [BuiltInPlatforms](../app/src/main/java/com/m0e_n00b/viriviri/BuiltInPlatforms.kt) 使用与离线测试相同的严格配置／注册入口。默认打包选择 B 站，进程内不热切换；缺失／损坏配置、未知 schema／平台或工厂身份不符进入明确不可用状态，不回退 B 站。Fake 只有开发构建显式选择才可用；不是远程插件或主题 YAML renderer。
+
+`PlatformContentSession` 将推荐、搜索、热词、详情、相关、播放和弹幕转发到所选 `VideoPlatform`；`PlatformCapabilities` 同时限制 UI 入口和执行命令。列表用 `VideoPageRequest`／`VideoPage.nextCursor`，游标由平台解释，短页不能独自决定结束。内容身份为 `MediaIdentity(platformId, videoId, partId)`，作者为 `CreatorIdentity(platformId, creatorId)`；`stableKey` 带平台命名空间，不将 BV／数字 CID 当作通用约束。
+
+`ContentPlaybackRequest` 绑定完整身份与播放代次；`PlaybackSource` 只是 progressive 或视频／音频合并描述，统一媒体工厂为原 `PlayerSession` 构建 source。公开作者浏览是独立可选能力；账号／评论／关注仍是 B 站 legacy，不支持时不创建其控制器或读取会话。平台切片不新增面板、实体、Surface 或播放器，也不改变以下空间及输入所有权。
 
 ## 2. Spatial 实体树（沉浸式模式）
 
@@ -449,15 +464,19 @@ stateDiagram-v2
 
 ### 4.3.1 账号页与登录状态
 
+[实现，B 站 legacy] 以下登录路径仅在选中平台支持 `legacyAccount` 且提供可选服务时存在。
+[PlatformAppServices](../app/src/main/java/com/m0e_n00b/viriviri/PlatformAppServices.kt) 在 AppState 状态就绪后才构造 B 站账号 owner；Fake／不可用配置不创建该 owner、不读取会话 Vault 或恢复登录。导航显隐和状态命令分别准入，不以隐藏按钮代替命令检查。
+
 [实现，app] `ViriViriUiState.accountOpen` 选择 `AccountScreen`，优先于原中心内容。
 `openAccountWorkspace` 打开，`closeAccountWorkspace` 关闭；关闭后恢复原有搜索／播放目的地。
 它没有向 `SearchWorkspaceRoute` 添加枚举值，也不新增 Spatial 面板。
 
 ```mermaid
 flowchart LR
-    GlobalNavigation --> openAccountCanvas --> openAccountWorkspace
-    PancakeActivity --> openAccountWorkspace
-    openAccountWorkspace --> AccountScreen
+    GlobalNavigation --> openAccountCanvas --> Admission{"legacyAccount / 可选服务存在？"}
+    PancakeActivity --> Admission
+    Admission -->|支持| openAccountWorkspace --> AccountScreen
+    Admission -->|不支持| Unavailable["隐藏或禁用入口 / 命令返回不可用提示"]
     AccountScreen --> AppInputField --> AppInputController
     AccountScreen --> BilibiliAccountController --> BilibiliLoginApi
     BilibiliLoginApi --> BilibiliSessionVault
@@ -491,28 +510,36 @@ flowchart LR
 
 ### 4.3.2 UP／用户主页与投稿返回
 
-[实现，app] `UserProfileController` 是用户资料、分页窗口和滚动位置的唯一 owner；
-`UserProfileState` 按稳定 UID 存储 `UserProfile`，不通过昵称推断身份。
+[实现，app] `UserProfileController` 是公开作者资料、分页窗口和滚动位置的唯一 owner；
+`UserProfileState` 按 `CreatorIdentity` 存储中立 `CreatorProfile`，不通过昵称或裸 UID 推断跨平台身份。
+入口经可选 `CreatorProfileProvider` 能力准入，不要求登录，也不等于支持账号动作。
 `ViriViriUiState.profileOpen` 选择 `UserProfileScreen` 覆盖层；
-`profilePlaybackReturn` 与 `profileReturnUid` 记录投稿播放的返回 UID，独立于随后查看的其他用户。
-含当前用户在内的最近三个用户状态保存在进程内，每个用户最多保留五页、每页 30 条投稿。
-超过窗口时显示可见提示并移到窗口顶部；前一页和加载更多可以继续访问窗口外投稿。
+`profilePlaybackReturn` 与 `profileReturnCreator` 记录投稿播放的返回作者身份，独立于随后查看的其他作者。
+最近三个作者状态保存在进程内，每个作者最多保留五页、每页最多 30 条投稿和 128 个不透明游标书签。
+页码只表示本地展示位置，实际请求复用保存的游标，不能自行拼 B 站页码；超过窗口时提示并移到窗口顶部。
+`applyCreatorUploadPage` 是控制器唯一的成功提交入口：拒绝自循环或当前书签内的非相邻游标回环，保留原窗口与重试目标；合法上翻允许原相邻游标。
+短／空／重复内容页有新游标时仍可显式继续，没有自动投稿预取。已释放的历史游标不能保证无限回环检测；更早游标已释放时提供返回第一页入口。
 普通追加、播放返回与双宿主切换保留已加载窗口和滚动位置；进程退出或 LRU 淘汰后重新加载。
-`UserProfileIdentity` 绑定 UID、`sessionId` 与 `windowRevision`；所有主页回调携带
+`UserProfileIdentity` 绑定完整作者身份、`sessionId` 与 `windowRevision`；所有主页回调携带
 `UserProfileView`，只有恢复到前台的宿主能持有当前输入／滚动写入权。
 新宿主先等待列表布局并恢复位置，再采集滚动；旧宿主暂停／销毁只释放自己的写入权。
-切用户、同 UID 重开、窗口移动后，旧回调均不能覆盖新状态或触发投稿播放。
+切作者、同作者重开、窗口移动后，旧回调均不能覆盖新状态或触发投稿播放。
 
 ```mermaid
 flowchart LR
-    Detail["CreatorProfileEntry / 稳定 UID"] --> Open["openSelectedCreator"]
-    Self["我的主页 / openOwnProfile"] --> Auth{"当前账号存在？"}
+    Detail["CreatorProfileEntry / CreatorIdentity"] --> CreatorGate{"creatorProfiles 能力？"}
+    CreatorGate -->|支持| Open["openSelectedCreator"]
+    Self["我的主页 / openOwnProfile；仅支持账号能力时"] --> Auth{"当前账号存在？"}
     Auth -->|否| Login["openAccountWorkspace"]
     Auth -->|是| Profile["openUserProfile / UserProfileScreen"]
     Open --> Profile
     Profile -->|自己的主页内账号管理| Login
-    Profile --> Pages["UserProfileController / 投稿分页窗口"]
-    Pages --> Lease["UserProfileIdentity / 前台 UserProfileView"]
+    Profile --> Pages["UserProfileController / 不透明游标与本地分页窗口"]
+    Pages --> Commit["applyCreatorUploadPage / 拒绝回环，保留有效窗口"]
+    Pages --> Recovery["error / uploadsPaused：重试原页或重新加载第一页"]
+    Recovery --> Reset["loadFirstPage / null 游标；成功后才替换窗口和书签"]
+    Reset --> Commit
+    Commit --> Lease["UserProfileIdentity / 前台 UserProfileView"]
     Lease --> Restore["布局后恢复位置，再采集滚动"]
     Restore --> Select["selectProfileVideo / 校验来源并保存位置"]
     Select --> Freeze["suspendUploadsForPlayback / 冻结窗口与位置"]
@@ -522,11 +549,13 @@ flowchart LR
     Profile --> HostBack["HostBackHandler：有 dispatcher 才注册系统返回；面板内返回仍可用"]
 ```
 
-[实现] 用户资料使用公开 card 接口，投稿使用现有 WBI 和受限 Cookie 协议；
-资料与投稿分别提供加载、错误重试，空页和末页只依据真实返回呈现，不绕过权限或风控。
-切换 UID 会取消旧任务并使其 generation 失效，迟到结果不能发布到新用户。
+[实现] 作者资料与投稿由选中平台通过 `PlatformContentSession` 提供；B 站适配器仍使用公开 card、WBI 和受限 Cookie 协议。
+资料与投稿分别提供加载、错误重试，空页与下一游标只依据真实返回呈现，不绕过权限或风控。
+两类阻塞请求都由 `awaitPlatformOperation` 分离 IO worker 与 45 秒等待期限；取消不能保证终止任意不可中断 I/O，仍由当前作者、generation 与投稿 request guards 拒绝迟到发布。
+切换 `CreatorIdentity` 会取消旧任务并使其 generation 失效，迟到结果不能发布到新作者。
 被切用户取消的分页在重开时恢复原 `failedPage`；真实失败保留明确重试，
-错误未恢复前不允许前／后翻页覆盖重试目标。
+错误未恢复前不允许前／后翻页覆盖重试目标，但当前前台且不在加载时，独立的“重新加载第一页”仍可执行。
+首页重载使用 null 游标；失败保留原窗口／书签，成功后才替换并重置滚动、错误与窗口 revision。
 投稿选择会先保存位置，再由 `suspendUploadsForPlayback` 取消当前分页并通过
 `uploadsRequestId` 拒绝迟到结果，冻结播放前的已加载窗口。
 `uploadsPaused` 与失败分开呈现；返回主页后显示原页位置，用户明确点击继续才请求原页，
@@ -549,6 +578,8 @@ Spatial Compose 面板保留身份校验的页面内返回，不创建假 Activi
 
 ### 4.3.3 账号互动与评论
 
+[实现，B 站 legacy] 本节协议／UID／aid 均局限于可选 B 站服务；`legacyInteractions` 不支持时，UI 不挂载互动／关注入口，命令也拒绝执行，不能为其他平台借用 B 站会话。
+
 [实现，app] `EngagementEntry` 在左详情栏与 2D Viewer 内显示点赞、投币、收藏图标。
 点赞直接切换；投币数量确认、收藏夹选择是原详情内容内的有界展开区，不切换中心路由。
 `EngagementController.claimEntry` 为此提供前台宿主 lease，离开宿主或打开覆盖层即释放。
@@ -561,7 +592,7 @@ Spatial Compose 面板保留身份校验的页面内返回，不创建假 Activi
 沉浸式 `openEngagementCanvas` 不改变中心路由，`ImmersiveLeftPanel` 在既有左栏内切换详情／评论抽屉；
 关闭恢复详情滚动位置。中心宿主 `RecommendationContent` 的 `showViewerContent=false` 时不挂载评论。
 2D Viewer 仍在现有覆盖区域展示共享评论，并保留视频输出。评论不提供视频点赞／投币／收藏。
-账号管理、主页、评论覆盖层互斥。互动不改变投稿返回 UID、列表窗口和位置，也不重建播放器。
+账号管理、主页、评论覆盖层互斥。互动不改变投稿返回作者身份、列表窗口和位置，也不重建播放器。
 
 `BilibiliEngagementApi` 仅使用协议层 `EngagementSession` 的原始账号快照，cookies/CSRF 不进入 UI。
 点击才发送写请求，所有视频共用一个 pending 锁。点赞即时反馈，明确拒绝时回退；
@@ -637,11 +668,11 @@ Input/hit-test：各既有面板内 Compose 消费输入；无新场景命中对
 Relative depth：各面板静态位置不变，工作台 compositor index=4；video-surface ownership：无。
 
 [实现，app] `VideoDescription` 在左栏与 2D Viewer 复用 `VideoContextState` / `VideoContextDetails.description`。
-`parseVideoContext` 承接 desc_v2 原文（缺失时回退 desc）；加载、失败重试、真实空简介分开显示，
-长文支持五行折叠及有界滚动展开。详情请求既有代次与当前 BV 检查阻止旧视频串内容。
-`VideoMetadata` 在左栏和 2D Viewer 展示真实日期、BV、自制／转载及可用统计；详情缺失时只采用已有真实列表字段。
+详情来自选中平台；B 站适配器的 `parseVideoContext` 承接 desc_v2 原文（缺失时回退 desc）。加载、失败重试、真实空简介分开显示，
+长文支持五行折叠及有界滚动展开。详情请求代次与完整 `MediaIdentity` 检查阻止跨平台、旧视频或旧分集串内容。
+`VideoMetadata` 展示真实日期、平台视频 ID（B 站为 BV）、可用版权信息和统计；详情缺失时只采用已有真实列表字段，不给其他平台伪造 BV。
 `VideoRichText` 共享解析 `mm:ss`／`hh:mm:ss`，点击通过 `TextPlaybackTarget` 与 `seekText` 校验
-BV、cid、播放请求代次和实际时长，沿用现有 `PlayerSession`，保留播放／暂停意图。
+完整媒体身份、播放请求代次和实际时长，沿用现有 `PlayerSession`，保留播放／暂停意图。
 `CommentBody` 承接接口表情与图片；每条最多 48 个表情定义、9 张图片，点击缩略图打开独立查看器，失败可重试。
 图片复用 `AvatarImageLoader` 的引用计数、取消读取及采样解码，`commentImages` 为独立 24 项缓存；
 缩略图为采样静态图；原始动图在独立 `image_viewer_panel` 播放，见 5.7.0。
@@ -658,8 +689,8 @@ BV、cid、播放请求代次和实际时长，沿用现有 `PlayerSession`，�
 [工作台原型](prototypes/workbench/README.md) 和 [spatial-coordinates.md](spatial-coordinates.md)。
 
 [实现，app] 右 Context rail 使用 `VideoContextState.detailsLoaded` 区分首次加载／失败与
-已经成功的空详情；`loadVideoContext` 仅在请求代次和所选 BV 均匹配时同时写入详情与成功标记。
-同 BV 重试保留该标记，新 BV 重置；局部 `tabSelection` 的保存键为所选 BV。分区规则见 §5.4。
+已经成功的空详情；`loadVideoContext` 仅在请求代次和完整所选媒体身份均匹配时同时写入详情与成功标记。
+同身份重试保留该标记，视频／分集身份变化时重置；局部 `tabSelection` 按含平台的媒体键保存。分区规则见 §5.4。
 
 ### 4.4 播放呈现协调契约（尚未接管 runtime）
 
@@ -688,8 +719,8 @@ GlobalNavigation（Compose，MRPanel 宿主）
     └── Row
         ├── Button            "ViriViri"          主页（openHomeCanvas）
         ├── Spacer(weight)    → 右侧动作靠右
-        ├── IconButton        Search              搜索（openSearchCanvas）
-        ├── IconButton        Person              我的主页（openOwnProfileCanvas）
+        ├── IconButton        Search              搜索（search 能力 / openSearchCanvas）
+        ├── IconButton        Person              我的主页（legacyAccount 能力 / openOwnProfileCanvas）
         ├── IconButton        Settings            设置（enabled = false）
         └── Switch            isMrMode            Passthrough / MR 开关
 ```
@@ -709,12 +740,12 @@ ImmersiveLeftPanel（MoviePanel；既有 video_selector_panel）
     ├── Column(weight=1, verticalScroll)
     │   ├── WorkbenchSection
     │   │   ├── WorkbenchTitle
-    │   │   ├── VideoMetadata（真实统计、日期、BV、自制／转载）
-    │   │   └── EngagementEntry（点赞／投币／收藏）
-    │   ├── CreatorProfileEntry → UserAvatar + 昵称主页入口 + FollowButton
+    │   │   ├── VideoMetadata（真实统计、日期、平台视频ID、可用版权信息）
+    │   │   └── EngagementEntry（legacyInteractions 支持时：点赞／投币／收藏）
+    │   ├── CreatorProfileEntry → UserAvatar + 昵称主页入口（creatorProfiles）+ FollowButton（legacyInteractions）
     │   ├── TextButton（投稿播放时返回用户主页）
     │   └── VideoDescription → VideoRichText（加载／错误／空态与长文展开）
-    └── WorkbenchFooterAction（评论）
+    └── WorkbenchFooterAction（legacyInteractions 支持时：评论）
 ```
 
 ### 5.3 `center_content_panel` — 中心工作区
@@ -804,34 +835,36 @@ RecommendationCard              RecommendationRow
 
 ```text
 ImmersiveRightPanel -> WorkbenchPanelShell
-├── 默认分区（仅在当前 BV 详情成功后判定）：
-│   ├── 多 P 或任意合集视频条目 → 合集
-│   └── 两者均无可展示条目 → 相关视频
-├── TabRow（固定40dp）：合集 / 相关视频；主动选择优先，切 BV 重置偏好
+├── 默认分区（先能力准入，再读取当前完整媒体身份的详情）：
+│   ├── 支持相关视频，且不支持详情或已成功详情无多分集／合集条目 → 相关视频
+│   └── 其余 → 合集；不支持的 tab 禁用并标明原因
+├── TabRow（固定40dp）：合集 / 相关视频；主动选择优先，身份变化重置偏好
 └── LazyColumn（无 footer）
     ├── 视频加载／播放失败状态、重试
-    ├── 合集 tab：分P + 当前视频的合集分组
-    │   ├── ContextVideoRow：分P缩略图 + 标题 + 时长，选中项高亮
+    ├── 合集 tab：分集（分P）+ 当前视频的合集分组
+    │   ├── ContextVideoRow：分集缩略图 + 标题 + 时长，完整身份匹配时高亮
     │   └── ContextRecommendationRow：合集集数／分组 + 完整视频卡片，当前播放项高亮
-    └── 相关视频 tab：当前BV的相关推荐，包含加载／错误重试／空态
-        └── ContextRecommendationRow：16:9封面／时长 + 两行标题 + UP主 + 播放量／弹幕数
+    └── 相关视频 tab：所选平台返回的相关推荐，包含加载／错误重试／空态
+        └── ContextRecommendationRow：16:9封面／时长 + 两行标题 + 作者 + 播放量／弹幕数
 
 ViriViriAppState
-├── videoContext -> VideoContextState（详情与相关推荐分别加载、分别失败）
-│   └── detailsLoaded：当前 BV 详情成功后置 true；同 BV 重试保留，新 BV 为 false
-├── selectContextPart -> Recommendation.contentId -> createMediaSource / danmakuContentId
-└── selectContextVideo -> 新BV详情与相关推荐，保留中心浏览来源和滚动位置
+├── videoContext -> VideoContextState（完整MediaIdentity；详情与相关分别加载、分别失败）
+│   └── detailsLoaded：当前身份详情成功后置 true；同身份重试保留，新身份为 false
+├── selectContextPart(MediaIdentity) -> Recommendation.withPart -> 新ContentPlaybackRequest
+│   ├── PlaybackSource -> PlatformMediaSourceFactory -> 原PlayerSession
+│   └── DanmakuDataSource -> 当前请求的DanmakuStreamSource
+└── selectContextVideo -> 新身份详情与相关推荐，保留中心浏览来源和滚动位置
 ```
 
-`VideoContextDetails` 来自稿件详情中的分P及UGC合集，不把首页推荐列表伪装成相关推荐。
-当前“合集”包含分P和UGC合集，不包含用户自建跨UP媒体列表；没有增加自动连播或队列接管。
-[实现，app] `tabSelection` 是按所选 BV 保存的手动标签偏好；未手动选择时，
-`detailsLoaded` 为 true 且当前 BV 匹配，才根据实际多 P／合集视频条目计算默认标签。
-首次加载或首次失败不判空；同 BV 重试沿用已成功详情，因此相关推荐重试不跳回空合集。
-相关推荐保留原加载、空态、失败重试；用户仍可主动切标签。2D Viewer 无此右轨，
-共享选片／详情／播放返回保持原有入口，重入沉浸式时按当前 BV 计算默认标签。
-请求使用代次检查，旧BV／旧重试结果不能覆盖新选择。切分P时同时更新视频及弹幕cid；
-`DanmakuOverlayProps.selectedContentId` 参与运行时重建，避免同BV切P仍显示P1弹幕。
+`VideoContextDetails` 由所选平台提供；B 站适配器仍读取稿件分P及UGC合集，不把首页推荐列表伪装成相关推荐。
+当前“合集”包含平台提供的分集和合集，不增加用户自建跨平台媒体列表、自动连播或队列接管。
+[实现，app] `tabSelection` 按完整 `MediaIdentity` 保存手动偏好，列表项使用其 `stableKey`；未手动选择时，
+先检查详情／相关能力，再在 `detailsLoaded` 为 true 且完整身份匹配时按实际分集／合集内容选择默认标签。
+首次加载或首次失败不判空；同身份重试沿用已成功详情，因此相关推荐重试不跳回空合集。
+相关推荐保留原加载、空态、失败重试；不支持的能力显示独立原因，不装作成功空数据。2D Viewer 无此右轨，
+共享选片／详情／播放返回保持原有入口，重入沉浸式时按当前媒体身份计算默认标签。
+请求检查代次与完整身份，旧视频／旧分集／旧重试不能覆盖新选择；分集 ID 无需转为数字 CID。
+`appliedDanmakuRequest()` 校验已交给唯一播放器的完整媒体身份与代次，`DanmakuOverlayProps.playbackRequest` 重建 runtime 与帧时钟。同视频切分集、同媒体重试或清晰度变化先关闭旧请求；解析尚未完成或失败时不把新媒体弹幕叠到旧播放器时钟。
 
 原显示比例、画布预设、重置高度／平面和2D入口移至 Transport 的设置菜单；
 弹幕Z、合成顺序及遮挡保护移至现有手腕调试入口。原500ms遥测轮询随旧宿主移除。
@@ -934,6 +967,21 @@ danmaku_overlay_panel（DanmakuOverlay）
     │   └── BOTTOM_FIXED  3 条泳道，4s 居中固定于可绘区域下方 24%
     └── 底部 15% 透明留白，预留字幕；当前没有字幕 layer
 ```
+
+[实现，app] 数据进入覆盖层前走平台窗口接口，源构造不做网络 I/O：
+
+```text
+ContentPlaybackRequest（MediaIdentity + generation）
+  -> PlatformContentSession.danmakuSource -> DanmakuDataSource
+     -> DanmakuStreamSource（窗口在途去重、预取、事件与测量缓存）
+        -> 每个 DanmakuCanvasRuntime（独立车道与 seek 重建）
+```
+
+`DanmakuOverlayProps.playbackRequest` 是已应用身份及代次的组合重建键，由 `appliedDanmakuRequest()` 准入；解析中或失败后为 null，不创建或绘制新媒体弹幕。旧代次回调不能取得新 stream。
+`windowDurationMs` 为 100 ms–1 小时，`loadWindow` 使用对齐的毫秒半开区间；B 站 6 分钟分片只在适配器内换算，Fake 为 10 秒。
+失败与成功空窗分别记录：每窗最多 3 次总尝试，初次失败后 1 秒、第二次失败后 2 秒的单调时钟退避，由后续 ensure／tick 到期触发，不开定时器、不阻塞 worker，也不随 seek 改变期限。
+耗尽后保留失败；`reset()` 清缓存、度量与预算并推进 generation，`close()` 终结但不关闭共享 executor。两者均阻止旧 I/O 迟到发布；异步成功结果补接最近事件。
+这些数据所有权变化不改下面的舞台 layer、实体、命中或视频 Surface。
 
 [实现] 排序配置通过每个 settings 工厂的 `withLayerOrder` → `toPanelConfigOptions` 写入，
 创建与 retained UI reshape 共用同一转换入口：
@@ -1148,16 +1196,20 @@ SHORTS_COMMENTS  [契约]
 | 术语 | 代码 | 状态 |
 | --- | --- | --- |
 | 中心工作区路由 | `SearchWorkspaceRoute` | 实现 |
-| 右轨默认标签 | `ImmersiveRightPanel` / `tabSelection` / `VideoContextState.detailsLoaded` | [实现] 当前 BV 成功详情无多 P／合集条目时默认相关推荐，主动选择优先 |
+| 右轨默认标签 | `ImmersiveRightPanel` / `tabSelection` / `VideoContextState.detailsLoaded` | [实现] 先按详情／相关能力准入，再按当前完整身份的成功详情判定；不支持的 tab 禁用，主动选择优先 |
+| 内容平台与能力 | `VideoPlatform` / `PlatformDescriptor` / `PlatformCapabilities` / `PlatformContentSession` | [实现，app] 编译期适配、启动选择；UI 与命令共同准入，不是动态主题 renderer |
+| 媒体／作者身份 | `MediaIdentity` / `CreatorIdentity` / `stableKey` | [实现，app] 平台命名空间与不透明视频／分集／作者 ID |
+| 内容分页 | `VideoPageRequest` / `VideoPage` / `nextCursor` | [实现，app] 平台解释游标，通用状态不猜 B 站页码或以短页终止 |
+| 播放请求身份 | `ContentPlaybackRequest` / `playbackGeneration` | [实现，app] 同身份重试、切清晰度与分集切换也产生新代次；旧回调拒绝 |
 | 账号页选择 | `ViriViriUiState.accountOpen` / `AccountScreen` | [实现] 复用中心内容宿主 |
 | 用户主页选择 | `profileOpen` / `UserProfileScreen` | [实现] 复用中心内容宿主，覆盖 UI 并保留视频输出 |
 | 图片查看 | `ImageViewerController` / `ImageViewerPanel` / `ImageViewerLease` | [实现] 独立来源/请求/宿主租约，沉浸式独立 panel、2D 覆盖层，无视频输出 |
 | 账号互动 | `EngagementEntry` / `EngagementMode` / `EngagementScreen` | [实现] 图标与选择区位于详情内；engagementOpen 只承载评论覆盖层，无视频输出 |
 | 互动数据与请求 | `EngagementController` / `EngagementIdentity` / `EngagementView` / `BilibiliEngagementApi` | [实现] 账号/视频/宿主绑定、分页、显式写入及未确认结果 |
-| 用户数据与投稿 | `UserProfileController` / `UserProfileState` | [实现] UID、取消失效、分页窗口与滚动位置 |
-| 投稿播放返回 | `profilePlaybackReturn` / `profileReturnUid` | [实现] 返回播放来源 UID 的缓存主页 |
+| 用户数据与投稿 | `UserProfileController` / `UserProfileState` / `CreatorProfileProvider` | [实现] 可选公开作者能力、CreatorIdentity、opaque cursor、取消失效与窗口位置 |
+| 投稿播放返回 | `profilePlaybackReturn` / `profileReturnCreator` | [实现] 返回播放来源作者身份的缓存主页 |
 | 头像加载 | `UserAvatar` / `AvatarImageLoader` | [实现] 有界缓存与可取消请求 |
-| 登录状态与会话 | `BilibiliAccountController` / `AccountUiState` / `BilibiliSessionVault` | [实现] 状态、协议编排及加密存储 |
+| 登录状态与会话 | `BilibiliAccountController` / `AccountUiState` / `BilibiliSessionVault` | [实现，B 站 legacy] 仅选中且支持账号能力时创建；其他平台不读取其会话 |
 | 返回目标 | `WorkbenchReturnTarget` | 实现 |
 | 文本输入目标 | `InputMode` | 实现 |
 | 观看目的地 | `ViriViriDestination` | 实现 |
@@ -1211,10 +1263,12 @@ SHORTS_COMMENTS  [契约]
 | --- | --- | --- |
 | 弹幕事件 | `DanmakuEvent` | 实现 |
 | 弹幕泳道族 | `DanmakuLaneFamily`（`SCROLLING` / `TOP_FIXED` / `BOTTOM_FIXED`） | 实现 |
-| 泳道调度 | `DanmakuLaneAssignment` / `prepareDanmaku()` / `scheduleDanmakuLanes()`（`DanmakuLaneScheduler.kt`） | **[未接线]**（**入口不可达**：唯一入口 `ViriViriAppState.loadDanmaku()` 无生产调用者；`loadDanmaku() → prepareDanmaku()` 这级调用存在，但无人调用 `loadDanmaku()`。真实轨道占用在 `DanmakuCanvasRuntime` 内 per-surface） |
-| 弹幕运行时 | `DanmakuCanvasRuntime` / `DanmakuStreamSource` / `ActiveDanmaku`（`DanmakuRuntime.kt`） | 实现 |
+| 泳道预计算辅助 | `DanmakuLaneAssignment` / `prepareDanmaku()` / `scheduleDanmakuLanes()`（[源码](../app/src/main/java/com/m0e_n00b/viriviri/DanmakuLaneScheduler.kt)） | **[未接线]** 仅保留辅助源码／测试，不是生产 streaming 入口；AppState 旧预加载路径已移除，真实轨道占用在 `DanmakuCanvasRuntime` 内按 Canvas 管理 |
+| 弹幕运行时 | `DanmakuCanvasRuntime` / `DanmakuStreamSource` / `ActiveDanmaku`（[源码](../app/src/main/java/com/m0e_n00b/viriviri/DanmakuRuntime.kt)） | [实现] 单请求共享窗口／测量缓存，各 Canvas 独立车道、时钟与 seek 重建 |
 | 渲染度量 | `DanmakuRenderMetrics` / `DanmakuRenderConfig` | 实现 |
-| 数据源 | `parseBilibiliDanmakuXml()` / `buildBilibiliDanmakuEvent()`（`BilibiliDanmaku.kt`）+ `BilibiliDanmakuProto` | 实现 |
+| 平台窗口数据源 | `DanmakuDataSource` / `windowDurationMs` / `loadWindow` / `EmptyDanmakuDataSource`（[源码](../app/src/main/java/com/m0e_n00b/viriviri/DanmakuSource.kt)） | [实现，app] 单媒体身份、毫秒半开窗口；失败抛出，空列表只表示成功空窗 |
+| B 站生产协议解析 | `buildBilibiliDanmakuEvent()` / `BilibiliDanmakuProto.parseStrict()` | [实现，B 站适配器] 生产窗口使用严格 protobuf；CID／分片换算不进入通用 runtime，Fake 不调用此路径 |
+| B 站旧全量 XML 解析 | `parseBilibiliDanmakuXml()` | [未接线] 保留旧全量加载辅助源码与测试；不是当前 streaming 窗口入口 |
 | 弹幕模式 | `DanmakuMode`（`OFF` / `FLAT` / `SPATIAL`） | 契约 |
 
 ---

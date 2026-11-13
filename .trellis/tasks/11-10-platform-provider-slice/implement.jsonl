@@ -1,0 +1,5 @@
+{"file":"AGENTS.md","reason":"工作区保留、Windows验证、设备动作边界"}
+{"file":".trellis/spec/frontend/bilibili-recommendation-playback.md","reason":"保持B站播放/多P/列表现有行为"}
+{"file":".trellis/spec/frontend/media3-surface-handoff.md","reason":"不改变单播放器和surface所有权"}
+{"file":".trellis/spec/frontend/component-guidelines.md","reason":"共享UI必须由宿主传状态与回调"}
+{"file":".trellis/tasks/11-10-platform-provider-slice/info.md","reason":"第一阶段共享平台/弹幕API与能力边界"}

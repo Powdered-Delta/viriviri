@@ -1,0 +1,92 @@
+{
+  "id": "platform-provider-slice",
+  "name": "platform-provider-slice",
+  "title": "平台中立视频与弹幕适配纵向切片",
+  "description": "完成平台中立内容与弹幕纵向切片；用户已同意仅平台两组提交，运行时提交已创建并通过干净HEAD候选Windows独立验证，文档随第二组提交。",
+  "status": "in_progress",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "M0e_N00b",
+  "assignee": "M0e_N00b",
+  "createdAt": "2026-11-10",
+  "completedAt": null,
+  "branch": "codex/independent-input-panel",
+  "base_branch": "codex/independent-input-panel",
+  "worktree_path": null,
+  "commit": "dac2859e92e2a55b6efd7de7c929c1b58838c980",
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "relatedFiles": [
+    "docs/video-platforms.md",
+    "docs/components/app.md",
+    "docs/ui-structure-and-terminology.md",
+    ".trellis/spec/frontend/video-platforms.md",
+    ".trellis/spec/frontend/bilibili-recommendation-playback.md",
+    "app/src/main/java/com/m0e_n00b/viriviri/VideoPlatform.kt",
+    "app/src/main/java/com/m0e_n00b/viriviri/PlatformContentSession.kt",
+    "app/src/main/java/com/m0e_n00b/viriviri/BuiltInPlatforms.kt",
+    "app/src/main/java/com/m0e_n00b/viriviri/PlaybackResolutionOutcome.kt",
+    "app/src/main/java/com/m0e_n00b/viriviri/DanmakuRuntime.kt",
+    ".trellis/tasks/11-10-platform-provider-slice/verification.md",
+    ".trellis/tasks/11-10-platform-provider-slice/commit-plan.md"
+  ],
+  "notes": "用户已明确同意仅平台runtime与docs两个提交。运行时dac2859e92e2a55b6efd7de7c929c1b58838c980已创建；干净HEAD加仅授权62-path候选独立Windows五模块实际执行511 tests/0 failures/0 errors/0 skipped，106任务全部executed，Debug APK成功。原工作区历史验收app337和511 XML/UP-TO-DATE证据仍独立记录，不互相替代。文档随第二组work commit；自身哈希不自引用。原输入/空间WIP保留，三mixed仅stage任务hunks，无amend/push/设备安装启动，不提前归档。",
+  "meta": {
+    "delivery_state": "runtime_committed_docs_work_commit",
+    "verification_date": "2026-11-13",
+    "verification_record": ".trellis/tasks/11-10-platform-provider-slice/verification.md",
+    "commit_plan": ".trellis/tasks/11-10-platform-provider-slice/commit-plan.md",
+    "base_head": "ffe2dd7d99d824d5a17ec8d964510f4f69e8de42",
+    "commit_authorization": "用户同意仅平台runtime/tests和docs两组；排除原input/spatial WIP，不amend/push/archive",
+    "runtime_commit": "dac2859e92e2a55b6efd7de7c929c1b58838c980",
+    "runtime_tree": "65d1d016c3f25cd848c669017896231e5f9f0ecf",
+    "docs_commit_subject": "docs(platforms): document startup configuration and verification boundaries",
+    "independent_candidate_verification": {
+      "directory": ".tmp/platform-commit-verify-ffe2dd7d",
+      "job": "pwsh-71f7a5b1c4ec4166",
+      "exit_code": 0,
+      "actionable_tasks_executed": 106,
+      "suites": 77,
+      "tests": 511,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "apk_bytes": 186493621,
+      "apk_sha256": "F693BA0B74243D7796B870916C615C2CBF8A5236D9D64CFACD3F2692968D0761",
+      "build_git_sha": "ffe2dd7d",
+      "logs_are_local_only_not_committed": true
+    },
+    "windows_java_home": "D:\\Program Files\\Java\\jdk-17",
+    "tests": {
+      "app_reexecuted": 337,
+      "total_current_xml": 511,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "final_build_uses_up_to_date_results": true
+    },
+    "apk": {
+      "path": "app/build/outputs/apk/debug/app-debug.apk",
+      "bytes": 236143819,
+      "sha256": "31F2DE3484147318A7A1566CF72DC0C381CAD0C6468462DDF7DA16556C7B6B7C",
+      "packaged_platform": "bilibili",
+      "installed": false,
+      "launched": false
+    },
+    "reviews": {
+      "final_code": "No actionable findings in the reviewed frozen scope; static evidence only",
+      "mixed_baseline": "Three mixed Kotlin files preserve initial user WIP; scope exclusions retained",
+      "final_docs": "Two final doc findings fixed and independently closed; no remaining actionable findings in reviewed scope"
+    },
+    "not_verified": [
+      "Android Application/AppState startup and Compose host runtime",
+      "Quest decode/render/playback and input/scroll",
+      "Real Bilibili HTTP/org.json/login/interaction",
+      "Dedicated creator-profile blocking-timeout/late-reopen runtime case"
+    ]
+  }
+}

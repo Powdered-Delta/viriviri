@@ -1,0 +1,5 @@
+{"file":"AGENTS.md","reason":"编辑/验证/设备边界"}
+{"file":".trellis/spec/frontend/bilibili-recommendation-playback.md","reason":"播放、列表、多P、异步回包不回归"}
+{"file":".trellis/spec/frontend/account-engagement.md","reason":"账号/互动真实请求不执行，legacy不跨平台泄漏"}
+{"file":".trellis/spec/frontend/quality-guidelines.md","reason":"Windows验收与APK产物命名"}
+{"file":".trellis/tasks/11-10-platform-provider-slice/info.md","reason":"配置到runtime闭环和Fake隔离证明"}

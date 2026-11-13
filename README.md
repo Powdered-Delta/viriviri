@@ -29,14 +29,12 @@ ViriViri 是一个面向 VR 视频平台的 Quest 客户端原型。当前以 Bi
 2D 窗口与沉浸式模式的不同渲染宿主
 ```
 
-- **平台 adapter**：平台特有的推荐接口、视频详情、播放地址解析、签名、DTO 和错误
-  映射全部隔离在 provider 中。当前示例为 `BilibiliPlaybackProvider`。
+- **平台 adapter**：[VideoPlatform](app/src/main/java/com/m0e_n00b/viriviri/VideoPlatform.kt) 统一推荐、搜索、详情、播放源和弹幕；B 站协议由 `BilibiliVideoPlatform`／`BilibiliPlaybackProvider` 映射。
 - **通用会话状态**：应用级状态保存推荐列表、所选视频、浏览/观看目的地和唯一的
   Media3 `ExoPlayer`。切换 2D 与沉浸式模式时不创建第二个播放器。
 - **共享 UI，独立输出**：推荐列表和播放信息可复用 Compose UI；视频输出仍由各宿主
   负责，2D 使用 `TextureView`，沉浸式模式使用 Meta Spatial SDK panel Surface。
-- **平台无关的下一步**：新增平台应增加 provider、配置和映射，通用推荐模型、播放
-  会话和 UI 不应依赖 Bilibili endpoint、DTO 或凭证。
+- **启动配置与能力门禁**：打包 JSON 选择编译进应用的惰性工厂，默认 B 站；独立离线 Fake 用于开发验证，不支持的账号／互动不初始化 B 站服务。接入步骤、支持边界与失败策略见[视频平台指南](docs/video-platforms.md)。这不是主题 renderer 或热加载代码插件。
 
 ### 参考与边界
 
@@ -96,8 +94,8 @@ ViriViri 是一个面向 VR 视频平台的 Quest 客户端原型。当前以 Bi
   授权、地区和版权规则，不能通过绕过限制实现。
 - [ ] 音轨、字幕与编解码格式选择。
 - [ ] 观看进度持久化与跨进程恢复。
-- [ ] Bilibili 以外的平台 provider。
-- [ ] 平台配置编辑界面与多平台选择。
+- [ ] Bilibili 以外的真实网站 provider（当前另有开发专用离线 Fake，不代表已接入抖音／AcFun）。
+- [ ] 平台配置编辑界面与运行时平台切换；打包 JSON 启动选择已接线，见[视频平台指南](<docs/video-platforms.md>)。
 
 ### 已知问题与待改进
 
