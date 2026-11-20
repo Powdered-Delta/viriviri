@@ -53,6 +53,7 @@ internal class PlatformAppServices(
 
 /** Pure admission used by the real composition path; denying an add-on never invokes its factory. */
 internal fun <T> createLegacyAddon(descriptor: PlatformDescriptor, factory: (() -> T)?): T? {
-  if (descriptor.unavailableReason != null || !descriptor.capabilities.legacyAccount) return null
+  if (descriptor.id != BILIBILI_PLATFORM_ID || descriptor.unavailableReason != null ||
+      !descriptor.capabilities.legacyAccount) return null
   return factory?.invoke()
 }

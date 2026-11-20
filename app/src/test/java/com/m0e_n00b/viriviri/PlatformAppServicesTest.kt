@@ -25,6 +25,11 @@ class PlatformAppServicesTest {
     assertEquals(0, calls)
   }
 
+  @Test fun foreignPlatformCannotInitializeBilibiliAccountEvenWhenCapabilitiesAreCopied() {
+    val descriptor = bilibiliDescriptor().copy(id = "another-platform")
+    assertNull(createLegacyAddon(descriptor) { error("Cross-platform account initialization") })
+  }
+
   @Test fun explicitBilibiliAdmissionCallsOnlyTheSuppliedFactoryOnce() {
     val expected = Any()
     var calls = 0
