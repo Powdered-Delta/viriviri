@@ -7,7 +7,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.material.Text
+import androidx.compose.material.Icon
+import androidx.compose.material.TextButton
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextDecoration
@@ -22,11 +28,18 @@ internal fun AppInputConsole(
     controller: AppInputController,
     style: InputConsoleStyle = DefaultInputConsoleStyle,
     transparentRoot: Boolean = false,
+    captureInputAdmission: () -> (() -> Boolean) = { { true } },
 ) {
   val state by controller.state.collectAsState()
   val preview by controller.readout.collectAsState()
   val layout = InputKeyboardLayout.forSession(state.session)
   val keys = (layout.numberRows.flatten() + layout.mainRows.flatten() + layout.actionKeys).associateBy { it.id }
+  val admission = captureInputAdmission()
+  val renderedEpoch = state.epoch
+  fun admitted(action: (() -> Boolean) -> Unit) {
+    if (admission() && controller.state.value.epoch == renderedEpoch) action(admission)
+  }
+  fun dispatch(action: InputAction) = admitted { controller.dispatch(action, renderedEpoch, it) }
   fun item(key: InputKey): SearchKeyItem = SearchKeyItem(
       key.id, key.label, key.hint, key.widthWeight,
       enabled = key.id != "voice" && !(state.direct && key.id == "language") &&
@@ -41,26 +54,40 @@ internal fun AppInputConsole(
       actionKeys = layout.actionKeys.map(::item),
       candidateExpanded = state.expanded,
       onQueryChanged = {},
-      onSelectCandidate = { controller.dispatch(InputAction.SelectCandidate(it.id), state.epoch) },
-      onToggleCandidates = controller::toggleCandidates,
+      onSelectCandidate = { dispatch(InputAction.SelectCandidate(it.id)) },
+      onToggleCandidates = { admitted { controller.toggleCandidates() } },
       onKeyPress = { key ->
-        if (key.id == "hide") controller.hide()
-        else keys[key.id]?.let { controller.dispatch(it.action, state.epoch) }
+        if (key.id == "hide") admitted { controller.hide() }
+        else keys[key.id]?.let { dispatch(it.action) }
       },
       actions = CinemaInputConsoleActions(
-          onBackspace = { controller.dispatch(InputAction.Backspace) },
-          onClear = { controller.dispatch(InputAction.Clear) },
-          onSearch = { controller.dispatch(InputAction.Submit) },
+          onBackspace = { dispatch(InputAction.Backspace) },
+          onClear = { dispatch(InputAction.Clear) },
+          onSearch = { dispatch(InputAction.Submit) },
           onVoice = {},
-          onSystemIme = controller::requestSystem,
-          onDismiss = controller::hide,
+          onSystemIme = { admitted { controller.requestSystem(renderedEpoch, it) } },
+          onDismiss = { admitted { controller.hide() } },
       ),
       showQueryField = false,
       transparentRoot = transparentRoot,
       style = style,
       inputUnavailable = state.unavailable,
-      onRetryInput = controller::retry,
-      readout = { preview?.let { InputTextReadout(it, style) } },
+      onRetryInput = { dispatch(InputAction.Refresh) },
+      readout = {
+        Row(Modifier.fillMaxWidth().height(32.dp), verticalAlignment = Alignment.CenterVertically) {
+          Box(Modifier.weight(1f)) { preview?.let { InputTextReadout(it, style) } }
+          TextButton(
+              onClick = { admitted { controller.requestSystem(renderedEpoch, it) } },
+              modifier = Modifier.focusProperties { canFocus = false },
+              contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+          ) {
+            Icon(Icons.Default.Keyboard, contentDescription = null, tint = style.compositionText,
+                modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(4.dp))
+            Text("系统键盘", color = style.compositionText, fontSize = 12.sp)
+          }
+        }
+      },
   )
 }
 

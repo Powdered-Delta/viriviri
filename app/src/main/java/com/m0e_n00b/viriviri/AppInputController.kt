@@ -1,6 +1,7 @@
 package com.m0e_n00b.viriviri
 
 import android.content.Context
+import android.util.Log
 import android.view.KeyEvent
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.ExtractedTextRequest
@@ -61,7 +62,8 @@ class AppInputController(
       val action: () -> Unit, val system: () -> Unit,
       val readout: () -> InputReadout?, val admitted: () -> Boolean)
   private data class Binding(val target: Target, val connection: InputConnection, val info: EditorInfo)
-  private data class Command(val binding: Binding, val generation: Long, val action: InputAction)
+  private data class Command(val binding: Binding, val generation: Long, val action: InputAction,
+      val hostAdmitted: () -> Boolean)
   private var target: Target? = null
   private var binding: Binding? = null
   private var generation = 0L
@@ -99,7 +101,8 @@ class AppInputController(
     }
   }
 
-  private fun valid(command: Command) = binding === command.binding && generation == command.generation && command.binding.target.admitted()
+  private fun valid(command: Command) = binding === command.binding && generation == command.generation &&
+      command.binding.target.admitted() && command.hostAdmitted()
   private fun publish(value: InputUiState) {
     mutableState.value = value
     if (!value.visible || value.mode != InputMode.INTERNAL) mutableReadout.value = null
@@ -130,8 +133,16 @@ class AppInputController(
     refreshReadout(owner)
   }
 
-  fun connect(owner: Any, connection: InputConnection, info: EditorInfo): Any? {
-    val active = target?.takeIf { it.owner === owner && it.admitted() } ?: return null
+  fun connect(owner: Any, connection: InputConnection, info: EditorInfo, requestIsCurrent: () -> Boolean): Any? {
+    // Focus can restart an interceptor before its replacement is composed. Old
+    // INTERNAL work must never mutate the SYSTEM request's binding or epoch.
+    val active = target?.takeIf {
+      state.value.mode == InputMode.INTERNAL && it.owner === owner && it.admitted() && requestIsCurrent()
+    }
+    if (active == null) {
+      if (BuildConfig.DEBUG) Log.d("AppInputHandoff", "reject INTERNAL connection mode=${state.value.mode} epoch=${state.value.epoch}")
+      return null
+    }
     val result = Binding(active, connection, info)
     binding = result
     generation++
@@ -140,7 +151,7 @@ class AppInputController(
   }
 
   fun disconnect(token: Any?) {
-    if (binding === token) {
+    if (token != null && binding === token) {
       binding?.let { edit(it) { finishComposingText() } }
       binding = null
       generation++
@@ -159,24 +170,34 @@ class AppInputController(
   fun releaseTarget(id: String) { target?.takeIf { it.id == id }?.let { release(it.owner) } }
   fun isActiveOwner(owner: Any): Boolean = target?.owner === owner
 
+  /** Host eligibility only; never transfers ownership or creates a second editor. */
+  fun hasActiveInternalTarget(): Boolean = binding != null && state.value.visible &&
+      state.value.mode == InputMode.INTERNAL && target?.admitted() == true
+
   fun submit(): Boolean {
     if (binding == null || state.value.mode != InputMode.INTERNAL) return false
     dispatch(InputAction.Submit)
     return true
   }
 
-  fun dispatch(action: InputAction, epoch: Long = state.value.epoch) {
-    if (epoch != state.value.epoch) return
+  fun dispatch(action: InputAction, epoch: Long = state.value.epoch, hostAdmitted: () -> Boolean = { true }) {
+    if (epoch != state.value.epoch || !hostAdmitted()) return
     val current = binding?.takeIf { it.target.admitted() } ?: return
     if (state.value.direct && action == InputAction.CycleLanguage) return
     if (current.target.options.kind == InputFieldKind.NUMBER &&
         (action is InputAction.Text && !action.text.all(Char::isDigit) || action == InputAction.Space)) return
-    commands.trySend(Command(current, generation, action))
+    commands.trySend(Command(current, generation, action, hostAdmitted))
   }
 
   fun hide() { publish(state.value.copy(visible = false, expanded = false)) }
   fun toggleCandidates() { publish(state.value.copy(expanded = !state.value.expanded)) }
-  fun requestSystem() { target?.system?.invoke() }
+  /** Forward only to the editor that admitted this rendered console action. */
+  fun requestSystem(epoch: Long = state.value.epoch, hostAdmitted: () -> Boolean = { true }): Boolean {
+    if (epoch != state.value.epoch || !hostAdmitted()) return false
+    val current = target?.takeIf { it.admitted() } ?: return false
+    current.system()
+    return true
+  }
   fun retry() { dispatch(InputAction.Refresh) }
 
   /** Called only for external selection/text edits; echoes from our own edits are ignored. */

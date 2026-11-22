@@ -1,0 +1,989 @@
+package com.m0e_n00b.viriviri
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
+import android.content.ContextWrapper
+import android.view.TextureView
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.*
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.DpOffset
+import androidx.media3.common.C
+import androidx.media3.common.Player
+import androidx.media3.common.text.CueGroup
+import androidx.media3.exoplayer.SeekParameters
+import com.m0e_n00b.spatialworkbench.core.CinemaPalette
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.util.Locale
+import kotlin.math.roundToInt
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.withTimeoutOrNull
+
+private enum class PancakeOverlay { NONE, MENU, QUALITY, SPEED, VOLUME, RATIO, SEEK, PARTS, INTRO, FRAME, FRAME_HIDDEN }
+
+@Composable
+internal fun PancakeViewer(
+    state: ViriViriUiState,
+    app: ViriViriAppState,
+    fullscreen: Boolean,
+    onFullscreenChange: (Boolean) -> Unit,
+    onMinimize: () -> Unit,
+    onHome: () -> Unit,
+    onReturnToImmersive: () -> Unit,
+) {
+  val player = app.playerSession.player
+  val identity = state.selected?.identity
+  var overlay by remember(identity) { mutableStateOf(PancakeOverlay.NONE) }
+  var transportVisible by remember { mutableStateOf(true) }
+  var seekPreview by remember(identity) { mutableStateOf<Long?>(null) }
+  var position by remember(player) { mutableStateOf(player.currentPosition.coerceAtLeast(0)) }
+  var duration by remember(player) { mutableStateOf(player.duration.coerceAtLeast(0)) }
+  var seekable by remember(player) { mutableStateOf(player.isCurrentMediaItemSeekable) }
+  var playbackState by remember(player) { mutableIntStateOf(player.playbackState) }
+  var videoSize by remember(player) { mutableStateOf(player.videoSize) }
+  var playing by remember(player) { mutableStateOf(player.playWhenReady) }
+  var speed by remember(player) { mutableStateOf(player.playbackParameters.speed) }
+  var volume by remember(player) { mutableStateOf(player.volume) }
+  var captions by remember(player) { mutableStateOf(player.currentCues.cues.mapNotNull { it.text }.joinToString("\n")) }
+  var captionsEnabled by remember(player) { mutableStateOf(!player.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT)) }
+  val danmakuVisible by app.playerSession.danmakuVisible.collectAsState()
+  val hasDanmaku = app.supports(PlatformFeature.DANMAKU)
+  var frameStep by remember(identity) { mutableStateOf(FrameStep()) }
+  var frameSubtitles by remember(identity) { mutableStateOf(false) }
+  var frameDanmaku by remember(identity) { mutableStateOf(false) }
+  var frameDanmakuCreated by remember(identity) { mutableStateOf(false) }
+  var fromMenu by remember { mutableStateOf(false) }
+  val frameMode = overlay == PancakeOverlay.FRAME || overlay == PancakeOverlay.FRAME_HIDDEN
+  val context = LocalContext.current
+  val scope = rememberCoroutineScope()
+  val frameSource by app.playerSession.frameSource.collectAsState()
+  var indexedSource by remember(player) { mutableStateOf<Pair<Long, VideoFrameIndex>?>(null) }
+  val frameSignal = app.playerSession.renderedFrame
+  val presentedFrame = remember { MutableStateFlow<PlayerSession.RenderedFrame?>(null) }
+  val frame = if (frameMode) presentedFrame.collectAsState().value
+      ?.takeIf { it.generation == state.appliedPlaybackGeneration } else null
+  val screenshotLayers = rememberGraphicsLayer()
+  var videoTexture by remember { mutableStateOf<TextureView?>(null) }
+  var frameOperation by remember { mutableStateOf<Job?>(null) }
+  var frameStatus by remember(identity) { mutableStateOf<String?>(null) }
+  var frameOffset by remember(identity) { mutableStateOf<Int?>(0) }
+  if (frameMode) {
+    DisposableEffect(player) {
+      val textDisabled = C.TRACK_TYPE_TEXT in player.trackSelectionParameters.disabledTrackTypes
+      if (textDisabled) {
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false).build()
+      }
+      onDispose {
+        if (textDisabled) {
+          player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+              .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
+        }
+      }
+    }
+  }
+  val immersiveInteraction = remember { MutableInteractionSource() }
+  val immersiveHovered by immersiveInteraction.collectIsHoveredAsState()
+  val immersiveFocused by immersiveInteraction.collectIsFocusedAsState()
+
+  fun refresh() {
+    position = player.currentPosition.coerceAtLeast(0)
+    duration = player.duration.coerceAtLeast(0)
+    seekable = player.isCurrentMediaItemSeekable
+    playbackState = player.playbackState
+    videoSize = player.videoSize
+    playing = player.playWhenReady
+    speed = player.playbackParameters.speed
+    volume = player.volume
+    captionsEnabled = !player.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT)
+  }
+  DisposableEffect(player) {
+    val listener = object : Player.Listener {
+      override fun onEvents(player: Player, events: Player.Events) = refresh()
+      override fun onCues(cueGroup: CueGroup) {
+        captions = cueGroup.cues.mapNotNull { it.text }.joinToString("\n")
+      }
+    }
+    player.addListener(listener)
+    refresh()
+    onDispose { player.removeListener(listener) }
+  }
+  LaunchedEffect(player) {
+    while (true) {
+      refresh()
+      delay(250)
+    }
+  }
+
+  val canSeek = duration > 0 && seekable && !state.isResolvingPlayback &&
+      identity != null && state.appliedPlaybackIdentity == identity
+  val canStepByTime = canSeek && !playing &&
+      (playbackState == Player.STATE_READY || playbackState == Player.STATE_ENDED)
+  val canInspect = canStepByTime && frame != null
+  fun seekTo(value: Long) {
+    if (canSeek && app.state.value.selected?.identity == identity) player.seekTo(value.coerceIn(0, duration))
+  }
+  fun seekPrecisely(value: Long) {
+    val previousSeek = player.seekParameters
+    player.setSeekParameters(SeekParameters.EXACT)
+    try {
+      player.seekTo(value)
+    } finally {
+      player.setSeekParameters(previousSeek)
+    }
+  }
+  fun closeOverlay() {
+    frameOperation?.cancel()
+    frameOperation = null
+    overlay = if (fromMenu && overlay != PancakeOverlay.MENU) PancakeOverlay.MENU else PancakeOverlay.NONE
+    fromMenu = overlay == PancakeOverlay.MENU
+    seekPreview = null
+  }
+  fun dismissSelect() {
+    fromMenu = false
+    closeOverlay()
+  }
+  fun beginFrameMode() {
+    player.pause()
+    onFullscreenChange(true)
+    frameStep = FrameStep()
+    frameOffset = 0
+    frameStatus = null
+    frameSubtitles = captionsEnabled
+    frameDanmaku = danmakuVisible
+    frameDanmakuCreated = danmakuVisible
+    fromMenu = false
+    overlay = PancakeOverlay.FRAME
+  }
+  val speedOptions: @Composable () -> Unit = {
+    PancakeOption("盯帧", icon = Icons.Default.SlowMotionVideo, enabled = canSeek, onClick = ::beginFrameMode)
+    PlaybackSpeedControl.supportedSpeeds.forEach { option ->
+      PancakeOption(PlaybackSpeedControl.label(option), selected = option == speed) {
+        player.playbackParameters = player.playbackParameters.withSpeed(option)
+        dismissSelect()
+      }
+    }
+  }
+  val qualityOptions: @Composable () -> Unit = {
+    PancakeQualityOptions(state.playbackQuality) {
+      app.selectPlaybackQuality(it)
+      dismissSelect()
+    }
+  }
+  fun stepFrame(direction: Int) {
+    if (frameOperation != null) return
+    val step = frameStep
+    val latestState = app.state.value
+    val generation = latestState.appliedPlaybackGeneration
+    val current = presentedFrame.value?.takeIf { it.generation == generation }
+    android.util.Log.d("PancakeFrameStep", "Requested ${direction * step.amount} ${step.unit} at ${player.currentPosition}ms")
+    val selectedIdentity = latestState.selected?.identity
+    val durationMs = player.duration
+    val source = app.playerSession.frameSource.value
+    val unavailable = when {
+      selectedIdentity == null || selectedIdentity != identity ||
+          latestState.appliedPlaybackIdentity != selectedIdentity -> "当前视频已切换"
+      latestState.isResolvingPlayback || current == null -> "正在等待当前清晰度的画面"
+      player.playWhenReady -> "请先暂停播放"
+      player.playbackState != Player.STATE_READY && player.playbackState != Player.STATE_ENDED -> "播放器正在缓冲"
+      durationMs <= 0 || !player.isCurrentMediaItemSeekable -> "当前片源不支持跳转"
+      step.unit == FrameStepUnit.FRAMES && source == null -> "当前片源不支持帧步进"
+      else -> null
+    }
+    if (unavailable != null) {
+      frameStatus = unavailable
+      return
+    }
+    val index = if (step.unit == FrameStepUnit.FRAMES && source != null) {
+      indexedSource?.takeIf { it.first == generation }?.second
+          ?: VideoFrameIndex(context.applicationContext, source).also { indexedSource = generation to it }
+    } else null
+    val operation = scope.launch(start = CoroutineStart.LAZY) {
+      try {
+        val target = if (step.unit == FrameStepUnit.FRAMES) {
+          val frameTimeUs = checkNotNull(current).presentationTimeUs
+          withTimeoutOrNull(8_000) {
+            checkNotNull(index).step(frameTimeUs, direction * step.amount)
+                ?: throw IOException(if (direction < 0) "已经到第一帧" else "已经到最后一帧")
+          } ?: throw IOException("读取帧索引超时，请重试")
+        } else null
+        val playback = app.state.value
+        if (playback.appliedPlaybackGeneration != generation || playback.isResolvingPlayback ||
+            playback.selected?.identity != selectedIdentity || player.playWhenReady) {
+          throw IOException("播放状态已变更，请重试")
+        }
+        val beforeSeek = presentedFrame.value
+        if (target != null && (beforeSeek?.generation != generation ||
+            !sameVideoFrameTime(beforeSeek.presentationTimeUs, checkNotNull(current).presentationTimeUs))) {
+          throw IOException("画面已更新，请再步进一步")
+        }
+        val positionMs = if (target == null) {
+          val playbackPosition = player.currentPosition
+          (playbackPosition + direction * step.amount * 1_000L).coerceIn(0L, durationMs).also {
+            if (it == playbackPosition) throw IOException(if (direction < 0) "已经到视频开头" else "已经到视频结尾")
+          }
+        } else videoFrameSeekPositionMs(target.timeUs)
+        if (target == null) frameOffset = null
+        suspend fun awaitFrame(previous: PlayerSession.RenderedFrame?, timeoutMs: Long) =
+            withTimeoutOrNull(timeoutMs) {
+              presentedFrame.first { next ->
+                next != null && next !== previous && next.generation == generation &&
+                    (target == null || sameVideoFrameTime(next.presentationTimeUs, target.timeUs))
+              }
+            }
+
+        // Media3 can skip an in-place seek when the requested position equals its current millisecond.
+        val sameSeekPosition = target != null && positionMs == player.currentPosition &&
+            player.playbackState == Player.STATE_READY
+        var result = if (sameSeekPosition) null else {
+          seekPrecisely(positionMs)
+          awaitFrame(beforeSeek, if (target == null) 5_000L else 2_000L)
+        }
+        if (result == null && target != null) {
+          val active = app.state.value
+          if (active.appliedPlaybackGeneration == generation && active.selected?.identity == identity &&
+              !active.isResolvingPlayback && player.playerError == null && !player.playWhenReady) {
+            val previous = presentedFrame.value
+            if (previous?.generation == generation && sameVideoFrameTime(previous.presentationTimeUs, target.timeUs)) {
+              result = previous
+            } else {
+              android.util.Log.d("PancakeFrameStep",
+                  "Reprepare at ${positionMs}ms for target ${target.timeUs}us, presented ${previous?.presentationTimeUs}us")
+              if (app.playerSession.repreparePausedSource(positionMs)) result = awaitFrame(previous, 5_000L)
+            }
+          }
+        }
+        if (result == null) {
+          frameOffset = null
+          throw IOException(if (target == null) "跳转后未收到新画面" else "未能显示目标帧，请重试")
+        }
+        if (target != null) frameOffset = frameOffset?.plus(target.delta)
+      } catch (cancellation: CancellationException) {
+        throw cancellation
+      } catch (failure: IOException) {
+        frameStatus = failure.message ?: "逐帧定位失败"
+        android.util.Log.w("PancakeFrameStep", frameStatus.orEmpty())
+      } catch (failure: RuntimeException) {
+        frameStatus = "步进失败，请重试"
+        android.util.Log.w("PancakeFrameStep", "Playback step failed", failure)
+      } finally {
+        if (frameOperation === coroutineContext[Job]) frameOperation = null
+      }
+    }
+    frameStatus = null
+    frameOperation = operation
+    operation.start()
+  }
+  fun exportFrame(share: Boolean) {
+    if (!canInspect || frameOperation != null || videoSize.width <= 0 || videoSize.height <= 0) return
+    val texture = videoTexture ?: return
+    val width = (videoSize.width * videoSize.pixelWidthHeightRatio).roundToInt().coerceAtLeast(1)
+    val height = videoSize.height
+    val viewportWidth = texture.width
+    val viewportHeight = texture.height
+    val videoBounds = RectF(0f, 0f, viewportWidth.toFloat(), viewportHeight.toFloat())
+    texture.getTransform(null).mapRect(videoBounds)
+    val operation = scope.launch(start = CoroutineStart.LAZY) {
+      try {
+        val captured = texture.getBitmap(width, height) ?: throw IOException("当前画面尚未准备好")
+        val bitmap = if (captured.config == Bitmap.Config.ARGB_8888 && captured.isMutable) captured else {
+          try {
+            captured.copy(Bitmap.Config.ARGB_8888, true) ?: throw IOException("无法读取视频画面")
+          } finally {
+            captured.recycle()
+          }
+        }
+        try {
+          if (frameSubtitles || frameDanmaku) {
+            if (videoBounds.isEmpty) throw IOException("当前画面尚未准备好")
+            val layer = screenshotLayers.toImageBitmap().asAndroidBitmap()
+            val readable = if (layer.config == Bitmap.Config.HARDWARE) {
+              layer.copy(Bitmap.Config.ARGB_8888, false) ?: throw IOException("无法读取字幕和弹幕")
+            } else layer
+            try {
+              // PlayerOutput and the overlay share the same viewport. Clip in that
+              // coordinate space and use one scale for both axes to preserve glyph shape.
+              val scale = minOf(width / videoBounds.width(), height / videoBounds.height())
+              Canvas(bitmap).apply {
+                translate(width / 2f, height / 2f)
+                scale(scale, scale)
+                translate(-videoBounds.centerX(), -videoBounds.centerY())
+                clipRect(videoBounds)
+                drawBitmap(readable, null, RectF(0f, 0f, viewportWidth.toFloat(), viewportHeight.toFloat()),
+                    Paint(Paint.FILTER_BITMAP_FLAG))
+              }
+            } finally {
+              if (readable !== layer) readable.recycle()
+              layer.recycle()
+            }
+          }
+          val chooser = runInterruptible(Dispatchers.IO) {
+            val png = ByteArrayOutputStream()
+            if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, png)) throw IOException("截图编码失败")
+            val image = ViewerImage(png.toByteArray(), bitmap, "image/png", "png", bitmap.width, bitmap.height)
+            if (share) viewerShareIntent(context, image) else { saveViewerImage(context, image); null }
+          }
+          if (chooser != null) context.startActivity(chooser)
+          frameStatus = if (share) null else "截图已保存"
+        } finally {
+          bitmap.recycle()
+        }
+      } catch (cancellation: CancellationException) {
+        throw cancellation
+      } catch (failure: Exception) {
+        frameStatus = failure.message ?: "截图失败，请重试"
+      } finally {
+        if (frameOperation === coroutineContext[Job]) frameOperation = null
+      }
+    }
+    frameOperation = operation
+    operation.start()
+  }
+  fun back() {
+    when {
+      overlay == PancakeOverlay.FRAME -> overlay = PancakeOverlay.FRAME_HIDDEN
+      overlay != PancakeOverlay.NONE -> closeOverlay()
+      fullscreen -> { onFullscreenChange(false); transportVisible = true }
+      else -> onMinimize()
+    }
+  }
+  BackHandler(!state.accountOpen && !state.profileOpen && !state.engagementOpen && !state.inputUi.visible, onBack = ::back)
+
+  Box(Modifier.fillMaxSize()) {
+    Row(
+        Modifier.fillMaxSize().padding(top = if (fullscreen) 0.dp else PANCAKE_ACTION_SIZE),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+      Column(Modifier.weight(1f).fillMaxHeight()) {
+        Box(Modifier.fillMaxWidth().weight(1f).background(Color.Black)) {
+          PlayerOutput(
+              app.playerSession, Modifier.matchParentSize(), state.playbackDisplayRatio,
+              onTextureChanged = {
+                videoTexture = it
+                if (it == null) presentedFrame.value = null
+              },
+              onTextureFrame = { presentedFrame.value = frameSignal.value },
+          )
+          if (overlay != PancakeOverlay.FRAME) {
+            Box(Modifier.matchParentSize().clickable {
+              if (overlay == PancakeOverlay.FRAME_HIDDEN) overlay = PancakeOverlay.FRAME
+              else transportVisible = !transportVisible
+            })
+          }
+          val layerModifier = if (frameMode) Modifier.drawWithContent {
+            screenshotLayers.record { this@drawWithContent.drawContent() }
+            drawLayer(screenshotLayers)
+          } else Modifier
+          Box(Modifier.matchParentSize().then(layerModifier)) {
+            if (hasDanmaku && (if (frameMode) frameDanmakuCreated else danmakuVisible)) {
+              DanmakuOverlay(DanmakuOverlayProps(state.appliedDanmakuRequest(), app::danmakuStreamSource,
+                  { player.currentPosition }, { player.isPlaying }), visible = !frameMode || frameDanmaku)
+            }
+            if ((if (frameMode) frameSubtitles else captionsEnabled) && captions.isNotBlank()) {
+              val bottom = when (overlay) {
+                PancakeOverlay.SEEK -> 214.dp
+                PancakeOverlay.FRAME -> 280.dp
+                PancakeOverlay.FRAME_HIDDEN -> 12.dp
+                else -> if (transportVisible) 92.dp else 12.dp
+              }
+              Text(captions, color = Color.White, modifier = Modifier.align(Alignment.BottomCenter)
+                  .padding(bottom = bottom)
+                  .background(Color.Black.copy(alpha = 0.75f)).padding(6.dp))
+            }
+          }
+          if (transportVisible && !frameMode) {
+            Row(Modifier.align(Alignment.TopCenter).fillMaxWidth().background(Color.Black.copy(alpha = 0.7f)),
+                horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+              if (fullscreen) {
+                PancakeIcon(Icons.AutoMirrored.Filled.ArrowBack, "返回视频详情", onClick = ::back)
+                PancakeIcon(Icons.Default.Home, "主页", onClick = onHome)
+                Spacer(Modifier.weight(1f))
+                PancakeIcon(Icons.Default.PlaylistPlay, "选集") { overlay = PancakeOverlay.PARTS }
+                PancakeIcon(Icons.Default.Info, "简介") { overlay = PancakeOverlay.INTRO }
+              }
+              PancakeIcon(Icons.Default.PictureInPictureAlt, "画中画", onClick = onMinimize)
+              if (!fullscreen) PancakeIcon(Icons.Default.Fullscreen, "全屏") { onFullscreenChange(true) }
+              PancakeSelect(fromMenu, ::dismissSelect, anchor = {
+                PancakeIcon(Icons.Default.MoreVert, "更多播放设置") {
+                  fromMenu = true
+                  overlay = PancakeOverlay.MENU
+                }
+              }) {
+                if (overlay != PancakeOverlay.MENU) {
+                  PancakeOption("返回播放设置", icon = Icons.AutoMirrored.Filled.ArrowBack, onClick = ::closeOverlay)
+                  Divider()
+                }
+                when (overlay) {
+                  PancakeOverlay.MENU -> {
+                    listOf("倍速" to PancakeOverlay.SPEED, "清晰度" to PancakeOverlay.QUALITY,
+                        "音量" to PancakeOverlay.VOLUME, "画面比例" to PancakeOverlay.RATIO).forEach { (label, target) ->
+                      PancakeOption(label) { overlay = target }
+                    }
+                  }
+                  PancakeOverlay.SPEED -> speedOptions()
+                  PancakeOverlay.QUALITY -> qualityOptions()
+                  PancakeOverlay.RATIO -> PlaybackDisplayRatio.entries.forEach { ratio ->
+                    PancakeOption(ratio.label, selected = ratio == state.playbackDisplayRatio) {
+                      app.selectPlaybackDisplayRatio(ratio)
+                      dismissSelect()
+                    }
+                  }
+                  PancakeOverlay.VOLUME -> Column(Modifier.padding(horizontal = 12.dp)) {
+                    Text("音量 ${(volume * 100).toInt()}%")
+                    Slider(volume.coerceIn(0f, 1f), onValueChange = { player.volume = it })
+                  }
+                  else -> Unit
+                }
+              }
+              if (fullscreen) {
+                PancakeImmersiveAction(immersiveInteraction, onClick = onReturnToImmersive)
+              }
+            }
+            if (overlay != PancakeOverlay.SEEK) {
+              Row(Modifier.align(Alignment.Center), horizontalArrangement = Arrangement.spacedBy(12.dp),
+                  verticalAlignment = Alignment.CenterVertically) {
+                PancakeIcon(Icons.Default.Replay10, "快退 10 秒", enabled = canSeek, overVideo = true) { seekTo(position - 10_000) }
+                Button(onClick = { if (player.playWhenReady) player.pause() else player.play() },
+                    colors = ButtonDefaults.buttonColors(backgroundColor = Color(0xFF2456AB), contentColor = Color.White),
+                    modifier = Modifier.size(64.dp), shape = CircleShape,
+                    contentPadding = PaddingValues(0.dp), enabled = identity != null) {
+                  Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, if (playing) "暂停" else "播放")
+                }
+                PancakeIcon(Icons.Default.Forward10, "快进 10 秒", enabled = canSeek, overVideo = true) { seekTo(position + 10_000) }
+              }
+              Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color.Black.copy(alpha = 0.8f)).padding(horizontal = 8.dp)) {
+                val max = duration.coerceAtLeast(1).toFloat()
+                Slider(value = (seekPreview ?: position).toFloat().coerceIn(0f, max), valueRange = 0f..max,
+                    onValueChange = { seekPreview = it.toLong() },
+                    onValueChangeFinished = { seekPreview?.let(::seekTo); seekPreview = null }, enabled = canSeek)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                  Text("${pancakeTime(seekPreview ?: position)} / ${pancakeTime(duration)}", color = Color.White,
+                      modifier = Modifier.weight(1f), maxLines = 1)
+                  PancakeIcon(Icons.Default.Schedule, "空降", enabled = canSeek) {
+                    seekPreview = position.coerceIn(0, duration)
+                    overlay = PancakeOverlay.SEEK
+                  }
+                  PancakeIcon(Icons.Default.ClosedCaption, if (captionsEnabled) "关闭字幕" else "开启字幕",
+                      selected = captionsEnabled) {
+                    player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, captionsEnabled).build()
+                  }
+                  if (hasDanmaku) PancakeIcon(Icons.Default.Subtitles, if (danmakuVisible) "关闭弹幕" else "开启弹幕",
+                      selected = danmakuVisible) {
+                    app.playerSession.setDanmakuVisible(!danmakuVisible)
+                  }
+                  PancakeSelect(overlay == PancakeOverlay.SPEED && !fromMenu, ::dismissSelect, anchor = {
+                    TextButton(onClick = { overlay = PancakeOverlay.SPEED }) {
+                      Text(PlaybackSpeedControl.label(speed), color = Color.White)
+                    }
+                  }, options = speedOptions)
+                  PancakeSelect(overlay == PancakeOverlay.QUALITY && !fromMenu, ::dismissSelect, anchor = {
+                    TextButton(onClick = { overlay = PancakeOverlay.QUALITY }) {
+                      Text(state.playbackQuality.label, color = Color.White)
+                    }
+                  }, options = qualityOptions)
+                }
+              }
+            }
+          }
+
+          if (overlay == PancakeOverlay.FRAME_HIDDEN) {
+            Button(onClick = { overlay = PancakeOverlay.FRAME },
+                modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp)) { Text("显示盯帧面板") }
+          } else if (overlay == PancakeOverlay.FRAME) {
+            PancakeFramePanel(
+                presentationTimeUs = frame?.presentationTimeUs,
+                videoFormat = if (frame != null && videoSize.width > 0 && !state.isResolvingPlayback) {
+                  val rate = frame.frameRate ?: frameSource?.frameRate
+                  val suffix = rate?.let { "@" + String.format(Locale.ROOT, "%.3f", it).trimEnd('0').trimEnd('.') + "fps" }.orEmpty()
+                  "${videoSize.width}×${videoSize.height}$suffix"
+                } else null,
+                frameOffset = frameOffset,
+                step = frameStep,
+                onStepChanged = { frameStep = it },
+                stepEnabled = canInspect && frameOperation == null &&
+                    (frameStep.unit == FrameStepUnit.SECONDS || frameSource != null),
+                onStep = ::stepFrame,
+                quality = state.playbackQuality,
+                qualityEnabled = canInspect && frameOperation == null,
+                onQuality = { quality ->
+                  if (quality != state.playbackQuality || state.error != null) {
+                    frameOffset = 0
+                    frameStatus = null
+                    frame?.let { app.reloadPausedFrameAtQuality(quality, it) }
+                  }
+                },
+                subtitles = frameSubtitles,
+                onSubtitles = { frameSubtitles = !frameSubtitles },
+                danmaku = frameDanmaku,
+                onDanmaku = if (hasDanmaku) ({
+                  frameDanmakuCreated = true
+                  frameDanmaku = !frameDanmaku
+                }) else null,
+                exportEnabled = canInspect && videoTexture != null && videoSize.width > 0 && frameOperation == null,
+                onExport = ::exportFrame,
+                status = when {
+                  state.isResolvingPlayback -> "正在切换清晰度…"
+                  state.error != null -> state.error
+                  frameOperation != null -> "处理中…"
+                  frameStatus != null -> frameStatus
+                  frame == null || playbackState == Player.STATE_BUFFERING -> "等待当前清晰度的画面…"
+                  frameSource == null && frameStep.unit == FrameStepUnit.FRAMES -> "当前片源不支持帧步进"
+                  else -> null
+                },
+                onHide = { overlay = PancakeOverlay.FRAME_HIDDEN },
+                onExit = ::closeOverlay,
+                modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 20.dp, vertical = 14.dp),
+            )
+          } else if (overlay == PancakeOverlay.PARTS || overlay == PancakeOverlay.INTRO) {
+            Box(Modifier.matchParentSize().clickable { closeOverlay() })
+            val contentPanel = overlay == PancakeOverlay.PARTS || overlay == PancakeOverlay.INTRO
+            Surface(
+                modifier = Modifier.align(Alignment.TopEnd).padding(top = 48.dp, end = 8.dp).width(if (contentPanel) 320.dp else 224.dp),
+                color = Color(0xFF202936), contentColor = Color.White,
+                shape = MaterialTheme.shapes.medium, elevation = 8.dp,
+            ) {
+              Column(Modifier.heightIn(max = 310.dp).verticalScroll(rememberScrollState()).padding(8.dp)) {
+                when (overlay) {
+                  PancakeOverlay.PARTS -> {
+                    val context by app.videoContext.collectAsState()
+                    if (identity == null || context.identity != identity || context.loadingDetails) Text("正在加载选集…")
+                    else if (context.details.parts.size <= 1) Text("当前视频为单 P")
+                    else context.details.parts.forEach { part ->
+                      TextButton(onClick = { app.selectContextPart(part.identity, identity); closeOverlay() }) {
+                        Text("P${part.number}  ${part.title}")
+                      }
+                    }
+                  }
+                  PancakeOverlay.INTRO -> VideoDescription(app, CinemaPalette.DARK)
+                  else -> Unit
+                }
+                PancakeIcon(Icons.Default.Close, "关闭", onClick = ::closeOverlay)
+              }
+            }
+          }
+        }
+        if (!fullscreen) {
+          Column(Modifier.fillMaxWidth().heightIn(max = 156.dp).verticalScroll(rememberScrollState()).padding(top = 6.dp)) {
+            CreatorProfileEntry(app, inlineFollow = true)
+            EngagementEntry(app, CinemaPalette.DARK)
+            VideoMetadata(app, CinemaPalette.DARK)
+            state.error?.let { Text(it, color = Color(0xFFFFB4AB)) }
+          }
+        }
+      }
+      if (!fullscreen) Box(Modifier.weight(0.52f).fillMaxHeight()) { ImmersiveRightPanel(app) }
+    }
+    if (!fullscreen) {
+      Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        PancakeIcon(Icons.AutoMirrored.Filled.ArrowBack, "返回列表", onClick = ::back)
+        PancakeIcon(Icons.Default.Home, "主页", onClick = onHome)
+        Text(state.selected?.title.orEmpty(), Modifier.weight(1f).padding(horizontal = 8.dp),
+            color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        PancakeImmersiveAction(immersiveInteraction, onClick = onReturnToImmersive)
+      }
+    } else if (frameMode) {
+      Box(Modifier.align(Alignment.TopEnd)) {
+        PancakeImmersiveAction(immersiveInteraction, onClick = onReturnToImmersive, overVideo = true)
+      }
+    }
+    if ((!fullscreen || frameMode || transportVisible) &&
+        (overlay == PancakeOverlay.NONE || frameMode) &&
+        (immersiveHovered || immersiveFocused)) {
+      Surface(Modifier.align(Alignment.TopEnd).padding(top = 52.dp, end = 8.dp),
+          shape = MaterialTheme.shapes.small, color = Color(0xFF202936), contentColor = Color.White) {
+        Text(PANCAKE_IMMERSIVE_LABEL, Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            style = MaterialTheme.typography.body2)
+      }
+    }
+    if (overlay == PancakeOverlay.SEEK) {
+      Box(Modifier.matchParentSize().clickable(onClick = ::closeOverlay))
+      val preview = (seekPreview ?: position).coerceIn(0, duration)
+      PancakeSeekEditor(
+          preview, duration, canSeek, onPreview = { seekPreview = it },
+          onShift = { delta -> seekPreview = ((seekPreview ?: position) + delta).coerceIn(0L, duration) },
+          onClose = ::closeOverlay, onConfirm = { seekPreview?.let(::seekTo); closeOverlay() },
+          modifier = Modifier.align(Alignment.BottomCenter).padding(12.dp).widthIn(max = 620.dp).fillMaxWidth(),
+      )
+    }
+  }
+}
+
+@Composable
+internal fun PancakeMiniActions(player: Player, onFullscreen: () -> Unit, onClose: () -> Unit) {
+  var playing by remember(player) { mutableStateOf(player.playWhenReady) }
+  DisposableEffect(player) {
+    val listener = object : Player.Listener {
+      override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) { playing = playWhenReady }
+    }
+    player.addListener(listener)
+    onDispose { player.removeListener(listener) }
+  }
+  Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+    PancakeIcon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, if (playing) "暂停" else "播放") {
+      if (player.playWhenReady) player.pause() else player.play()
+    }
+    PancakeIcon(Icons.Default.Fullscreen, "恢复全屏", onClick = onFullscreen)
+    PancakeIcon(Icons.Default.Close, "关闭小窗", onClick = onClose)
+  }
+}
+
+@Composable
+private fun PancakeSelect(
+    expanded: Boolean,
+    onDismiss: () -> Unit,
+    anchor: @Composable () -> Unit,
+    options: @Composable () -> Unit,
+) {
+  Box {
+    anchor()
+    DropdownMenu(expanded, onDismiss, Modifier.width(188.dp).heightIn(max = 360.dp),
+        offset = DpOffset(0.dp, 6.dp)) {
+      options()
+    }
+  }
+}
+
+@Composable
+private fun PancakeOption(
+    label: String,
+    selected: Boolean = false,
+    icon: ImageVector? = null,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+  DropdownMenuItem(onClick = onClick, enabled = enabled) {
+    Box(Modifier.width(26.dp)) {
+      val leading = if (selected) Icons.Default.Check else icon
+      if (leading != null) Icon(leading, contentDescription = null, modifier = Modifier.size(18.dp))
+    }
+    Text(label, color = if (selected) MaterialTheme.colors.primary else LocalContentColor.current)
+  }
+}
+
+@Composable
+private fun PancakeQualityOptions(current: PlaybackQuality, onSelect: (PlaybackQuality) -> Unit) {
+  PlaybackQuality.entries.forEach { quality ->
+    PancakeOption(quality.label, selected = quality == current) { onSelect(quality) }
+  }
+}
+
+@Composable
+private fun PancakeFramePanel(
+    presentationTimeUs: Long?,
+    videoFormat: String?,
+    frameOffset: Int?,
+    step: FrameStep,
+    onStepChanged: (FrameStep) -> Unit,
+    stepEnabled: Boolean,
+    onStep: (Int) -> Unit,
+    quality: PlaybackQuality,
+    qualityEnabled: Boolean,
+    onQuality: (PlaybackQuality) -> Unit,
+    subtitles: Boolean,
+    onSubtitles: () -> Unit,
+    danmaku: Boolean,
+    onDanmaku: (() -> Unit)?,
+    exportEnabled: Boolean,
+    onExport: (Boolean) -> Unit,
+    status: String?,
+    onHide: () -> Unit,
+    onExit: () -> Unit,
+    modifier: Modifier,
+) {
+  val accent = Color(0xFFFFD666)
+  var qualityExpanded by remember { mutableStateOf(false) }
+  Surface(modifier.widthIn(max = 600.dp).fillMaxWidth(), color = Color(0xFF1A2230),
+      contentColor = Color.White, shape = MaterialTheme.shapes.medium, elevation = 8.dp) {
+    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.weight(1f)) {
+          Text("盯帧 · 已暂停", style = MaterialTheme.typography.subtitle1)
+          val readout = presentationTimeUs?.let { time ->
+            val millis = time / 1_000
+          val offset = frameOffset?.let { if (it > 0) " · +$it 帧" else if (it < 0) " · $it 帧" else "" }.orEmpty()
+            "${pancakeTime(millis)}.${(millis % 1000).toString().padStart(3, '0')}$offset"
+          }
+          Text(readout ?: "等待视频帧", color = accent, fontFamily = FontFamily.Monospace, maxLines = 1)
+          Text(videoFormat.orEmpty(), style = MaterialTheme.typography.caption, maxLines = 1,
+              overflow = TextOverflow.Ellipsis)
+        }
+        PancakeSelect(qualityExpanded, { qualityExpanded = false }, anchor = {
+          FramePanelButton(quality.label, icon = Icons.Default.HighQuality, enabled = qualityEnabled) {
+            qualityExpanded = true
+          }
+        }) {
+          PancakeQualityOptions(quality) {
+            qualityExpanded = false
+            onQuality(it)
+          }
+        }
+        FramePanelButton("隐藏面板", onClick = onHide)
+        FramePanelButton("退出盯帧", onClick = onExit)
+      }
+      Divider(color = Color.White.copy(alpha = 0.2f))
+      Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+        Column(Modifier.weight(1.5f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+          Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("步进间隔", Modifier.weight(1f), style = MaterialTheme.typography.caption)
+            FrameStepUnit.entries.forEach { unit ->
+              FramePanelButton(unit.label, Modifier.width(52.dp), selected = step.unit == unit) {
+                onStepChanged(step.copy(unit = unit))
+              }
+            }
+          }
+          Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf(1, 5, 15, 30).forEach { amount ->
+              FramePanelButton(amount.toString(), Modifier.weight(1f), selected = step.amount == amount) {
+                onStepChanged(step.copy(amount = amount))
+              }
+            }
+          }
+          Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FramePanelButton("← 后退 ${step.label}", Modifier.weight(1f), enabled = stepEnabled) { onStep(-1) }
+            FramePanelButton("前进 ${step.label} →", Modifier.weight(1f), enabled = stepEnabled, selected = true) { onStep(1) }
+          }
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+          Text("画面与截图", style = MaterialTheme.typography.caption)
+          Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FramePanelButton("字幕", Modifier.weight(1f), Icons.Default.ClosedCaption, selected = subtitles, onClick = onSubtitles)
+            FramePanelButton("弹幕", Modifier.weight(1f), Icons.Default.Subtitles, selected = danmaku,
+                enabled = onDanmaku != null) { onDanmaku?.invoke() }
+          }
+          Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FramePanelButton("保存", Modifier.weight(1f), Icons.Default.Download, enabled = exportEnabled) { onExport(false) }
+            FramePanelButton("分享", Modifier.weight(1f), Icons.Default.Share, enabled = exportEnabled) { onExport(true) }
+          }
+        }
+      }
+      Text(status.orEmpty(), color = accent, style = MaterialTheme.typography.caption, maxLines = 1,
+          overflow = TextOverflow.Ellipsis)
+    }
+  }
+}
+
+private enum class FrameStepUnit(val label: String) { FRAMES("帧"), SECONDS("秒") }
+
+private data class FrameStep(val amount: Int = 1, val unit: FrameStepUnit = FrameStepUnit.FRAMES) {
+  val label get() = "$amount ${unit.label}"
+}
+
+@Composable
+private fun FramePanelButton(
+    label: String,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    selected: Boolean = false,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+  Button(onClick = onClick, enabled = enabled, modifier = modifier.heightIn(min = 48.dp),
+      elevation = null, contentPadding = PaddingValues(horizontal = 6.dp),
+      colors = ButtonDefaults.buttonColors(
+          backgroundColor = if (selected) Color(0xFF2456AB) else Color(0xFF374355),
+          contentColor = Color.White,
+      )) {
+    if (icon != null) {
+      Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
+      Spacer(Modifier.width(4.dp))
+    }
+    Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+  }
+}
+
+private const val PANCAKE_IMMERSIVE_LABEL = "返回沉浸模式"
+private val PANCAKE_ACTION_SIZE = 48.dp
+
+@Composable
+internal fun PancakeImmersiveAction(
+    interactionSource: MutableInteractionSource? = null,
+    overVideo: Boolean = false,
+    onClick: () -> Unit,
+) {
+  PancakeIcon(Icons.Default.Vrpano, PANCAKE_IMMERSIVE_LABEL, overVideo = overVideo,
+      interactionSource = interactionSource, onClick = onClick)
+}
+
+@Composable
+internal fun PancakeIcon(
+    icon: ImageVector,
+    label: String,
+    enabled: Boolean = true,
+    selected: Boolean = false,
+    overVideo: Boolean = false,
+    interactionSource: MutableInteractionSource? = null,
+    onClick: () -> Unit,
+) {
+  val colors = MaterialTheme.colors
+  val color = if (selected && enabled) colors.primary else colors.onSurface
+  val modifier = Modifier.size(PANCAKE_ACTION_SIZE)
+  IconButton(
+      onClick = onClick,
+      enabled = enabled,
+      interactionSource = interactionSource,
+      modifier = if (overVideo) modifier.background(Color.Black.copy(alpha = 0.72f), CircleShape) else modifier,
+  ) {
+    Icon(icon, contentDescription = label, tint = color.copy(alpha = if (enabled) 1f else 0.55f))
+  }
+}
+
+@Composable
+private fun PancakeSeekEditor(
+    preview: Long,
+    duration: Long,
+    enabled: Boolean,
+    onPreview: (Long) -> Unit,
+    onShift: (Long) -> Unit,
+    onClose: () -> Unit,
+    onConfirm: () -> Unit,
+    modifier: Modifier,
+) {
+  val clockFields = remember { listOf("时" to 3_600_000L, "分" to 60_000L, "秒" to 1_000L) }
+  var activeField by remember { mutableIntStateOf(2) }
+  var horizontalStick by remember { mutableIntStateOf(0) }
+  var verticalStick by remember { mutableIntStateOf(0) }
+  val shiftPreview: (Long) -> Unit = { delta -> if (enabled) onShift(delta) }
+  val latestShift by rememberUpdatedState(shiftPreview)
+  val context = LocalContext.current
+  val activity = remember(context) {
+    generateSequence(context) { (it as? ContextWrapper)?.baseContext }
+        .filterIsInstance<PancakeActivity>().firstOrNull()
+  }
+  DisposableEffect(activity) {
+    val stick: (Int, Int) -> Unit = { horizontal, vertical ->
+      if (horizontal != 0 && horizontal != horizontalStick && vertical == 0) {
+        activeField = (activeField + horizontal).coerceIn(0, clockFields.lastIndex)
+      }
+      horizontalStick = horizontal
+      verticalStick = vertical
+    }
+    activity?.seekStickInput = stick
+    onDispose {
+      if (activity?.seekStickInput === stick) activity.seekStickInput = null
+    }
+  }
+  LaunchedEffect(verticalStick, activeField, enabled) {
+    if (verticalStick != 0 && enabled) {
+      val delta = clockFields[activeField].second * verticalStick
+      latestShift(delta)
+      delay(350)
+      while (true) {
+        latestShift(delta)
+        delay(115)
+      }
+    }
+  }
+  val pixelsPerStep = with(LocalDensity.current) { 36.dp.toPx() }
+  Surface(modifier, color = Color(0xFF202936), contentColor = Color.White,
+      shape = MaterialTheme.shapes.medium, elevation = 8.dp) {
+    Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
+      Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("空降", modifier = Modifier.weight(1f), style = MaterialTheme.typography.subtitle1)
+        Text("${pancakeTime(preview)} / ${pancakeTime(duration)}", fontFamily = FontFamily.Monospace)
+      }
+      Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+        val maximum = duration.coerceAtLeast(1).toFloat()
+        Slider(preview.toFloat().coerceIn(0f, maximum), valueRange = 0f..maximum,
+            onValueChange = { onPreview(it.toLong()) }, enabled = enabled)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+          clockFields.forEachIndexed { index, (label, unit) ->
+            var dragRemainder by remember { mutableFloatStateOf(0f) }
+            val drag = rememberDraggableState { dy ->
+              dragRemainder -= dy
+              val steps = (dragRemainder / pixelsPerStep).toInt()
+              if (steps != 0) {
+                dragRemainder -= steps * pixelsPerStep
+                latestShift(steps * unit)
+              }
+            }
+            Surface(Modifier.weight(1f)
+                .draggable(drag, Orientation.Vertical, enabled = enabled,
+                    onDragStarted = { activeField = index; dragRemainder = 0f })
+                .pointerInput(unit, enabled) {
+                  if (!enabled) return@pointerInput
+                  awaitPointerEventScope {
+                    while (true) {
+                      val event = awaitPointerEvent()
+                      if (event.type != PointerEventType.Scroll) continue
+                      val change = event.changes.firstOrNull { !it.isConsumed && it.scrollDelta.y != 0f } ?: continue
+                      activeField = index
+                      latestShift(if (change.scrollDelta.y < 0) unit else -unit)
+                      change.consume()
+                    }
+                  }
+                },
+                color = Color(0xFF141B26), contentColor = Color.White, shape = MaterialTheme.shapes.small,
+                border = if (activeField == index) BorderStroke(2.dp, MaterialTheme.colors.primary) else null) {
+              Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                PancakeIcon(Icons.Default.KeyboardArrowUp, "增加一$label", enabled && preview <= duration - unit) {
+                  activeField = index
+                  shiftPreview(unit)
+                }
+                val digit = if (unit == 3_600_000L) preview / unit else preview / unit % 60
+                Text(digit.toString().padStart(2, '0') + " " + label, fontFamily = FontFamily.Monospace)
+                PancakeIcon(Icons.Default.KeyboardArrowDown, "减少一$label", enabled && preview >= unit) {
+                  activeField = index
+                  shiftPreview(-unit)
+                }
+              }
+            }
+          }
+        }
+      }
+      Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.End) {
+        TextButton(onClick = onClose) { Text("隐藏面板") }
+        Button(onClick = onConfirm, enabled = enabled) { Text("确认跳转") }
+      }
+    }
+  }
+}
+
+private fun pancakeTime(millis: Long): String {
+  val seconds = millis / 1000
+  val minutes = (seconds / 60 % 60).toString().padStart(2, '0')
+  val second = (seconds % 60).toString().padStart(2, '0')
+  return if (seconds >= 3600) "${seconds / 3600}:$minutes:$second" else "$minutes:$second"
+}

@@ -468,7 +468,8 @@ class BilibiliPlaybackProvider(
   ): PlaybackSource.Progressive {
     val url = stream.optString("base_url").ifBlank { stream.optString("baseUrl") }
     if (url.isBlank()) throw PlaybackProviderException("Bilibili returned a DASH stream without a URL")
-    return PlaybackSource.Progressive(url, mimeType, headers)
+    return PlaybackSource.Progressive(url, mimeType, headers,
+        frameRate = if (mimeType.startsWith("video/")) parseVideoFrameRate(stream.optString("frameRate")) else null)
   }
 
   private fun selectAvcVideo(streams: JSONArray?, quality: PlaybackQuality): JSONObject? = streams?.let { list ->

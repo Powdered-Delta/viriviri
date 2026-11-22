@@ -444,7 +444,9 @@ stateDiagram-v2
     SEARCH_RESULTS --> SEARCH_EMPTY: returnToSearchEmpty（返回键）
     SEARCH_EMPTY --> RECOMMENDATIONS: closeSearchWorkspace
     SEARCH_RESULTS --> RECOMMENDATIONS: closeSearchWorkspace
-    RECOMMENDATIONS --> WORKBENCH_EMPTY: WorkbenchEvent.RevealTransport
+    RECOMMENDATIONS --> WORKBENCH_EMPTY: 沉浸式 WorkbenchEvent.RevealTransport
+    WORKBENCH_EMPTY --> RECOMMENDATIONS: 启动 PancakeActivity，来源为推荐
+    WORKBENCH_EMPTY --> SEARCH_RESULTS: 启动 PancakeActivity，来源为搜索
 ```
 
 辅助枚举：
@@ -730,6 +732,7 @@ GlobalNavigation（Compose，MRPanel 宿主）
 ### 5.2 `video_selector_panel` — 左 Detail rail
 
 ```text
+        ├── TextButton        2D                  打开 2D 窗口（launchPanelModeInHome）
 ImmersiveLeftPanel（MoviePanel；既有 video_selector_panel）
 ├── engagementOpen → EngagementScreen（评论抽屉；无视频互动控件）
 │   ├── CommentBody → VideoRichText + 表情 + 独立原图查看器入口
@@ -861,12 +864,11 @@ ViriViriAppState
 [实现，app] `tabSelection` 按完整 `MediaIdentity` 保存手动偏好，列表项使用其 `stableKey`；未手动选择时，
 先检查详情／相关能力，再在 `detailsLoaded` 为 true 且完整身份匹配时按实际分集／合集内容选择默认标签。
 首次加载或首次失败不判空；同身份重试沿用已成功详情，因此相关推荐重试不跳回空合集。
-相关推荐保留原加载、空态、失败重试；不支持的能力显示独立原因，不装作成功空数据。2D Viewer 无此右轨，
-共享选片／详情／播放返回保持原有入口，重入沉浸式时按当前媒体身份计算默认标签。
+相关推荐保留加载、空态和失败重试，不支持的能力各有提示。原生 2D 的详情模式复用 `ImmersiveRightPanel` 显示合集和相关推荐，全屏时收起右栏。共享选片和播放返回沿用媒体身份与列表位置。
 请求检查代次与完整身份，旧视频／旧分集／旧重试不能覆盖新选择；分集 ID 无需转为数字 CID。
 `appliedDanmakuRequest()` 校验已交给唯一播放器的完整媒体身份与代次，`DanmakuOverlayProps.playbackRequest` 重建 runtime 与帧时钟。同视频切分集、同媒体重试或清晰度变化先关闭旧请求；解析尚未完成或失败时不把新媒体弹幕叠到旧播放器时钟。
 
-原显示比例、画布预设、重置高度／平面和2D入口移至 Transport 的设置菜单；
+显示比例、画布预设和重置高度／平面由 Transport 的设置菜单承载。2D 入口由全局顶栏承载。
 弹幕Z、合成顺序及遮挡保护移至现有手腕调试入口。原500ms遥测轮询随旧宿主移除。
 右 rail 不再承载调试占位，旧XML资源没有运行时注册。
 设计依据及范围见 [right-context-rail.md](right-context-rail.md)。
@@ -884,7 +886,7 @@ controls.xml（LinearLayout, toolbar_bg）
 │   ├── volume_button      音量（点击弹出音量菜单，文本为紧凑标签）
 │   ├── quality_button     清晰度（弹出清晰度菜单）
 │   ├── speed_button       倍速（弹出倍速菜单）
-│   └── stage_settings_button  显示设置（比例／画布预设／重置／2D）
+│   └── stage_settings_button  显示设置（比例／画布预设／重置）
 └── Row 2 [高 32dp]
     ├── elapsed_time  当前时间
     ├── seek_bar      进度拖动
@@ -1089,10 +1091,10 @@ grab_bar.xml（非交互、不可抓取，仅指示）
 ```text
 PancakeActivity → PancakeScreen（MaterialTheme）
 └── Column [背景 #102025, 20dp 内边距]
-    ├── Row
-    │   ├── Text "ViriViri"
-    │   ├── Button "我的主页"                 openOwnProfile
-    │   └── Button "Return to immersive"   结束 2D → 标记 OUTPUT_HANDOFF → 回沉浸式
+    ├── 浏览操作（推荐与搜索结果共用筛选行，其余浏览页面使用独立操作行）
+    │   ├── 搜索视频（列表页）               openSearchWorkspace
+    │   ├── 我的主页图标                     openOwnProfile
+    │   └── 头显图标                         交接视频输出 → 回沉浸式并移除 2D 任务
     └── Box(weight = 1)
         └── RecommendationContent(showPlayer = true)
             ├── destination = RECOMMENDATIONS → CenterContentWorkspace（同上 5.3）
@@ -1100,17 +1102,21 @@ PancakeActivity → PancakeScreen（MaterialTheme）
             ├── engagementOpen → EngagementScreen（评论覆盖原 UI，保留 Viewer 输出）
             ├── accountOpen → AccountScreen（覆盖原 UI，保留 Viewer 输出）
             └── destination = VIEWER
-                └── Viewer
-                    ├── Button "Back to recommendations" / "返回用户主页"
-                    ├── CreatorProfileEntry → 头像／昵称点击打开主页
-                    ├── Text 标题
-                    ├── Text 错误（可选）
-                    └── PlayerOutput → AspectRatioTextureView（高 260dp）
-                                       配合 calculateTextureViewScale 做 contain 缩放
+                └── Viewer → PancakeViewer
+                    ├── 详情标题栏 → 返回列表、推荐首页、视频标题、头显图标
+                    ├── PlayerOutput → AspectRatioTextureView
+                    ├── 居中播放控制、进度条、字幕和弹幕
+                    ├── 漂浮菜单、空降和盯帧操作区
+                    └── 详情模式 → UP 主行右端关注、互动、合集和相关视频
 ```
 
-2D 与沉浸式共享同一 `ViriViriUiState` 与同一 `ExoPlayer`，只有输出吞吐不同：
-2D 用 `attach2dSurface(TextureView 的 Surface)`，沉浸式用 SDK 面板托管的 Surface。
+详情页的标题栏返回和系统返回均进入小窗浏览。全屏返回先回详情，展开的播放器面板先处理自己的返回。搜索页的内置键盘在有界高度内排布数字、字母和操作键。
+
+2D 与沉浸式共享 `ViriViriUiState` 和 `PlayerSession`。2D 用 `attach2dSurface` 接入 TextureView 的 Surface，沉浸式接入 SDK 面板托管的 Surface。参数与状态见[切换契约](quest-runtime-notes.md#2d-与沉浸式切换契约)，设备验收见 [HOST-02](device-acceptance.md#host-02原生-2d-与沉浸式播放交接)。
+
+`PancakeScreen` 持有小窗和恢复全屏的显示状态。小窗浮在浏览内容上，独立接管自身命中，浏览网格保持原布局。它和详情播放器通过同一个会话交接视频输出。播放区域内的浮层由 `PancakeViewer` 管理，菜单打开时不改变视频容器尺寸。盯帧面板浮在视频下部，左侧选择步长与方向，右侧控制字幕、弹幕和截图。默认单帧，向前或向后定位到实际视频时间戳，并等待播放输出更新。暂停和面板显隐由 `PancakeViewer` 管理；`PlayerSession` 仍持有播放器和输出。
+
+原生 2D 的首选系统窗口尺寸为 1280×800 dp，实际大小由 Horizon OS 分配。全屏覆盖整个应用内容区，左上角提供返回详情和主页，主页继续通过小窗显示当前播放。空降从整个 2D 内容区底部浮出，时／分／秒与进度条共享预览值，只有确认才提交。播放器常用动作使用带语义名称的图标，倍速与清晰度保留可读数值。
 
 ---
 

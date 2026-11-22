@@ -52,41 +52,33 @@ validation of the packaged environment remains a separate manual step.
 .\gradlew.bat :app:testDebugUnitTest :app:assembleDebug --no-build-cache --no-daemon
 ```
 
-## 已验证的应用路由
+## 2D 与沉浸式切换契约
 
-默认 Launcher 是沉浸式 Activity：
+沉浸式通过全局顶栏「2D」进入系统窗口，经 Horizon OS Home 与 PendingIntent 交接。2D 用顶栏「切换到沉浸」返回，并通过共享的 `AppInputConsole` 提供输入。播放控件和浮层见 [UI 结构 §5.9](ui-structure-and-terminology.md#59-2d-窗口)。
 
-```text
-SpatialVideoSampleActivity
-```
+`PlayerSession.beginOutputHandoff` 分离当前视频输出，目标宿主把 Surface 接到同一个 `ExoPlayer`。2D 的 TextureView Surface 由应用创建和释放，沉浸式 Surface 由 SDK 持有。返回沉浸式的一次性 Intent 信号允许重新绑定已有 SDK Surface。
 
-沉浸空间中的 `Video Mode` panel 提供：
+| 状态 | 往返约定 |
+| --- | --- |
+| 播放内容 | 沿用所选媒体身份、分 P、同一个播放会话、当前位置和播放意图。暂停时位置保持，播放时可随播放时钟继续前进。 |
+| 播放器参数 | 保留倍速、音量和 Media3 轨道选择。清晰度偏好、显示比例及日常弹幕开关由两端共享。字幕呈现取决于片源与宿主能力，实际码流可按片源能力回退。 |
+| 浏览上下文 | 搜索词、筛选条件、结果和搜索／推荐列表已记录的滚动锚点使用共享应用状态。 |
+| 空间参数 | 画布大小、舞台缩放和曲率继续由共享状态持有，回沉浸式时再应用到空间舞台。 |
+| 宿主局部状态 | 菜单、空降未确认的预览、盯帧显隐和小窗／全屏展示由 2D 界面管理。交接验收核对已提交的播放位置与日常偏好。 |
 
-```text
-Open 2D Window
-```
+2026-11-21 的 Windows 构建和单元测试已通过，头显双向切换待验收。设备用例和构建标识见 [HOST-02](device-acceptance.md#host-02原生-2d-与沉浸式播放交接)。
 
-点击后走 Meta `HybridSample` 使用的路由：
+## Bilibili 推荐与播放（早期接入记录）
 
-```text
-SpatialVideoSampleActivity
--> Horizon OS Home + PendingIntent
--> PancakeActivity
-```
-
-- `PancakeActivity` 标记为 `com.oculus.intent.category.2D`，但不带 `android.intent.category.LAUNCHER`，因此不会成为默认启动入口。它现在是 Compose host，header 保留 `Return to immersive`，并可显示推荐列表或所选视频。2D recommendation route 默认以可滚动列表为主；Search icon 才展开离线九宫格输入台，避免输入控件在 `800dp x 550dp` Horizon OS panel 中挤掉所有推荐内容。
-
-`mode_panel` 在 Debug APK 中扩大为约 `420dp x 380dp`（空间尺寸 `1.0m x 0.8m），以容纳诊断信息和测试入口；Release 为约 `280dp x 190dp`（空间尺寸 `0.7m x 0.48m`），并提供 `Display ratio` 菜单：`Auto`、`16:9`、`4:3`、`1:1` 与 `9:16`。该选择保存在 application-scoped UI state，2D/沉浸式路由共享同一偏好。沉浸式视频默认使用 `Auto + Panel reshape`：每个 distinct `VideoSize` 都以源显示比例重配同一个 `PanelSceneObject`，从而保持 contain 比例。2026-08-14 Quest 已验证该路径对竖屏视频有效且画面可见。所有 release ratio 选择均使用 `Panel reshape`，保留固定 pixel display、同一 player 和同一 SDK-owned Surface。Debug aspect controls 仍保留显式三段式流程：先选 `Target`，再选 `Plan`（`Plan 1` 或 `Panel reshape`），最后点击 `Apply`；这些实验性 plan 不会出现在 release。所有路径不改变 Media3 stream、VideoSize、播放器、Surface、source URL 或 Entity，并记录 bounded `ViriViriAspect` event。
-
-## Bilibili 推荐与播放
+下列登录、输入法和设备行为对应早期接入阶段。当前 2D 宿主和切换参数见上面的切换契约。
 
 - 默认沉浸式 selector panel 显示 Bilibili 推荐；2D 和沉浸式 UI 共用 application-scoped recommendation state，因此列表、所选条目和浏览/观看目的地在路由后保持一致。沉浸式 Browse session 有明确闭环：`Back to playback` 取消 Browse，任意明确的视频选择（包括当前视频）也只会一次性返回 Playback；普通列表刷新不会关闭 Browse。Compose panel 仅发 AppState command，Spatial Activity 才将其映射为现有 Playback canvas，不创建播放器或 Surface。
 - selector panel 使用独立的 `SearchInputPanel`，不再只依赖 Horizon OS 系统 IME。默认 `ChineseT9InputMethod` 在应用内提供多击九宫格拼音、离线热门短语排序和 Android ICU `Han-Latin` 单字候选回退；选中候选后才会写入共享查询。`SearchInputMethod`、`OfflinePinyinLexicon` 和 `SearchInputMethodRegistry` 是纯 Kotlin 扩展边界，其他开发者可注册自己的语言键盘和离线词典，不改 Compose 搜索面板、状态层或 Bilibili provider。输入面板包含 `清空输入` 与 `确定搜索`，只有后者才会请求 WBI 签名的视频搜索；系统虚拟键盘保留为图标触发的备用输入。该面板不创建 Spatial entity、播放器或 Surface。共享状态取消前一搜索并以请求序号丢弃过期结果，`Recommendations` 会重新加载推荐 feed。
 - 选择推荐后，独立 `BilibiliPlaybackProvider` 依次解析 `cid`、获取 WBI 图像 key、生成签名 playurl 请求，并仅选择 AVC DASH 视频与 DASH 音频。沉浸式 transport 提供 `Quality` 菜单（Auto、360p、480p、720p、1080p）；切换时在同一 player 上重新解析当前 BV，保留当前位置和 `playWhenReady`。选择的档位是公开 playurl 请求偏好，provider 优先选择不高于目标高度的 AVC，目标不可用时回退到最低兼容 AVC；不登录、不绕过访问限制，也不承诺服务端一定提供该高度。网络、API、解析或兼容流失败显示为可恢复错误，用户仍可返回推荐列表。
 - 不发送 Cookie、SESSDATA、access key、用户标识或播放心跳。该公共接口不是稳定 SDK 契约，设备验证时应准备接口变更或限流失败的回退测试。
-- 一个 application-scoped Media3 `ExoPlayer` 是唯一播放会话。2D `TextureView` Surface 由应用创建并释放；Spatial SDK Surface 仅附加/分离，绝不由应用释放。切换路由会保存位置与 play state，并在目标 Surface 附加后恢复。普通同一 Spatial Surface 的重复 callback 是 no-op；但从 2D 返回 immersive 时，一次性 intent signal 会强制把已缓存的 SDK Surface 重附着到同一 player，因为离开路由已清除该 player 的当前输出。
-- 2D 视频输出保留现有 `TextureView` Surface 生命周期，并从 Media3 `VideoSize` 更新 view transform。输出在黑色容器中按 contain 比例居中，产生 letterbox 或 pillarbox，不拉伸或裁切源帧。
-- 尚未完成此修复的 Quest 人工验证。本次代码验证已在 Windows JDK 17 通过 `:app:testDebugUnitTest :app:assembleDebug --no-build-cache --no-daemon`；`assembleDebug` 会先执行 `:app:export` 并打包 MediaRoom。需要从头显应用库验证 2D recommendation list 默认可见、Search icon 展开九宫格、返回 immersive 后首帧恢复、切换新视频更新 spatial panel、全程仅存在一个输出 Surface，以及非 passthrough 模式下 MediaRoom 环境可见。
+- 2D 的 TextureView 根据 Media3 VideoSize 更新变换。自动比例按源比例居中，手动比例使用共享设置。
+
+### 旧安装与设备记录
 
 新包已验证可与旧包同时安装：
 

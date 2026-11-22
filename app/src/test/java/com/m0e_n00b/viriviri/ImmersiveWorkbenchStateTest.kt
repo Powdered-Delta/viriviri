@@ -1,6 +1,8 @@
 package com.m0e_n00b.viriviri
 
+import androidx.compose.ui.text.input.TextFieldValue
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Test
 
 class ImmersiveWorkbenchStateTest {
@@ -8,6 +10,26 @@ class ImmersiveWorkbenchStateTest {
   fun playbackReturnTargetRestoresTheOriginatingCenterRoute() {
     assertEquals(SearchWorkspaceRoute.RECOMMENDATIONS, playbackReturnRoute(WorkbenchReturnTarget.VIDEO_LIST))
     assertEquals(SearchWorkspaceRoute.SEARCH_RESULTS, playbackReturnRoute(WorkbenchReturnTarget.SEARCH_RESULTS))
+  }
+
+  @Test
+  fun pancakeHostRestoresOnlyTheImmersiveEmptyRoute() {
+    val emptyWorkspace = SearchWorkspaceState(
+        route = SearchWorkspaceRoute.WORKBENCH_EMPTY,
+        editor = TextFieldValue("山水"),
+        scrollPosition = ListScrollPosition(4, 80),
+    )
+    assertEquals(
+        emptyWorkspace.copy(route = SearchWorkspaceRoute.RECOMMENDATIONS),
+        emptyWorkspace.forPancakeHost(),
+    )
+    val fromSearch = emptyWorkspace.copy(workbenchReturnTarget = WorkbenchReturnTarget.SEARCH_RESULTS)
+    assertEquals(fromSearch.copy(route = SearchWorkspaceRoute.SEARCH_RESULTS), fromSearch.forPancakeHost())
+
+    for (route in SearchWorkspaceRoute.entries - SearchWorkspaceRoute.WORKBENCH_EMPTY) {
+      val workspace = fromSearch.copy(route = route)
+      assertSame(workspace, workspace.forPancakeHost())
+    }
   }
 
   @Test

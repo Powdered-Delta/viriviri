@@ -2,6 +2,8 @@ package com.m0e_n00b.viriviri
 
 import android.content.Intent
 import android.os.Bundle
+import android.view.InputDevice
+import android.view.MotionEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -16,21 +18,60 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.Button
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.height
 import androidx.compose.material.MaterialTheme
 import androidx.compose.material.Text
+import androidx.compose.material.TextButton
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.darkColors
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
 class PancakeActivity : ComponentActivity() {
+  internal var seekStickInput: ((horizontal: Int, vertical: Int) -> Unit)? = null
+
+  override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+    val input = seekStickInput
+    if (input != null && event.isFromSource(InputDevice.SOURCE_JOYSTICK) &&
+        event.actionMasked == MotionEvent.ACTION_MOVE) {
+      fun direction(primary: Int, secondary: Int): Int {
+        val left = event.getAxisValue(primary)
+        val right = event.getAxisValue(secondary)
+        val value = if (kotlin.math.abs(left) >= kotlin.math.abs(right)) left else right
+        return when {
+          value >= 0.5f -> 1
+          value <= -0.5f -> -1
+          else -> 0
+        }
+      }
+      input(direction(MotionEvent.AXIS_X, MotionEvent.AXIS_RX),
+          -direction(MotionEvent.AXIS_Y, MotionEvent.AXIS_RY))
+      return true
+    }
+    return super.dispatchGenericMotionEvent(event)
+  }
+
+  override fun onWindowFocusChanged(hasFocus: Boolean) {
+    super.onWindowFocusChanged(hasFocus)
+    if (!hasFocus) seekStickInput?.invoke(0, 0)
+  }
+
+  override fun onStart() {
+    super.onStart()
+    ViriViriApplication.appState.restorePancakeBrowseRoute()
+  }
+
   override fun onPause() {
     ViriViriApplication.appState.imageViewer.pauseHost(this)
     super.onPause()
@@ -40,7 +81,7 @@ class PancakeActivity : ComponentActivity() {
     super.onCreate(savedInstanceState)
     setTheme(R.style.PanelAppThemeTransparent)
     setContent {
-      MaterialTheme {
+      MaterialTheme(colors = darkColors(primary = Color(0xFF82AAFF), secondary = Color(0xFFFFD666), surface = Color(0xFF1C2028))) {
         PancakeScreen(ViriViriApplication.appState) {
           ViriViriApplication.appState.playerSession.beginOutputHandoff()
           startActivity(
@@ -50,7 +91,7 @@ class PancakeActivity : ComponentActivity() {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
               }
           )
-          finish()
+          finishAndRemoveTask()
         }
       }
     }
@@ -62,23 +103,79 @@ private fun PancakeScreen(appState: ViriViriAppState, onReturnToImmersive: () ->
   val state by appState.state.collectAsState()
   val viewer by appState.imageViewer.state.collectAsState()
   val context = androidx.compose.ui.platform.LocalContext.current
+  var miniPlayer by rememberSaveable { mutableStateOf(false) }
+  var fullscreen by rememberSaveable { mutableStateOf(false) }
+  val viewerVisible = !miniPlayer && state.destination == ViriViriDestination.VIEWER
+  val fullscreenVisible = fullscreen && viewerVisible
+  val listHeader = !viewerVisible && !state.accountOpen && !state.profileOpen && !state.engagementOpen &&
+      state.searchWorkspace.route in listOf(SearchWorkspaceRoute.RECOMMENDATIONS, SearchWorkspaceRoute.SEARCH_RESULTS)
+  val browseActions: @Composable () -> Unit = {
+    if (listHeader && appState.supports(PlatformFeature.SEARCH)) {
+      TextButton(onClick = appState::openSearchWorkspace) { Text("搜索视频") }
+    }
+    if (appState.supports(PlatformFeature.LEGACY_ACCOUNT) && appState.accountController != null) {
+      PancakeIcon(Icons.Default.Person, "我的主页", onClick = appState::openOwnProfile)
+    }
+    PancakeImmersiveAction(onClick = onReturnToImmersive)
+  }
   BoxWithConstraints(Modifier.fillMaxSize()) {
     val keyboardHeightLimit = minOf(348.dp, maxHeight * 0.5f)
     Column(
-        modifier = Modifier.fillMaxSize().background(Color(0xFF102025)).padding(20.dp),
+        modifier = Modifier.fillMaxSize().background(if (fullscreenVisible) Color.Black else Color(0xFF102025))
+            .padding(if (fullscreenVisible) 0.dp else 20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-      Row(
+      if (!viewerVisible && !listHeader) Row(
           modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.SpaceBetween,
+          horizontalArrangement = Arrangement.End,
           verticalAlignment = Alignment.CenterVertically,
       ) {
-        Text("ViriViri", style = MaterialTheme.typography.h5, color = Color.White)
-        if (appState.supports(PlatformFeature.LEGACY_ACCOUNT) && appState.accountController != null) Button(onClick = appState::openOwnProfile) { Text("我的主页") }
-        Button(onClick = onReturnToImmersive) { Text("Return to immersive") }
+        browseActions()
       }
       Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-        RecommendationContent(state, appState, showPlayer = true)
+        RecommendationContent(
+            if (miniPlayer) state.copy(destination = ViriViriDestination.RECOMMENDATIONS) else state,
+            appState,
+            showPlayer = true,
+            listActions = if (listHeader) browseActions else null,
+            onVideoSelected = { fullscreen = false; miniPlayer = false },
+            pancakeViewer = {
+              PancakeViewer(
+                  state, appState, fullscreenVisible,
+                  onFullscreenChange = { fullscreen = it },
+                  onMinimize = { miniPlayer = true },
+                  onHome = {
+                    appState.returnToRecommendationsFeed()
+                    fullscreen = false
+                    miniPlayer = true
+                  },
+                  onReturnToImmersive = onReturnToImmersive,
+              )
+            },
+        )
+        if (miniPlayer && state.selected != null && !state.accountOpen && !state.profileOpen && !state.inputUi.visible) {
+          androidx.compose.material.Surface(
+              modifier = Modifier.align(Alignment.BottomEnd).width(250.dp).clickable(
+                  interactionSource = androidx.compose.runtime.remember { MutableInteractionSource() },
+                  indication = null,
+              ) {},
+              color = Color(0xFF1C2028),
+          ) {
+            Column {
+              PlayerOutput(appState.playerSession, Modifier.fillMaxWidth().height(140.dp), state.playbackDisplayRatio)
+              PancakeMiniActions(
+                  appState.playerSession.player,
+                  onFullscreen = { fullscreen = true; miniPlayer = false },
+                  onClose = {
+                    appState.playerSession.player.pause()
+                    appState.returnToRecommendations()
+                    fullscreen = false
+                    miniPlayer = false
+                  },
+              )
+            }
+          }
+        }
         if (viewer.source != null) {
           Box(Modifier.fillMaxSize().background(com.m0e_n00b.spatialworkbench.compose.WorkbenchPanelStyle.fromPalette(
               com.m0e_n00b.spatialworkbench.core.CinemaPalette.DARK).surfaceStrong.copy(alpha = 0.8f))
@@ -90,10 +187,11 @@ private fun PancakeScreen(appState: ViriViriAppState, onReturnToImmersive: () ->
             }, modifier = Modifier.fillMaxWidth(0.9f).fillMaxHeight(0.95f))
           }
         }
-      }
-      if (state.inputUi.visible) {
-        Box(Modifier.fillMaxWidth().heightIn(max = keyboardHeightLimit).verticalScroll(rememberScrollState())) {
-          AppInputConsole(appState.inputController)
+        if (state.inputUi.visible) {
+          Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(keyboardHeightLimit)
+              .background(Color(0xFF1C2028))) {
+            AppInputConsole(appState.inputController)
+          }
         }
       }
     }

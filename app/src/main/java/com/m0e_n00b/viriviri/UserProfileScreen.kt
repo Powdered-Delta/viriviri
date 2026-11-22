@@ -72,7 +72,7 @@ internal fun UserAvatar(appState: ViriViriAppState, url: String?, name: String?,
 
 @Composable
 internal fun CreatorProfileEntry(appState: ViriViriAppState, palette: CinemaPalette = CinemaPalette.DARK,
-    onOpen: (() -> Unit)? = null) {
+    onOpen: (() -> Unit)? = null, inlineFollow: Boolean = false) {
   if (!appState.supports(PlatformFeature.CREATOR_PROFILES)) return
   val state by appState.state.collectAsState()
   val context by appState.videoContext.collectAsState()
@@ -80,8 +80,8 @@ internal fun CreatorProfileEntry(appState: ViriViriAppState, palette: CinemaPale
   val creator = context.takeIf { it.identity == selected?.identity }?.details?.creator
       ?: selected?.creatorIdentity?.let { CreatorProfile(it, selected.authorName, selected.authorAvatarUrl) }
   val style = WorkbenchPanelStyle.fromPalette(palette)
-  Column(Modifier.fillMaxWidth().padding(8.dp)) {
-    Row(Modifier.fillMaxWidth().clickable(enabled = creator != null) {
+  val author: @Composable (Modifier) -> Unit = { modifier ->
+    Row(modifier.clickable(enabled = creator != null) {
       val latest = appState.state.value.selected
       val latestCreator = appState.videoContext.value.takeIf { it.identity == latest?.identity }?.details?.creator
           ?: latest?.creatorIdentity?.let { CreatorProfile(it, latest.authorName, latest.authorAvatarUrl) }
@@ -92,11 +92,14 @@ internal fun CreatorProfileEntry(appState: ViriViriAppState, palette: CinemaPale
         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
       UserAvatar(appState, creator?.avatarUrl, creator?.name ?: selected?.authorName, palette)
       Column {
-        Text(creator?.name ?: selected?.authorName ?: "未知作者", color = style.text)
+        Text(creator?.name ?: selected?.authorName ?: "未知作者", color = style.text,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(if (creator != null) "查看作者主页" else if (context.loadingDetails) "正在加载作者信息…" else "作者信息暂不可用",
             color = style.secondaryText)
       }
     }
+  }
+  val follow: @Composable () -> Unit = {
     creator?.let { displayed ->
       appState.legacyCreatorUid(displayed.identity)?.let { uid ->
         FollowButton(appState, uid, palette) {
@@ -106,6 +109,17 @@ internal fun CreatorProfileEntry(appState: ViriViriAppState, palette: CinemaPale
           !current.profileOpen && !current.accountOpen && !current.engagementOpen && latest?.identity == selected?.identity && currentCreator == displayed.identity
         }
       }
+    }
+  }
+  Column(Modifier.fillMaxWidth().padding(8.dp)) {
+    if (inlineFollow) {
+      Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        author(Modifier.weight(1f))
+        follow()
+      }
+    } else {
+      author(Modifier.fillMaxWidth())
+      follow()
     }
     if (creator == null && context.detailsError != null && appState.supports(PlatformFeature.DETAILS)) {
       TextButton(onClick = appState::retryVideoContext) { Text("重试作者信息", color = style.text) }

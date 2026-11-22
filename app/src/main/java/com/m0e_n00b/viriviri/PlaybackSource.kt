@@ -7,6 +7,7 @@ internal sealed interface PlaybackSource {
       val uri: String,
       val mimeType: String? = null,
       val headers: Map<String, String> = emptyMap(),
+      val frameRate: Float? = null,
   ) : PlaybackSource {
     init {
       require(uri.isNotBlank()) { "Playback URI must not be blank" }
@@ -16,4 +17,11 @@ internal sealed interface PlaybackSource {
 
   /** Independent video/audio streams merged by the host, not a second player or video output. */
   data class Merged(val video: Progressive, val audio: Progressive) : PlaybackSource
+}
+
+internal fun parseVideoFrameRate(metadata: String): Float? {
+  val numerator = metadata.substringBefore('/').trim().toFloatOrNull() ?: return null
+  val denominator = metadata.substringAfter('/', "1").trim().toFloatOrNull() ?: return null
+  if (denominator <= 0f) return null
+  return (numerator / denominator).takeIf { it.isFinite() && it > 0f }
 }

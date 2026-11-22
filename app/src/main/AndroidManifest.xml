@@ -91,10 +91,11 @@
     />
     <activity
       android:name=".PancakeActivity"
+      android:taskAffinity="${applicationId}.pancake"
       android:exported="true"
       android:resizeableActivity="true"
     >
-      <layout android:defaultHeight="550dp" android:defaultWidth="800dp" />
+      <layout android:defaultHeight="800dp" android:defaultWidth="1280dp" />
       <intent-filter>
         <action android:name="android.intent.action.MAIN" />
         <category android:name="android.intent.category.DEFAULT" />

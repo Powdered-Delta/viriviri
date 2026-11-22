@@ -76,6 +76,7 @@ internal fun playbackReturnRoute(target: WorkbenchReturnTarget): SearchWorkspace
 
 data class SearchWorkspaceState(
     val route: SearchWorkspaceRoute = SearchWorkspaceRoute.RECOMMENDATIONS,
+    val inputRequestId: Long = 0L,
     val workbenchReturnTarget: WorkbenchReturnTarget = WorkbenchReturnTarget.VIDEO_LIST,
     val editor: TextFieldValue = TextFieldValue(),
     val history: List<String> = emptyList(),
@@ -84,6 +85,13 @@ data class SearchWorkspaceState(
     val scrollPosition: ListScrollPosition = ListScrollPosition(),
     val options: VideoListFilterState = VideoListFilterState(),
 )
+
+internal fun SearchWorkspaceState.forPancakeHost(): SearchWorkspaceState =
+    if (route == SearchWorkspaceRoute.WORKBENCH_EMPTY) {
+      copy(route = playbackReturnRoute(workbenchReturnTarget))
+    } else {
+      this
+    }
 
 data class ViriViriUiState(
     val recommendations: List<Recommendation> = emptyList(),
@@ -161,24 +169,68 @@ internal class SearchRequestTracker {
 
 class PlayerSession(context: Context) {
   val player = ExoPlayer.Builder(context).build()
+  internal class RenderedFrame(val presentationTimeUs: Long, val generation: Long, val frameRate: Float?)
+  private val mutableRenderedFrame = MutableStateFlow<RenderedFrame?>(null)
+  internal val renderedFrame = mutableRenderedFrame.asStateFlow()
+  private val mutableFrameSource = MutableStateFlow<PlaybackSource.Progressive?>(null)
+  internal val frameSource = mutableFrameSource.asStateFlow()
+  private val mutableDanmakuVisible = MutableStateFlow(true)
+  internal val danmakuVisible = mutableDanmakuVisible.asStateFlow()
+  private var activeSource: MediaSource? = null
   private var surface: Surface? = null
+
+  internal fun setDanmakuVisible(visible: Boolean) {
+    mutableDanmakuVisible.value = visible
+  }
 
   init {
     player.setVideoScalingMode(IMMERSIVE_VIDEO_SCALING_MODE)
   }
 
-  fun setMediaSource(
+  private fun observeFrames(generation: Long) {
+    player.setVideoFrameMetadataListener { presentationTimeUs, _, format, _ ->
+      // Each callback is distinct, including a repeat of the same frame after a seek.
+      mutableRenderedFrame.value = RenderedFrame(
+          presentationTimeUs, generation, format.frameRate.takeIf { it.isFinite() && it > 0f },
+      )
+    }
+  }
+
+  internal fun setMediaSource(
       source: MediaSource,
+      description: PlaybackSource,
+      generation: Long,
       startPositionMs: Long = 0L,
       playWhenReady: Boolean = true,
   ) {
+    mutableFrameSource.value = when (description) {
+      is PlaybackSource.Progressive -> description
+      is PlaybackSource.Merged -> description.video
+    }
+    mutableRenderedFrame.value = null
+    activeSource = source
     player.setMediaSource(source, startPositionMs.coerceAtLeast(0L))
+    observeFrames(generation)
     player.prepare()
     player.playWhenReady = playWhenReady
   }
 
+  /** Restarts the current source at a paused target when an in-place seek fails to present it. */
+  internal fun repreparePausedSource(positionMs: Long): Boolean {
+    val source = activeSource ?: return false
+    if (player.playWhenReady) return false
+    mutableRenderedFrame.value = null
+    player.setMediaSource(source, positionMs)
+    player.prepare()
+    return true
+  }
+
   fun setMediaItem(item: MediaItem) {
+    activeSource = null
+    mutableFrameSource.value = null
+    mutableRenderedFrame.value = null
     player.setMediaItem(item)
+    observeFrames(0L)
     player.prepare()
   }
 
@@ -235,6 +287,9 @@ class ViriViriAppState internal constructor(
               ),
       )
   )
+  internal val inputPanelPlacement = InputPanelPlacementSession()
+  private var consumedSearchInputRequest = 0L
+
   val inputController: AppInputController by lazy {
     AppInputController(context.applicationContext, onStateChanged = { input ->
       mutableState.value = mutableState.value.copy(inputUi = input)
@@ -458,6 +513,14 @@ class ViriViriAppState internal constructor(
         )
   }
 
+  internal fun restorePancakeBrowseRoute() {
+    val current = mutableState.value
+    val workspace = current.searchWorkspace.forPancakeHost()
+    if (workspace !== current.searchWorkspace) {
+      mutableState.value = current.copy(searchWorkspace = workspace)
+    }
+  }
+
   fun openWorkbenchEmpty() {
     hideEngagement()
     closeUserProfile()
@@ -486,8 +549,20 @@ class ViriViriAppState internal constructor(
             searchWorkspace =
                 current.searchWorkspace.copy(
                     route = SearchWorkspaceRoute.SEARCH_EMPTY,
+                    inputRequestId = current.searchWorkspace.inputRequestId + 1,
                 )
         )
+  }
+
+  /** One foreground search field consumes each explicit navigation request. */
+  internal fun claimSearchInputRequest(requestId: Long): Boolean {
+    val current = mutableState.value
+    if (!supports(PlatformFeature.SEARCH) || requestId <= 0L || current.accountOpen || current.profileOpen || current.engagementOpen ||
+        current.searchWorkspace.route != SearchWorkspaceRoute.SEARCH_EMPTY ||
+        current.searchWorkspace.inputRequestId != requestId || consumedSearchInputRequest == requestId) return false
+    consumedSearchInputRequest = requestId
+    inputPanelPlacement.requestReopen()
+    return true
   }
 
   fun returnToSearchEmpty() {
@@ -500,6 +575,7 @@ class ViriViriAppState internal constructor(
             searchWorkspace =
                 current.searchWorkspace.copy(
                     route = SearchWorkspaceRoute.SEARCH_EMPTY,
+                    inputRequestId = current.searchWorkspace.inputRequestId + 1,
                 )
         )
   }
@@ -1006,17 +1082,27 @@ class ViriViriAppState internal constructor(
     startPlaybackResolution(selected)
   }
 
-  fun selectPlaybackQuality(quality: PlaybackQuality) {
+  fun selectPlaybackQuality(quality: PlaybackQuality) = applyPlaybackQuality(quality, pausedFrame = null)
+
+  internal fun reloadPausedFrameAtQuality(quality: PlaybackQuality, frame: PlayerSession.RenderedFrame) {
+    val current = mutableState.value
+    if (current.isResolvingPlayback || current.selected?.identity != current.appliedPlaybackIdentity ||
+        frame.generation != current.appliedPlaybackGeneration || playerSession.player.playWhenReady) return
+    applyPlaybackQuality(quality, pausedFrame = frame)
+  }
+
+  private fun applyPlaybackQuality(quality: PlaybackQuality, pausedFrame: PlayerSession.RenderedFrame?) {
     if (!admit(PlatformFeature.PLAYBACK)) return
     val current = mutableState.value
-    if (current.playbackQuality == quality) return
+    if (current.playbackQuality == quality && (pausedFrame == null || current.error == null)) return
     mutableState.value = current.copy(playbackQuality = quality)
     current.selected?.let { selected ->
       startPlaybackResolution(
           recommendation = selected,
           quality = quality,
-          startPositionMs = playerSession.player.currentPosition.coerceAtLeast(0L),
-          playWhenReady = playerSession.player.playWhenReady,
+          startPositionMs = pausedFrame?.let { videoFrameSeekPositionMs(it.presentationTimeUs) }
+              ?: playerSession.player.currentPosition.coerceAtLeast(0L),
+          playWhenReady = pausedFrame == null && playerSession.player.playWhenReady,
       )
     }
   }
@@ -1126,7 +1212,7 @@ class ViriViriAppState internal constructor(
             }
             if (isCurrent()) {
               val source = mediaSourceFactory.create(description)
-              playerSession.setMediaSource(source, startPositionMs, playWhenReady)
+              playerSession.setMediaSource(source, description, request.generation, startPositionMs, playWhenReady)
               mutableState.value =
                   mutableState.value.copy(isResolvingPlayback = false, isLoadingDanmaku = false,
                       appliedPlaybackIdentity = request.identity, appliedPlaybackGeneration = request.generation)

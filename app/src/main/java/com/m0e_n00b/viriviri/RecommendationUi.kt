@@ -51,6 +51,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -78,6 +79,9 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Refresh
 import androidx.media3.common.Player
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.m0e_n00b.spatialworkbench.compose.ContentAccessBadge
 import com.m0e_n00b.spatialworkbench.compose.MediaThumbnailFrame
 import com.m0e_n00b.spatialworkbench.compose.TransientMessageHost
@@ -129,6 +133,8 @@ fun RecommendationContent(
     showViewerContent: Boolean = true,
     onVideoSelected: (() -> Unit)? = null,
     onDismissWorkbench: (() -> Unit)? = null,
+    pancakeViewer: (@Composable () -> Unit)? = null,
+    listActions: (@Composable () -> Unit)? = null,
 ) {
   Box(modifier = Modifier.fillMaxSize()) {
     // Immersive comments live in the left rail. Only the 2D viewer owns this overlay.
@@ -143,10 +149,11 @@ fun RecommendationContent(
                 palette = palette,
                 onVideoSelected = onVideoSelected,
                 onDismissWorkbench = onDismissWorkbench,
+                listActions = listActions,
             )
         ViriViriDestination.VIEWER -> {
           if (showViewerContent) {
-            Viewer(state, appState, showPlayer)
+            if (showPlayer && pancakeViewer != null) pancakeViewer() else Viewer(state, appState)
           } else {
             CenterContentWorkspace(
                 state = state,
@@ -213,6 +220,7 @@ private fun CenterContentWorkspace(
     palette: CinemaPalette,
     onVideoSelected: (() -> Unit)?,
     onDismissWorkbench: (() -> Unit)?,
+    listActions: (@Composable () -> Unit)? = null,
 ) {
   val savedScrollPosition =
       if (state.isShowingSearchResults) state.searchScrollPosition else state.recommendationScrollPosition
@@ -229,12 +237,12 @@ private fun CenterContentWorkspace(
   val thumbnailStates by appState.thumbnailStates.collectAsState()
   val route = state.searchWorkspace.route
   var isGridView by rememberSaveable { mutableStateOf(true) }
-  var filterState by remember { mutableStateOf(VideoListFilterState()) }
+  var recommendationFilter by remember { mutableStateOf(VideoListFilterState()) }
+  val filterState = if (state.isShowingSearchResults) state.searchOptions else recommendationFilter
   var moreFiltersExpanded by rememberSaveable { mutableStateOf(false) }
   val coroutineScope = rememberCoroutineScope()
   fun applyFilter(next: VideoListFilterState) {
-    filterState = next
-    if (state.isShowingSearchResults) appState.submitSearch(next)
+    if (state.isShowingSearchResults) appState.submitSearch(next) else recommendationFilter = next
   }
 
   val panelStyle = remember(palette) { WorkbenchPanelStyle.fromPalette(palette) }
@@ -262,14 +270,14 @@ private fun CenterContentWorkspace(
           if (nearEnd) appState.loadNextPage()
         }
   }
-  // UX: entering search results must not inherit the recommendation feed's scroll
-  // offset. Reset to the top whenever the center route changes into a fresh list
-  // surface; recommendations keep their own restored position on return.
+  // Fresh searches save a zero offset. Returning to existing results uses their saved offset.
   LaunchedEffect(route) {
     if (route == SearchWorkspaceRoute.SEARCH_RESULTS) {
-      snapshotFlow { if (isGridView) gridState.layoutInfo.totalItemsCount else listState.layoutInfo.totalItemsCount }
+      val itemCount = snapshotFlow { if (isGridView) gridState.layoutInfo.totalItemsCount else listState.layoutInfo.totalItemsCount }
           .first { it > 0 }
-      if (isGridView) gridState.scrollToItem(0) else listState.scrollToItem(0)
+      val index = savedScrollPosition.firstVisibleItemIndex.coerceAtMost(itemCount - 1)
+      val offset = savedScrollPosition.firstVisibleItemScrollOffset
+      if (isGridView) gridState.scrollToItem(index, offset) else listState.scrollToItem(index, offset)
     }
   }
   // UX: only the active center route owns the list body; Search empty replaces it with discovery content.
@@ -315,35 +323,38 @@ private fun CenterContentWorkspace(
               shape = RoundedCornerShape(6.dp),
               modifier = Modifier.fillMaxWidth(),
           ) {
-            VideoListFilterBar(
-                state = filterState,
-                isGridView = isGridView,
-                moreExpanded = moreFiltersExpanded,
-                style = panelStyle,
-                onSortChanged = { applyFilter(filterState.copy(sort = it)) },
-                onDateChanged = { applyFilter(filterState.copy(date = it)) },
-                onDurationChanged = { applyFilter(filterState.copy(duration = it)) },
-                onToggleMore = { moreFiltersExpanded = !moreFiltersExpanded },
-                onToggleLayout = { isGridView = !isGridView },
-                isAtTop = if (isGridView) gridState.firstVisibleItemIndex == 0 else listState.firstVisibleItemIndex == 0,
-                onTopOrRefresh = {
-                  if (if (isGridView) gridState.firstVisibleItemIndex == 0 else listState.firstVisibleItemIndex == 0) {
-                    if (route == SearchWorkspaceRoute.SEARCH_RESULTS) {
-                      appState.submitSearch(filterState)
+            Row(verticalAlignment = Alignment.Top) {
+              VideoListFilterBar(
+                  state = filterState,
+                  isGridView = isGridView,
+                  moreExpanded = moreFiltersExpanded,
+                  style = panelStyle,
+                  onSortChanged = { applyFilter(filterState.copy(sort = it)) },
+                  onDateChanged = { applyFilter(filterState.copy(date = it)) },
+                  onDurationChanged = { applyFilter(filterState.copy(duration = it)) },
+                  onToggleMore = { moreFiltersExpanded = !moreFiltersExpanded },
+                  onToggleLayout = { isGridView = !isGridView },
+                  isAtTop = if (isGridView) gridState.firstVisibleItemIndex == 0 else listState.firstVisibleItemIndex == 0,
+                  onTopOrRefresh = {
+                    if (if (isGridView) gridState.firstVisibleItemIndex == 0 else listState.firstVisibleItemIndex == 0) {
+                      if (route == SearchWorkspaceRoute.SEARCH_RESULTS) {
+                        appState.submitSearch(filterState)
+                      } else {
+                        appState.refreshRecommendations()
+                      }
+                    } else if (isGridView) {
+                      coroutineScope.launch { gridState.animateScrollToItem(0) }
                     } else {
-                      appState.refreshRecommendations()
+                      coroutineScope.launch { listState.animateScrollToItem(0) }
                     }
-                  } else if (isGridView) {
-                    coroutineScope.launch { gridState.animateScrollToItem(0) }
-                  } else {
-                    coroutineScope.launch { listState.animateScrollToItem(0) }
-                  }
-                },
-                // UX: search results keep the filter bar but gain a back control that
-                // returns to the search-empty discovery surface without leaving Browse.
-                onBack = if (route == SearchWorkspaceRoute.SEARCH_RESULTS) appState::returnToSearchEmpty else null,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
-            )
+                  },
+                  // UX: search results keep the filter bar but gain a back control that
+                  // returns to the search-empty discovery surface without leaving Browse.
+                  onBack = if (route == SearchWorkspaceRoute.SEARCH_RESULTS) appState::returnToSearchEmpty else null,
+                  modifier = Modifier.weight(1f).padding(horizontal = 8.dp, vertical = 4.dp),
+              )
+              listActions?.invoke()
+            }
           }
       SearchWorkspaceRoute.SEARCH_EMPTY ->
           Surface(
@@ -431,6 +442,26 @@ private fun CenterWorkspaceHeader(
           return@Row
         }
         val inputHandle = remember { InputFieldHandle() }
+        val lifecycle = LocalLifecycleOwner.current.lifecycle
+        var resumed by remember(lifecycle) { mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) }
+        DisposableEffect(lifecycle) {
+          val observer = LifecycleEventObserver { _, _ ->
+            resumed = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+          }
+          lifecycle.addObserver(observer)
+          onDispose { lifecycle.removeObserver(observer) }
+        }
+        LaunchedEffect(state.searchWorkspace.inputRequestId, resumed) {
+          if (resumed) {
+            // The field's DisposableEffect and focus target must exist before page-entry focus.
+            withFrameNanos { }
+            if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+              inputHandle.initializeInternal {
+                appState.claimSearchInputRequest(state.searchWorkspace.inputRequestId)
+              }
+            }
+          }
+        }
         Icon(Icons.Default.Search, contentDescription = null, tint = style.secondaryText)
         Surface(
             color = style.surface,
@@ -454,6 +485,10 @@ private fun CenterWorkspaceHeader(
                 textStyle = androidx.compose.ui.text.TextStyle(color = style.text),
                 cursorColor = style.text,
                 onEditorAction = appState::performSearchFromEditor,
+                admitted = { appState.supports(PlatformFeature.SEARCH) && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+                    !appState.state.value.accountOpen && !appState.state.value.profileOpen &&
+                    appState.state.value.searchWorkspace.route in setOf(
+                        SearchWorkspaceRoute.SEARCH_EMPTY, SearchWorkspaceRoute.SEARCH_RESULTS) },
                 modifier = Modifier.fillMaxWidth(),
                 decorationBox = { field ->
                   Box {
@@ -836,7 +871,7 @@ private fun Thumbnail(
 }
 
 @Composable
-private fun Viewer(state: ViriViriUiState, appState: ViriViriAppState, showPlayer: Boolean) {
+private fun Viewer(state: ViriViriUiState, appState: ViriViriAppState) {
   Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
     androidx.activity.compose.BackHandler(enabled = !state.accountOpen && !state.profileOpen && !state.engagementOpen, onBack = appState::returnToRecommendations)
     Button(onClick = appState::returnToRecommendations) { Text(if (state.profilePlaybackReturn) "返回用户主页" else "Back to recommendations") }
@@ -844,14 +879,19 @@ private fun Viewer(state: ViriViriUiState, appState: ViriViriAppState, showPlaye
     EngagementEntry(appState, CinemaPalette.DARK)
     Text(state.selected?.title ?: "Selected video", color = Color.White)
     state.error?.let { Text(it, color = Color(0xFFFFB4AB)) }
-    if (showPlayer) PlayerOutput(appState.playerSession)
     VideoMetadata(appState, CinemaPalette.DARK)
     VideoDescription(appState, CinemaPalette.DARK)
   }
 }
 
 @Composable
-private fun PlayerOutput(session: PlayerSession) {
+internal fun PlayerOutput(
+    session: PlayerSession,
+    modifier: Modifier = Modifier,
+    displayRatio: PlaybackDisplayRatio = PlaybackDisplayRatio.AUTO,
+    onTextureChanged: ((TextureView?) -> Unit)? = null,
+    onTextureFrame: (() -> Unit)? = null,
+) {
   val context = LocalContext.current
   val textureView = remember { mutableStateOf<AspectRatioTextureView?>(null) }
   DisposableEffect(session) {
@@ -868,7 +908,7 @@ private fun PlayerOutput(session: PlayerSession) {
     session.player.addListener(listener)
     onDispose { session.player.removeListener(listener) }
   }
-  Box(modifier = Modifier.fillMaxWidth().height(260.dp).background(Color.Black)) {
+  Box(modifier = modifier.background(Color.Black)) {
     AndroidView(
         factory = {
           AspectRatioTextureView(context).apply {
@@ -884,9 +924,11 @@ private fun PlayerOutput(session: PlayerSession) {
               override fun onSurfaceTextureAvailable(texture: android.graphics.SurfaceTexture, width: Int, height: Int) {
                 output.refreshVideoOutput()
                 renderSurface = android.view.Surface(texture).also(session::attach2dSurface)
+                onTextureChanged?.invoke(output)
               }
               override fun onSurfaceTextureSizeChanged(texture: android.graphics.SurfaceTexture, width: Int, height: Int) = Unit
               override fun onSurfaceTextureDestroyed(texture: android.graphics.SurfaceTexture): Boolean {
+                onTextureChanged?.invoke(null)
                 renderSurface?.let { surface ->
                   session.detachSurface(surface)
                   surface.release()
@@ -894,11 +936,14 @@ private fun PlayerOutput(session: PlayerSession) {
                 renderSurface = null
                 return true
               }
-              override fun onSurfaceTextureUpdated(texture: android.graphics.SurfaceTexture) = Unit
+              override fun onSurfaceTextureUpdated(texture: android.graphics.SurfaceTexture) {
+                onTextureFrame?.invoke()
+              }
             }
           }
         },
         modifier = Modifier.fillMaxSize(),
+        update = { it.setDisplayRatio(displayRatio.displayAspectRatio) },
     )
   }
 }
@@ -911,6 +956,13 @@ private class AspectRatioTextureView(context: android.content.Context) : Texture
   private var videoWidth = 0
   private var videoHeight = 0
   private var pixelWidthHeightRatio = 1f
+  private var displayRatio: Float? = null
+
+  fun setDisplayRatio(ratio: Float?) {
+    if (displayRatio == ratio) return
+    displayRatio = ratio
+    updateTransform()
+  }
 
   fun setVideoSize(width: Int, height: Int, pixelWidthHeightRatio: Float) {
     videoWidth = width
@@ -929,7 +981,11 @@ private class AspectRatioTextureView(context: android.content.Context) : Texture
   private fun updateTransform() {
     if (videoWidth > 0 && videoHeight > 0) surfaceTexture?.setDefaultBufferSize(videoWidth, videoHeight)
     val scale =
-        calculateTextureViewScale(width, height, videoWidth, videoHeight, pixelWidthHeightRatio)
+        calculateTextureViewScale(
+            width, height, videoWidth, videoHeight,
+            displayRatio?.takeIf { videoWidth > 0 }?.let { it * videoHeight / videoWidth }
+                ?: pixelWidthHeightRatio,
+        )
     setTransform(Matrix().apply { setScale(scale.x, scale.y, width / 2f, height / 2f) })
   }
 }

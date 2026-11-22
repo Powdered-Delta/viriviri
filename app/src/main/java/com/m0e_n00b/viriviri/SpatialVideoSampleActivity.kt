@@ -1769,7 +1769,8 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
           settingsCreator = { modePanelSettings() },
       )
 
-  private fun launchPanelModeInHome() {
+  internal fun launchPanelModeInHome() {
+    if (stageClosed) return
     val panelIntent =
         Intent(applicationContext, PancakeActivity::class.java).apply {
           action = Intent.ACTION_MAIN
@@ -1820,6 +1821,7 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
     ViriViriApplication.appState.imageViewer.pauseHost(this)
     super.onPause()
   }
+    ViriViriApplication.appState.playerSession.beginOutputHandoff()
 
   override fun onDestroy() {
     engagementHostResumed = false
@@ -2354,7 +2356,6 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
       sizes.setGroupCheckable(2, true, true)
       menu.add(0, 300, 0, "重置舞台高度")
       menu.add(0, 301, 1, "恢复平面")
-      menu.add(0, 302, 2, "打开 2D 窗口")
       if (includeDebug && BuildConfig.DEBUG) {
         menu.add(0, 303, 3, "弹幕 Z：${stageDanmakuBaseLocalZ}")
         menu.add(0, 304, 4, "合成顺序：${cycleBackdropOrderCandidateLabel()}")
@@ -2368,10 +2369,6 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
               appState.selectPlaybackCanvasSize(PlaybackCanvasSize.entries[item.itemId - 200])
           item.itemId == 300 -> resetStageYToDefault()
           item.itemId == 301 -> resetPlaybackCurvatureToFlat()
-          item.itemId == 302 -> {
-            appState.playerSession.beginOutputHandoff()
-            launchPanelModeInHome()
-          }
           item.itemId == 303 -> {
             danmakuBaseLocalZIndex = (danmakuBaseLocalZIndex + 1) % DANMAKU_BASE_LOCAL_Z_CANDIDATES.size
             playbackStageController.setDanmakuDepth(stageDanmakuBaseLocalZ)

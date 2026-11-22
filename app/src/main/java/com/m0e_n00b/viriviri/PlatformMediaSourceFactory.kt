@@ -18,11 +18,16 @@ internal class PlatformMediaSourceFactory(context: Context) {
   }
 
   private fun progressive(source: PlaybackSource.Progressive): MediaSource {
-    val http = DefaultHttpDataSource.Factory().setDefaultRequestProperties(source.headers.toMap())
-    // Media3 1.4.1 routes asset:/// to AssetDataSource, not the HTTP base source. This also
-    // preserves independent headers for Bilibili's two progressive MP4 DASH tracks.
-    val data = DefaultDataSource.Factory(context, http)
     val item = MediaItem.Builder().setUri(source.uri).setMimeType(source.mimeType).build()
-    return ProgressiveMediaSource.Factory(data).createMediaSource(item)
+    return ProgressiveMediaSource.Factory(progressiveDataSourceFactory(context, source)).createMediaSource(item)
   }
+}
+
+internal fun progressiveDataSourceFactory(
+    context: Context,
+    source: PlaybackSource.Progressive,
+): DefaultDataSource.Factory {
+  val http = DefaultHttpDataSource.Factory().setDefaultRequestProperties(source.headers.toMap())
+  // Media3 1.4.1 routes asset:/// to AssetDataSource and preserves each DASH track's HTTP headers.
+  return DefaultDataSource.Factory(context, http)
 }

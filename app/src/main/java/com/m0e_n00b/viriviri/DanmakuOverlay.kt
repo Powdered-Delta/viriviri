@@ -55,7 +55,7 @@ internal data class DanmakuOverlayProps(
 )
 
 @Composable
-internal fun DanmakuOverlay(props: DanmakuOverlayProps) {
+internal fun DanmakuOverlay(props: DanmakuOverlayProps, visible: Boolean = true) {
   // An applied request changes on media/part/retry/quality commits, not on each lambda allocation.
   // Reset the frame clock as well as the canvas: the previous video's position is not this timeline.
   var frameTick by remember(props.playbackRequest) { mutableLongStateOf(props.playerPositionMs()) }
@@ -84,6 +84,7 @@ internal fun DanmakuOverlay(props: DanmakuOverlayProps) {
   }
   val fontMetrics = remember { Paint.FontMetrics() }
   Canvas(modifier = Modifier.fillMaxSize()) {
+    if (!visible) return@Canvas
     val activeRuntime = runtime ?: return@Canvas
     activeRuntime.advance(frameTick)
     // UX: lane counts and durations come from the runtime's [DanmakuRenderConfig] instead of
