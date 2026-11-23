@@ -53,6 +53,8 @@ data class BilibiliSearchOptions(
     val order: String = "totalrank",
     val pubdate: Int? = null,
     val duration: Int? = null,
+    val pubtimeBegin: Long? = null,
+    val pubtimeEnd: Long? = null,
 )
 
 class BilibiliPlaybackProvider(
@@ -279,6 +281,8 @@ class BilibiliPlaybackProvider(
           put("web_location", "1430654")
           options.pubdate?.let { put("pubdate", it.toString()) }
           options.duration?.let { put("duration", it.toString()) }
+          options.pubtimeBegin?.let { put("pubtime_begin_s", it.toString()) }
+          options.pubtimeEnd?.let { put("pubtime_end_s", it.toString()) }
         },
         mixinKey,
         clockSeconds(),
@@ -286,6 +290,26 @@ class BilibiliPlaybackProvider(
     val response = getJson("$apiBaseUrl$VIDEO_SEARCH_ENDPOINT_PATH?$signedQuery")
     requireSuccess(response)
     return mapVideoSearchResults(response)
+  }
+
+  internal fun searchCategory(keyword: String, category: SearchCategory, filter: CategoryFilter, page: Int): CategorySearchPage {
+    val nav = getJson("$apiBaseUrl/x/web-interface/nav")
+    requireNavStatus(nav)
+    val wbi = nav.optJSONObject("data")?.optJSONObject("wbi_img")
+        ?: throw PlaybackProviderException("搜索签名不可用")
+    val key = BilibiliWbi.mixinKey(wbi.optString("img_url"), wbi.optString("sub_url"))
+        ?: throw PlaybackProviderException("搜索签名不可用")
+    val parameters = category.parameters(filter) + mapOf(
+        "keyword" to keyword, "page" to page.toString(), "page_size" to "20",
+        "platform" to "pc", "web_location" to "1430654",
+    )
+    val query = BilibiliWbi.sign(parameters, key, clockSeconds())
+    val path = if (category == SearchCategory.ALL) "/x/web-interface/wbi/search/all/v2" else VIDEO_SEARCH_ENDPOINT_PATH
+    val response = getJson("$apiBaseUrl$path?$query")
+    requireSuccess(response)
+    val data = response.optJSONObject("data") ?: throw PlaybackProviderException("搜索结果不可用")
+    if (data.has("v_voucher") && !data.isNull("v_voucher")) throw PlaybackProviderException("搜索需要验证")
+    return parseCategorySearch(data, category, page)
   }
 
   /** Same public card and WBI upload contracts as PiliPlus MemberHttp; no fingerprint fabrication. */
@@ -302,8 +326,33 @@ class BilibiliPlaybackProvider(
         card.profileText("sign"),
         official?.takeIf { it.optInt("type", -1) >= 0 }?.profileText("title"),
         card.optJSONObject("level_info")?.optInt("current_level", -1)?.takeIf { it >= 0 },
-        data.optLong("follower", -1).takeIf { it >= 0 },
-        data.optLong("archive_count", -1).takeIf { it >= 0 })
+        data.optLong("follower", -1).takeIf { it >= 0 } ?: card.optLong("fans", -1).takeIf { it >= 0 },
+        data.optLong("archive_count", -1).takeIf { it >= 0 },
+        card.optLong("friend", -1).takeIf { it >= 0 },
+        data.optLong("like_num", -1).takeIf { it >= 0 },
+        card.optJSONObject("vip")?.takeIf { it.optInt("vipStatus") == 1 }?.let { vip ->
+          vip.optJSONObject("label")?.profileText("text") ?: "大会员"
+        })
+  }
+
+  internal fun loadSeekStoryboard(identity: MediaIdentity): SeekStoryboard? {
+    val cid = identity.partId?.toLongOrNull() ?: resolveContentId(identity.videoId)
+    val url = "$apiBaseUrl/x/player/videoshot?bvid=" + encode(identity.videoId) + "&cid=" + cid + "&index=1"
+    val response = getJson(url, mapOf("Referer" to "https://www.bilibili.com/video/" + identity.videoId))
+    requireSuccess(response)
+    return response.optJSONObject("data")?.let(::parseSeekStoryboard)
+  }
+
+  internal fun loadWatchHistory(session: EngagementSession, cursor: WatchCursor?): WatchPage {
+    val url = "$apiBaseUrl/x/web-interface/history/cursor?type=archive&ps=20&max=" +
+        (cursor?.max ?: 0L) + "&view_at=" + (cursor?.viewAt ?: 0L)
+    session.requireCurrent()
+    val cookie = session.header(url) ?: throw PlaybackProviderException("登录已失效")
+    val response = getJson(url, mapOf("Cookie" to cookie))
+    session.requireCurrent()
+    requireSuccess(response)
+    val data = response.optJSONObject("data") ?: throw PlaybackProviderException("观看历史不可用")
+    return parseCloudWatchPage(data, cursor)
   }
 
   internal fun loadUserUploads(uid: Long, page: Int, pageSize: Int = 30): UserUploadPage {

@@ -13,7 +13,11 @@ import org.json.JSONObject
 
 internal const val BILIBILI_WEB_LOGIN = "https://passport.bilibili.com/login"
 internal const val BILIBILI_AUTH_UA = "Mozilla/5.0 AppleWebKit/537.36 Chrome/124.0.0.0 Safari/537.36"
-internal data class BilibiliAccount(val uid: Long, val name: String, val vip: Boolean)
+internal data class BilibiliAccount(
+    val uid: Long, val name: String, val vip: Boolean,
+    val coins: Double? = null, val experience: Long? = null, val nextLevelExperience: Long? = null,
+    val avatarUrl: String? = null,
+)
 internal data class LoginCaptcha(val id: Long, val token: String, val gt: String, val challenge: String)
 internal class CaptchaAnswer(val challenge: String, val validate: String, val seccode: String)
 internal class LoginFailure(val userMessage: String, val expired: Boolean = false) : Exception(userMessage)
@@ -83,7 +87,12 @@ internal class BilibiliLoginApi(val cookies: BilibiliCookies, private val identi
   fun account(): BilibiliAccount {
     val data = checked(request("https://api.bilibili.com/x/web-interface/nav"))
     if (!data.optBoolean("isLogin")) throw LoginFailure("登录已失效，请重新登录", expired = true)
-    return BilibiliAccount(data.getLong("mid"), data.getString("uname"), data.optInt("vipStatus") == 1)
+    val level = data.optJSONObject("level_info")
+    return BilibiliAccount(data.getLong("mid"), data.getString("uname"), data.optInt("vipStatus") == 1,
+        data.optDouble("money").takeIf { it.isFinite() && it >= 0 },
+        level?.optLong("current_exp", -1)?.takeIf { it >= 0 },
+        level?.optLong("next_exp", -1)?.takeIf { it > 0 },
+        avatarUrl = data.profileText("face"))
   }
 
   private fun importLogin(data: JSONObject) {

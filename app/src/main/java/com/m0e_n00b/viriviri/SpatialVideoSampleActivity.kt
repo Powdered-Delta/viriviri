@@ -23,19 +23,28 @@ import com.m0e_n00b.spatialworkbench.core.PanelSlot
 import com.m0e_n00b.spatialworkbench.core.PlaybackCanvas
 import com.m0e_n00b.spatialworkbench.core.PlaybackCanvasEvent
 import android.util.Log
-import android.view.ContextThemeWrapper
 import android.view.MotionEvent
-import android.view.MenuItem
 import android.view.Surface
 import android.view.View
 import android.widget.Button
-import android.widget.PopupMenu
 import android.widget.SeekBar
 import android.widget.TextView
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.material.Text
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.ComposeView
 import androidx.core.app.ActivityCompat
 import androidx.media3.common.MediaItem
@@ -134,6 +143,20 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
     get() = ViriViriApplication.appState.playerSession.player
   lateinit var controllerView: View
   private var transportOverlayState = ImmersiveTransportOverlayState()
+  private var playbackOptions by mutableStateOf<ImmersiveOptionMenu?>(null)
+  private var playbackOptionIndex by mutableStateOf<Int?>(null)
+  private var volumeSliderValue by mutableStateOf(1f)
+  private var transportHostForeground = false
+  private var transportTouchHeld = false
+  private val hideIdleTransport = Runnable {
+    if (canFadeTransport()) animateControllerVisibility(false)
+  }
+
+  private fun canFadeTransport(): Boolean =
+      transportHostForeground && transportOverlayState.visible &&
+          ImmersiveTransportOverlayPolicy.shouldScheduleIdleFade(player.isPlaying,
+              menuOpen = playbackTool != null, dragging = isSeeking || transportTouchHeld)
+
   private val canvasHandler = Handler(Looper.getMainLooper())
 
   /** DEBUG-only synthetic input driver; null in release. See [DebugInputBridge]. */
@@ -147,6 +170,18 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
       }
   private var transportTimelineUpdatesStarted = false
   private var seekDragPositionMs: Long? = null
+  private var playbackTool by mutableStateOf<ImmersiveTool?>(null)
+  private var toolPosition by mutableStateOf(0L)
+  private var toolsEntity: Entity? = null
+  private var frameSubtitles by mutableStateOf(false)
+  private var frameDanmaku by mutableStateOf(false)
+  private var frameDanmakuCreated by mutableStateOf(false)
+  private var restoreTextDisabled = false
+  private var immersiveSeekStick: ((Int, Int) -> Unit)? = null
+  private var overlayCapture: (suspend () -> android.graphics.Bitmap)? = null
+  private var seekDragGeneration = 0L
+  private val inFrameMode get() = playbackTool == ImmersiveTool.FRAME || playbackTool == ImmersiveTool.FRAME_HIDDEN
+
   private var spatialVideoPanelSceneObject: PanelSceneObject? = null
   @Volatile private var stageClosed = false
   @Volatile private var engagementHostResumed = false
@@ -297,7 +332,7 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
   val panner: ChannelMixingAudioProcessor = ChannelMixingAudioProcessor()
   var isPlaying: Boolean = false
   var isSeeking: Boolean = false
-  private val seekDragPlaybackPolicy = SeekDragPlaybackPolicy()
+
   var isFirstReadyDone: Boolean = false
   lateinit var locomotionSystem: LocomotionSystem
   lateinit var avatarSystem: AvatarSystem
@@ -513,6 +548,7 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
   override fun registerPanels(): List<PanelRegistration> {
     return mutableListOf(
         controlsPanelRegistration(),
+        immersiveToolsRegistration(),
         selectorPanelRegistration(),
         mrPanelRegistration(),
         modePanelRegistration(),
@@ -610,6 +646,10 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
             },
             onStageVoidTap = ::onStageVoidTap,
             onInteractionFinished = ::flushProductionStageFrame,
+            onMenuInput = ::handlePlaybackMenuInput,
+            stageQuickSeekEnabled = { transportHostForeground && playbackTool == null && canQuickSeek() },
+            onStageQuickSeek = ::quickSeek,
+            onSeekStick = { horizontal, vertical -> immersiveSeekStick?.invoke(horizontal, vertical) },
         )
     )
     // Escape hatch: the stage is the only other way into the workbench, and its hit geometry moves with
@@ -1309,42 +1349,8 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
     }
     player.videoScalingMode = androidx.media3.common.C.VIDEO_SCALING_MODE_SCALE_TO_FIT
     run {
-          player.repeatMode = Player.REPEAT_MODE_ONE
           player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
-          seekBar.thenAccept { it ->
-            it.setOnSeekBarChangeListener(
-                object : SeekBar.OnSeekBarChangeListener {
-                  override fun onProgressChanged(
-                      seekBar: SeekBar?,
-                      progress: Int,
-                      fromUser: Boolean,
-                  ) {
-                    if (fromUser) {
-                      seekDragPositionMs = progress.toLong()
-                      syncTransportTimeline()
-                      player.seekTo(progress.toLong())
-                      resetControllerFadeOutTimer()
-                    }
-                  }
-
-                  override fun onStartTrackingTouch(seekBar: SeekBar?) {
-                    isSeeking = true
-                    seekDragPositionMs = seekBar?.progress?.toLong()
-                    if (seekDragPlaybackPolicy.start(player.playWhenReady)) {
-                      player.playWhenReady = false
-                    }
-                    resetControllerFadeOutTimer()
-                  }
-
-                  override fun onStopTrackingTouch(seekBar: SeekBar?) {
-                    isSeeking = false
-                    seekDragPositionMs = null
-                    syncTransportTimeline()
-                    seekDragPlaybackPolicy.finish()?.let { player.playWhenReady = it }
-                  }
-                }
-            )
-          }
+          seekBar.thenAccept { bindSeekBarInput(it) }
 
           // Stage actions belong exclusively to AnalogMediaStageTuningSystem's press edge.
           // A native onClick callback here fires on release and would toggle the workbench twice.
@@ -1422,6 +1428,217 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
           style = PanelStyleOptions(themeResourceId = R.style.PanelAppThemeTransparent),
       ).withLayerOrder(BackdropOrderLayer.UI_PANEL)
 
+  private fun immersiveToolsRegistration(): PanelRegistration =
+      ComposeViewPanelRegistration(
+          R.id.immersive_playback_tools,
+          composeViewCreator = { _, context -> ComposeView(context).apply {
+            setContent {
+              playbackTool?.let { tool ->
+                val ui by ViriViriApplication.appState.state.collectAsState()
+                androidx.compose.runtime.LaunchedEffect(ui.selected?.identity) {
+                  if (toolIdentity != ui.selected?.identity) closePlaybackTool()
+                }
+                if (tool == ImmersiveTool.TRANSPORT_OPTIONS) {
+                  ImmersiveTransportOptions(playbackOptions, playbackOptionIndex, volumeSliderValue,
+                      onVolume = { player.volume = it }, onClose = ::closePlaybackTool)
+                } else ImmersivePlaybackTools(
+                    ViriViriApplication.appState, tool, toolPosition, player.duration,
+                    frameSubtitles, frameDanmaku, { frameSubtitles = !frameSubtitles },
+                    { frameDanmakuCreated = true; frameDanmaku = !frameDanmaku },
+                    onSeek = { toolPosition = it.coerceIn(0L, player.duration.coerceAtLeast(0L)) },
+                    onConfirm = {
+                      if (ui.selected?.identity == toolIdentity && ui.appliedPlaybackGeneration == seekDragGeneration &&
+                          !ui.isResolvingPlayback && player.isCurrentMediaItemSeekable && player.duration > 0) {
+                        player.seekTo(toolPosition.coerceIn(0L, player.duration))
+                      }
+                      closePlaybackTool()
+                    },
+                    onHide = { showPlaybackTool(ImmersiveTool.FRAME_HIDDEN) },
+                    onClose = ::closePlaybackTool,
+                    stickInput = ::registerImmersiveSeekStick,
+                    capture = ::captureImmersiveFrame,
+                )
+              }
+            }
+          } },
+          settingsCreator = {
+            UIPanelSettings(
+                shape = QuadShapeOptions(width = 1.54f, height = 0.83f),
+                display = DpDisplayOptions(width = 600f, height = 324f, dpi = 600),
+                rendering = uiPanelRenderOptions(),
+                style = PanelStyleOptions(themeResourceId = R.style.PanelAppThemeTransparent),
+            ).withLayerOrder(BackdropOrderLayer.UI_PANEL)
+          },
+      )
+
+  private var toolIdentity: MediaIdentity? = null
+
+  private fun registerImmersiveSeekStick(callback: (Int, Int) -> Unit): () -> Unit {
+    immersiveSeekStick = callback
+    return { if (immersiveSeekStick === callback) immersiveSeekStick = null }
+  }
+
+  private fun showPlaybackTool(tool: ImmersiveTool, anchor: View? = null) {
+    if (stageClosed) return
+    val entity = toolsEntity ?: Entity.createPanelEntity(
+        R.id.immersive_playback_tools,
+        Transform(Pose()),
+        TransformParent(Entity(R.id.spatialized_video_panel)),
+        Visible(false),
+    ).also { toolsEntity = it }
+    val preview = tool == ImmersiveTool.PREVIEW
+    val options = tool == ImmersiveTool.TRANSPORT_OPTIONS
+    if (!options) playbackOptions = null
+    entity.setComponent(Transform(Pose(Vector3(if (options) transportAnchorX(anchor) else 0f,
+        layout.transportLocalY + if (preview || options) 0.62f else 0.22f,
+        layout.transportLocalZ - 0.04f))))
+    val collision = if (preview) MeshCollision.NoCollision else MeshCollision.LineTest
+    if (entity.tryGetComponent<Panel>()?.hittable != collision) {
+      entity.setComponent(Panel(R.id.immersive_playback_tools, collision))
+    }
+    entity.setComponent(Hittable(if (tool == ImmersiveTool.FRAME_HIDDEN) MeshCollision.NoCollision else collision))
+    toolIdentity = ViriViriApplication.appState.state.value.selected?.identity
+    playbackTool = tool
+    entity.setComponent(Visible(tool != ImmersiveTool.FRAME_HIDDEN))
+    if (!preview && !options) animateControllerVisibility(false)
+    resetControllerFadeOutTimer()
+  }
+
+  private fun closePlaybackTool() {
+    val tool = playbackTool ?: return
+    if (inFrameMode && restoreTextDisabled) {
+      player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+          .setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_TEXT, true).build()
+    }
+    restoreTextDisabled = false
+    immersiveSeekStick = null
+    playbackOptions = null
+    playbackOptionIndex = null
+    playbackTool = null
+    toolsEntity?.let {
+      it.setComponent(Hittable(MeshCollision.NoCollision))
+      it.setComponent(Visible(false))
+    }
+    if (tool != ImmersiveTool.PREVIEW && transportHostForeground &&
+        ::immersivePlaybackCanvasHost.isInitialized && immersivePlaybackCanvasHost.state.canvas != PlaybackCanvas.QUIET_WATCH) {
+      showTransportOverlay()
+    }
+  }
+
+  private fun openImmersiveSeek() {
+    if (!player.isCurrentMediaItemSeekable || player.duration <= 0 || inFrameMode) return
+    val ui = ViriViriApplication.appState.state.value
+    if (ui.isResolvingPlayback || ui.selected == null || ui.appliedPlaybackIdentity != ui.selected.identity) return
+    seekDragGeneration = ui.appliedPlaybackGeneration
+    toolPosition = player.currentPosition.coerceIn(0L, player.duration)
+    showPlaybackTool(ImmersiveTool.SEEK)
+  }
+
+  private fun openImmersiveFrame() {
+    if (!player.isCurrentMediaItemSeekable || player.duration <= 0) return
+    val session = ViriViriApplication.appState.playerSession
+    player.pause()
+    val textTrack = androidx.media3.common.C.TRACK_TYPE_TEXT
+    restoreTextDisabled = textTrack in player.trackSelectionParameters.disabledTrackTypes
+    frameSubtitles = !restoreTextDisabled
+    frameDanmaku = session.danmakuVisible.value
+    frameDanmakuCreated = frameDanmaku
+    if (restoreTextDisabled) {
+      player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(textTrack, false).build()
+    }
+    showPlaybackTool(ImmersiveTool.FRAME)
+  }
+
+  private suspend fun captureImmersiveFrame(): android.graphics.Bitmap {
+    val panel = spatialVideoPanelSceneObject ?: throw java.io.IOException("当前画面尚未准备好")
+    val geometry = playbackStageController.appliedLayout?.geometry ?: throw java.io.IOException("画面尺寸尚未准备好")
+    val size = player.videoSize
+    if (size.width <= 0 || size.height <= 0) throw java.io.IOException("当前画面尚未准备好")
+    val frame = ViriViriApplication.appState.playerSession.renderedFrame.value
+    val width = (size.width * size.pixelWidthHeightRatio).toInt().coerceAtLeast(1)
+    val bitmap = copyImmersiveVideoFrame(panel.surface, canvasHandler, width, size.height)
+    try {
+      if (panel !== spatialVideoPanelSceneObject || frame !== ViriViriApplication.appState.playerSession.renderedFrame.value) {
+        throw java.io.IOException("画面已更新，请重试")
+      }
+      if (frameDanmaku || frameSubtitles) overlayCapture?.invoke()?.let { layer ->
+        val readable = if (layer.config == android.graphics.Bitmap.Config.HARDWARE) {
+          layer.copy(android.graphics.Bitmap.Config.ARGB_8888, false)
+        } else layer
+        try {
+          if (readable != null) compositeImmersiveOverlay(bitmap, readable, geometry)
+        } finally {
+          if (readable !== layer) readable?.recycle()
+          layer.recycle()
+        }
+      }
+      return bitmap
+    } catch (error: Exception) {
+      bitmap.recycle()
+      throw error
+    }
+  }
+
+  private fun canQuickSeek(): Boolean {
+    val ui = ViriViriApplication.appState.state.value
+    return !ui.isResolvingPlayback && ui.selected != null && ui.appliedPlaybackIdentity == ui.selected.identity &&
+        player.isCurrentMediaItemSeekable && player.duration > 0
+  }
+
+  private fun quickSeek(direction: Int) {
+    if (!canQuickSeek()) return
+    player.seekTo((player.currentPosition + direction * 10_000L).coerceIn(0L, player.duration))
+    resetControllerFadeOutTimer()
+  }
+
+  private fun bindSeekBarInput(bar: SeekBar) {
+    fun updatePosition(event: MotionEvent) {
+      val width = (bar.width - bar.paddingLeft - bar.paddingRight).coerceAtLeast(1)
+      var fraction = ((event.x - bar.paddingLeft) / width).coerceIn(0f, 1f)
+      if (bar.layoutDirection == View.LAYOUT_DIRECTION_RTL) fraction = 1f - fraction
+      val position = (bar.min + fraction.toDouble() * (bar.max - bar.min)).toLong()
+      seekDragPositionMs = position
+      toolPosition = position
+      bar.progress = position.toInt()
+      syncTransportTimeline()
+    }
+
+    bar.setOnTouchListener { _, event ->
+      when (event.actionMasked) {
+        MotionEvent.ACTION_DOWN -> {
+          if (!canQuickSeek()) return@setOnTouchListener false
+          isSeeking = true
+          seekDragGeneration = ViriViriApplication.appState.state.value.appliedPlaybackGeneration
+          bar.parent?.requestDisallowInterceptTouchEvent(true)
+          updatePosition(event)
+          showPlaybackTool(ImmersiveTool.PREVIEW)
+        }
+        MotionEvent.ACTION_MOVE -> if (isSeeking) updatePosition(event)
+        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> if (isSeeking) {
+          val ui = ViriViriApplication.appState.state.value
+          if (event.actionMasked == MotionEvent.ACTION_UP && canQuickSeek() && seekDragGeneration == ui.appliedPlaybackGeneration) {
+            updatePosition(event)
+            seekDragPositionMs?.let(player::seekTo)
+          }
+          isSeeking = false
+          seekDragPositionMs = null
+          bar.parent?.requestDisallowInterceptTouchEvent(false)
+          if (playbackTool == ImmersiveTool.PREVIEW) closePlaybackTool()
+          syncTransportTimeline()
+          resetControllerFadeOutTimer()
+        }
+      }
+      true
+    }
+    bar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+      override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+        if (fromUser && !isSeeking && canQuickSeek()) player.seekTo(progress.toLong())
+      }
+      override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+      override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+    })
+  }
+
   private fun controlsPanelRegistration(): PanelRegistration {
     return LayoutXMLPanelRegistration(
         R.id.controls_id,
@@ -1456,19 +1673,21 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
           val stageSettingsButton = rootView.findViewById<Button>(R.id.stage_settings_button)
           stageSettingsButton.setOnClickListener { showStageSettingsMenu(stageSettingsButton) }
           setupHoverAndTouchListeners(stageSettingsButton)
+          rootView.findViewById<View>(R.id.elapsed_time).setOnClickListener { openImmersiveSeek() }
           val playPauseButtonLocal = rootView.findViewById<Button>(R.id.play_pause_button)!!
           playPauseButton.complete(playPauseButtonLocal)
           syncPlaybackControls()
           playPauseButtonLocal.setOnClickListener { togglePlay() }
           setupHoverAndTouchListeners(playPauseButtonLocal)
           val backButton = rootView.findViewById<Button>(R.id.back_button)!!
-          backButton.setOnClickListener { ViriViriApplication.appState.selectAdjacentRecommendation(-1) }
+          backButton.setOnClickListener { quickSeek(-1) }
           setupHoverAndTouchListeners(backButton)
           val forwardButton = rootView.findViewById<Button>(R.id.forward_button)!!
-          forwardButton.setOnClickListener { ViriViriApplication.appState.selectAdjacentRecommendation(1) }
+          forwardButton.setOnClickListener { quickSeek(1) }
           setupHoverAndTouchListeners(forwardButton)
           controllerView = rootView
           applyTransportOverlayVisibility(transportOverlayState.visible)
+          resetControllerFadeOutTimer()
         },
     )
   }
@@ -1570,25 +1789,54 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
           composeViewCreator = { _, context ->
             ComposeView(context).apply {
               setContent {
-                // OBSERVE, do not snapshot. `state.value` read in a composable is NOT observable, so
-                // passing it straight down froze `selectedVideoId` at first composition: with no video
-                // selected the overlay never appeared, and after switching videos it kept rendering the
-                // OLD video's runtime. The overlay used to own this observation itself
-                // (`state.collectAsState()`); the refactor moved the read to this host boundary without
-                // moving the subscription, which is exactly the gap this line closes.
-                val uiState by ViriViriApplication.appState.state.collectAsState()
-                // The host supplies the facts the overlay needs. Reading the singleton here, at the host
-                // boundary, is the intended split: the overlay itself owns no global state.
-                DanmakuOverlay(
-                    DanmakuOverlayProps(
-                        playbackRequest = uiState.appliedDanmakuRequest()?.takeIf { ViriViriApplication.appState.supports(PlatformFeature.DANMAKU) },
-                        streamSourceFor = ViriViriApplication.appState::danmakuStreamSource,
-                        playerPositionMs = {
-                          ViriViriApplication.appState.playerSession.player.currentPosition
-                        },
-                        isPlaying = { ViriViriApplication.appState.playerSession.player.isPlaying },
-                    )
-                )
+                val app = ViriViriApplication.appState
+                val ui by app.state.collectAsState()
+                val danmakuVisible by app.playerSession.danmakuVisible.collectAsState()
+                val layer = rememberGraphicsLayer()
+                var captions by androidx.compose.runtime.remember {
+                  mutableStateOf(player.currentCues.cues.mapNotNull { it.text }.joinToString("\n"))
+                }
+                DisposableEffect(layer) {
+                  val reader: suspend () -> android.graphics.Bitmap = { layer.toImageBitmap().asAndroidBitmap() }
+                  overlayCapture = reader
+                  val listener = object : Player.Listener {
+                    override fun onCues(cueGroup: androidx.media3.common.text.CueGroup) {
+                      captions = cueGroup.cues.mapNotNull { it.text }.joinToString("\n")
+                    }
+                  }
+                  player.addListener(listener)
+                  onDispose {
+                    if (overlayCapture === reader) overlayCapture = null
+                    player.removeListener(listener)
+                  }
+                }
+                BoxWithConstraints(Modifier.fillMaxSize().drawWithContent {
+                  if (inFrameMode) {
+                    layer.record { this@drawWithContent.drawContent() }
+                    drawLayer(layer)
+                  } else drawContent()
+                }) {
+                  DanmakuOverlay(
+                      DanmakuOverlayProps(
+                          playbackRequest = ui.appliedDanmakuRequest()?.takeIf {
+                            (if (inFrameMode) frameDanmakuCreated else danmakuVisible) && app.supports(PlatformFeature.DANMAKU)
+                          },
+                          streamSourceFor = app::danmakuStreamSource,
+                          playerPositionMs = { player.currentPosition },
+                          isPlaying = { player.isPlaying },
+                      ),
+                      visible = if (inFrameMode) frameDanmaku else danmakuVisible,
+                  )
+                  if (inFrameMode && frameSubtitles && captions.isNotBlank()) {
+                    val geometry = currentPlaybackStageGeometry()
+                    val video = geometry.videoContent
+                    val viewport = geometry.viewport
+                    Text(captions, color = Color.White, modifier = Modifier.align(Alignment.BottomCenter)
+                        .padding(bottom = maxHeight * ((1f - video.heightMeters / viewport.heightMeters) / 2f) + 12.dp)
+                        .widthIn(max = maxWidth * (video.widthMeters / viewport.widthMeters))
+                        .background(Color.Black.copy(alpha = 0.75f)).padding(6.dp))
+                  }
+                }
               }
             }
           },
@@ -1771,6 +2019,7 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
 
   internal fun launchPanelModeInHome() {
     if (stageClosed) return
+    closePlaybackTool()
     val panelIntent =
         Intent(applicationContext, PancakeActivity::class.java).apply {
           action = Intent.ACTION_MAIN
@@ -1783,6 +2032,7 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
             panelIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
+    ViriViriApplication.appState.playerSession.beginOutputHandoff()
     startActivity(
         Intent(Intent.ACTION_MAIN)
             .addCategory(Intent.CATEGORY_HOME)
@@ -1800,11 +2050,13 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
 
   override fun onResume() {
     super.onResume()
+    transportHostForeground = !stageClosed
     engagementHostResumed = !stageClosed
     imageViewerHostResumed = !stageClosed
     if (stageClosed) return
     if (productionVideoGeometry != null) spatialVideoPanelSceneObject?.let(::attachImmersiveOutput)
     else requestProductionStageFrame()
+    resetControllerFadeOutTimer()
     if (::immersivePlaybackCanvasHost.isInitialized) {
       // Retain the profile (or its anonymous login entry) across host handoff.
       if (ViriViriApplication.appState.state.value.let { it.profileOpen || it.accountOpen }) {
@@ -1816,18 +2068,28 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
   }
 
   override fun onPause() {
+    ViriViriApplication.appState.localWatchHistory.save()
+    transportHostForeground = false
+    isSeeking = false
+    seekDragPositionMs = null
+    if (!inFrameMode) closePlaybackTool()
+    transportTouchHeld = false
+    canvasHandler.removeCallbacks(hideIdleTransport)
     engagementHostResumed = false
     imageViewerHostResumed = false
     ViriViriApplication.appState.imageViewer.pauseHost(this)
     super.onPause()
   }
-    ViriViriApplication.appState.playerSession.beginOutputHandoff()
 
   override fun onDestroy() {
+    transportHostForeground = false
     engagementHostResumed = false
     imageViewerHostResumed = false
     ViriViriApplication.appState.imageViewer.pauseHost(this)
+    closePlaybackTool()
     stageClosed = true
+    toolsEntity?.destroy()
+    toolsEntity = null
     playbackStageController.close()
     productionVideoGeometry = null
     runCatching {
@@ -1875,18 +2137,19 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
 
   private fun setupHoverAndTouchListeners(view: View) {
     view.setOnTouchListener { v, event ->
-      val action = event.action
+      val action = event.actionMasked
       when (action) {
-        MotionEvent.ACTION_DOWN -> {}
+        MotionEvent.ACTION_DOWN -> {
+          transportTouchHeld = true
+          resetControllerFadeOutTimer()
+        }
         MotionEvent.ACTION_MOVE -> {
-          openPlaybackCanvasIfQuiet()
           resetControllerFadeOutTimer()
         }
-        MotionEvent.ACTION_UP -> {
-          openPlaybackCanvasIfQuiet()
+        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+          transportTouchHeld = false
           resetControllerFadeOutTimer()
         }
-        MotionEvent.ACTION_CANCEL -> {}
       }
       false
     }
@@ -1894,12 +2157,10 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
       val action = event.action
       when (action) {
         MotionEvent.ACTION_HOVER_ENTER -> {
-          openPlaybackCanvasIfQuiet()
           animateControllerVisibility(true)
           resetControllerFadeOutTimer()
         }
         MotionEvent.ACTION_HOVER_MOVE -> {
-          openPlaybackCanvasIfQuiet()
           resetControllerFadeOutTimer()
         }
         MotionEvent.ACTION_HOVER_EXIT -> {}
@@ -1910,6 +2171,8 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
 
   fun animateControllerVisibility(visible: Boolean) {
     if (!this::controllerView.isInitialized) return
+    if (!visible) canvasHandler.removeCallbacks(hideIdleTransport)
+    if (transportOverlayState.visible == visible && controllerView.alpha == (if (visible) 1f else 0f)) return
     alphaAnimator?.cancel()
     transportOverlayState = transportOverlayState.copy(visible = visible)
     if (visible) controllerView.visibility = View.VISIBLE
@@ -1923,7 +2186,9 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
                 addListener(
                     object : AnimatorListenerAdapter() {
                       override fun onAnimationEnd(animation: Animator) {
-                        if (!transportOverlayState.visible) controllerView.visibility = View.INVISIBLE
+                        if (!transportOverlayState.visible) {
+                          controllerView.visibility = View.INVISIBLE
+                        }
                       }
                     }
                 )
@@ -1945,19 +2210,9 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
     resetControllerFadeOutTimer()
   }
 
-  private fun openPlaybackCanvasIfQuiet() {
-    if (::immersivePlaybackCanvasHost.isInitialized &&
-        immersivePlaybackCanvasHost.state.canvas == PlaybackCanvas.QUIET_WATCH) {
-      immersivePlaybackCanvasHost.dispatch(PlaybackCanvasEvent.PrimaryStageAction)
-    }
-  }
-
   fun resetControllerFadeOutTimer() {
-    if (!this::controllerView.isInitialized) return
-    // UX: Transport no longer owns an independent timeout; it remains visible with the Workbench.
-    if (!transportOverlayState.visible && alphaAnimator?.isRunning != true) {
-      animateControllerVisibility(true)
-    }
+    canvasHandler.removeCallbacks(hideIdleTransport)
+    if (canFadeTransport()) canvasHandler.postDelayed(hideIdleTransport, 3_000L)
   }
 
   /**
@@ -1983,7 +2238,8 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
    * The value is unconditionally true rather than "true when visible": the stage action is meaningful in
    * every canvas state, and the reducer — not this predicate — owns what it does.
    */
-  private fun isStagePrimaryActionEnabled(): Boolean = true
+  private fun isStagePrimaryActionEnabled(): Boolean = !isSeeking &&
+      (playbackTool == null || playbackTool == ImmersiveTool.FRAME_HIDDEN || playbackTool == ImmersiveTool.TRANSPORT_OPTIONS)
 
   /**
    * The stage tap's void outcome: the trigger was pressed while the ray pointed at NO object at all.
@@ -1997,9 +2253,13 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
    * transition still has exactly one owner. `source` is only there to tell the paths apart in a trace.
    */
   private fun onStageVoidTap() {
+    if (playbackTool == ImmersiveTool.TRANSPORT_OPTIONS) {
+      closePlaybackTool()
+      return
+    }
     val visible = ::immersiveWorkbenchHost.isInitialized && immersiveWorkbenchHost.state.visible
     Log.i(STAGE_TAP_TAG, "voidTap dismiss workbenchVisible=$visible")
-    if (visible) dismissWorkbenchFromCenterContent("voidTap")
+    if (visible && !inFrameMode) dismissWorkbenchFromCenterContent("voidTap")
   }
 
   /**
@@ -2066,9 +2326,21 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
    * was exactly that special case, and it is why a second stage tap could never close the workbench.
    */
   private fun onStagePrimaryAction() {
+    if (playbackTool == ImmersiveTool.TRANSPORT_OPTIONS) {
+      closePlaybackTool()
+      return
+    }
+    if (playbackTool == ImmersiveTool.FRAME_HIDDEN) {
+      showPlaybackTool(ImmersiveTool.FRAME)
+      return
+    }
     val wasPlaybackCanvas =
         ::immersivePlaybackCanvasHost.isInitialized &&
             immersivePlaybackCanvasHost.state.canvas == PlaybackCanvas.PLAYBACK
+    if (wasPlaybackCanvas && !transportOverlayState.visible) {
+      showTransportOverlay()
+      return
+    }
     dispatchPlaybackCanvas(PlaybackCanvasEvent.PrimaryStageAction)
     if (wasPlaybackCanvas) {
       // Closing: the transport panel goes with the workbench, exactly as it does on every other
@@ -2180,8 +2452,14 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
   }
 
   fun closeCenterContentFromNavigation() {
-    // UX: ContentNavigation Back closes the current center route before touching the wider Workbench canvas.
-    returnToPlaybackFromCenterContent()
+    val app = ViriViriApplication.appState
+    when {
+      playbackTool != null -> closePlaybackTool()
+      app.state.value.inputUi.visible -> app.inputController.hide()
+      app.state.value.accountOpen -> app.backFromAccountWorkspace()
+      app.state.value.profileOpen -> app.closeUserProfile()
+      else -> returnToPlaybackFromCenterContent()
+    }
   }
 
   /**
@@ -2216,6 +2494,12 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
     Log.d(WORKBENCH_TRACE_TAG, "applyPlaybackCanvasSlots slots=$visibleSlots")
     if (::immersiveWorkbenchHost.isInitialized) immersiveWorkbenchHost.applyCanvasSlots(visibleSlots)
     val appState = ViriViriApplication.appState
+    if (PanelSlot.TRANSPORT in visibleSlots) {
+      showTransportOverlay()
+    } else {
+      closePlaybackTool()
+      canvasHandler.removeCallbacks(hideIdleTransport)
+    }
     if (PanelSlot.BROWSE !in visibleSlots) appState.closeAccountWorkspace()
     if (PanelSlot.BROWSE !in visibleSlots && PanelSlot.TRANSPORT in visibleSlots && appState.state.value.selected != null && !appState.state.value.engagementOpen) {
       appState.openWorkbenchEmpty()
@@ -2289,6 +2573,7 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
   }
 
   private fun syncPlaybackVolumeLabel() {
+    volumeSliderValue = player.volume
     volumeButton.thenAccept { it.text = PlaybackVolumeControl.compactLabel(player.volume) }
   }
 
@@ -2328,142 +2613,89 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
   private fun curvatureLabel(curvature: PlaybackStageCurvature): String =
       curvature.radiusOrNull()?.let { "r=%.2f m".format(it) } ?: "flat"
 
-  /**
-   * Builds a playback-control menu with the application's dark popup theme.
-   *
-   * The Activities use a bare `android:Theme` (Theme.Transparent), so an unwrapped [PopupMenu]
-   * inherited the platform default (light) popup and clashed with the surrounding dark Compose
-   * panels. Wrapping only the context changes the popup's appearance: item order, item ids,
-   * checkable groups and click handling are all unchanged.
-   */
-  private fun darkPopupMenu(anchor: View): PopupMenu =
-      PopupMenu(ContextThemeWrapper(this, R.style.Theme_ViriViri_DarkPopup), anchor)
+  private fun transportAnchorX(anchor: View?): Float {
+    if (anchor == null || !::controllerView.isInitialized || controllerView.width <= 0 ||
+        anchor.rootView !== controllerView.rootView) return 0f
+    val origin = IntArray(2)
+    val target = IntArray(2)
+    controllerView.getLocationInWindow(origin)
+    anchor.getLocationInWindow(target)
+    val fraction = (target[0] - origin[0] + anchor.width / 2f) / controllerView.width
+    return (fraction.coerceIn(0f, 1f) - 0.5f) * 1.32f
+  }
 
-  /** Product settings moved off Context; debug actions stay behind the existing wrist entry. */
-  private fun showStageSettingsMenu(anchor: View, includeDebug: Boolean = false) {
-    val appState = ViriViriApplication.appState
-    val current = appState.state.value
-    darkPopupMenu(anchor).apply {
-      val ratios = menu.addSubMenu("显示比例")
-      PlaybackDisplayRatio.entries.forEachIndexed { index, ratio ->
-        ratios.add(1, 100 + index, index, ratio.label).isChecked = ratio == current.playbackDisplayRatio
+  private fun handlePlaybackMenuInput(direction: Int, confirm: Boolean) {
+    val menu = playbackOptions ?: return
+    val current = playbackOptionIndex ?: menu.selected.coerceAtLeast(0)
+    if (direction != 0) playbackOptionIndex = (current + direction).coerceIn(menu.labels.indices)
+    if (confirm) menu.choose(playbackOptionIndex ?: current)
+  }
+
+  private fun <T> showPlaybackOptions(
+      anchor: View, title: String, options: List<T>, selected: T?, label: (T) -> String, onSelect: (T) -> Unit,
+  ) {
+    if (options.isEmpty()) return
+    playbackOptionIndex = null
+    playbackOptions = ImmersiveOptionMenu(title, options.map(label), options.indexOf(selected)) { index ->
+      if (index in options.indices) {
+        closePlaybackTool()
+        onSelect(options[index])
       }
-      ratios.setGroupCheckable(1, true, true)
-      val sizes = menu.addSubMenu("画布大小")
-      PlaybackCanvasSize.entries.forEachIndexed { index, size ->
-        sizes.add(2, 200 + index, index, size.label).isChecked = size == current.playbackCanvasSize
-      }
-      sizes.setGroupCheckable(2, true, true)
-      menu.add(0, 300, 0, "重置舞台高度")
-      menu.add(0, 301, 1, "恢复平面")
-      if (includeDebug && BuildConfig.DEBUG) {
-        menu.add(0, 303, 3, "弹幕 Z：${stageDanmakuBaseLocalZ}")
-        menu.add(0, 304, 4, "合成顺序：${cycleBackdropOrderCandidateLabel()}")
-        menu.add(0, 305, 5, "舞台遮挡保护：$stagePrimaryActionOcclusionGuardEnabled")
-      }
-      setOnMenuItemClickListener { item ->
-        when {
-          item.itemId in 100 until 100 + PlaybackDisplayRatio.entries.size ->
-              appState.selectPlaybackDisplayRatio(PlaybackDisplayRatio.entries[item.itemId - 100])
-          item.itemId in 200 until 200 + PlaybackCanvasSize.entries.size ->
-              appState.selectPlaybackCanvasSize(PlaybackCanvasSize.entries[item.itemId - 200])
-          item.itemId == 300 -> resetStageYToDefault()
-          item.itemId == 301 -> resetPlaybackCurvatureToFlat()
-          item.itemId == 303 -> {
-            danmakuBaseLocalZIndex = (danmakuBaseLocalZIndex + 1) % DANMAKU_BASE_LOCAL_Z_CANDIDATES.size
-            playbackStageController.setDanmakuDepth(stageDanmakuBaseLocalZ)
-          }
-          item.itemId == 304 -> cycleBackdropOrderCandidate()
-          item.itemId == 305 -> toggleStagePrimaryActionOcclusionGuard()
-          else -> return@setOnMenuItemClickListener false
-        }
-        true
-      }
-      show()
     }
+    showPlaybackTool(ImmersiveTool.TRANSPORT_OPTIONS, anchor)
+  }
+
+  private fun showStageSettingsMenu(anchor: View, includeDebug: Boolean = false) {
+    val actions = linkedMapOf<String, () -> Unit>(
+        "空降" to ::openImmersiveSeek,
+        "显示比例" to { showPlaybackDisplayRatioMenu(anchor) },
+        "画布大小" to { showPlaybackCanvasSizeMenu(anchor) },
+        "重置舞台高度" to ::resetStageYToDefault,
+        "恢复平面" to ::resetPlaybackCurvatureToFlat,
+    )
+    if (includeDebug && BuildConfig.DEBUG) {
+      actions["弹幕 Z：" + stageDanmakuBaseLocalZ] = {
+        danmakuBaseLocalZIndex = (danmakuBaseLocalZIndex + 1) % DANMAKU_BASE_LOCAL_Z_CANDIDATES.size
+        playbackStageController.setDanmakuDepth(stageDanmakuBaseLocalZ)
+      }
+      actions["合成顺序：" + cycleBackdropOrderCandidateLabel()] = { cycleBackdropOrderCandidate() }
+      actions["舞台遮挡保护：" + stagePrimaryActionOcclusionGuardEnabled] = { toggleStagePrimaryActionOcclusionGuard() }
+    }
+    showPlaybackOptions(anchor, "播放设置", actions.keys.toList(), null, { it }) { actions.getValue(it)() }
   }
 
   private fun showPlaybackDisplayRatioMenu(anchor: View) {
-    darkPopupMenu(anchor).apply {
-      menu.setGroupCheckable(0, true, true)
-      val selectedRatio = ViriViriApplication.appState.state.value.playbackDisplayRatio
-      PlaybackDisplayRatio.entries.forEachIndexed { index, displayRatio ->
-        menu.add(0, index, index, displayRatio.label).isChecked = displayRatio == selectedRatio
-      }
-      setOnMenuItemClickListener { item ->
-        val displayRatio = PlaybackDisplayRatio.entries.getOrNull(item.itemId)
-            ?: return@setOnMenuItemClickListener false
-        ViriViriApplication.appState.selectPlaybackDisplayRatio(displayRatio)
-        true
-      }
-      show()
-    }
+    val app = ViriViriApplication.appState
+    showPlaybackOptions(anchor, "显示比例", PlaybackDisplayRatio.entries, app.state.value.playbackDisplayRatio,
+        { it.label }, app::selectPlaybackDisplayRatio)
   }
 
   private fun showPlaybackCanvasSizeMenu(anchor: View) {
-    darkPopupMenu(anchor).apply {
-      menu.setGroupCheckable(0, true, true)
-      val selectedSize = ViriViriApplication.appState.state.value.playbackCanvasSize
-      PlaybackCanvasSize.entries.forEachIndexed { index, canvasSize ->
-        menu.add(0, index, index, canvasSize.label).isChecked = canvasSize == selectedSize
-      }
-      setOnMenuItemClickListener { item ->
-        val canvasSize = PlaybackCanvasSize.entries.getOrNull(item.itemId)
-            ?: return@setOnMenuItemClickListener false
-        ViriViriApplication.appState.selectPlaybackCanvasSize(canvasSize)
-        true
-      }
-      show()
-    }
+    val app = ViriViriApplication.appState
+    showPlaybackOptions(anchor, "画布大小", PlaybackCanvasSize.entries, app.state.value.playbackCanvasSize,
+        { it.label }, app::selectPlaybackCanvasSize)
   }
 
   private fun showPlaybackQualityMenu(anchor: View) {
-    darkPopupMenu(anchor).apply {
-      menu.setGroupCheckable(0, true, true)
-      val selectedQuality = ViriViriApplication.appState.state.value.playbackQuality
-      PlaybackQuality.entries.forEachIndexed { index, quality ->
-        menu.add(0, index, index, quality.label).isChecked = quality == selectedQuality
-      }
-      setOnMenuItemClickListener { item ->
-        val quality = PlaybackQuality.entries.getOrNull(item.itemId)
-            ?: return@setOnMenuItemClickListener false
-        ViriViriApplication.appState.selectPlaybackQuality(quality)
-        true
-      }
-      show()
-    }
+    val app = ViriViriApplication.appState
+    showPlaybackOptions(anchor, "清晰度", PlaybackQuality.entries, app.state.value.playbackQuality,
+        { it.label }, app::selectPlaybackQuality)
   }
 
   private fun showPlaybackVolumeMenu(anchor: View) {
-    darkPopupMenu(anchor).apply {
-      menu.setGroupCheckable(0, true, true)
-      PlaybackVolumeControl.supportedVolumes.forEachIndexed { index, volume ->
-        menu.add(0, index, index, PlaybackVolumeControl.label(volume)).isChecked =
-            volume == PlaybackVolumeControl.normalizedForDisplay(player.volume)
-      }
-      setOnMenuItemClickListener { item: MenuItem ->
-        val volume = PlaybackVolumeControl.supportedVolumes.getOrNull(item.itemId)
-            ?: return@setOnMenuItemClickListener false
-        player.volume = volume
-        true
-      }
-      show()
+    if (playbackTool == ImmersiveTool.TRANSPORT_OPTIONS && playbackOptions == null) {
+      closePlaybackTool()
+      return
     }
+    playbackOptions = null
+    playbackOptionIndex = null
+    volumeSliderValue = player.volume
+    showPlaybackTool(ImmersiveTool.TRANSPORT_OPTIONS, anchor)
   }
 
   private fun showSpatialVideoAspectTargetMenu(anchor: View) {
-    darkPopupMenu(anchor).apply {
-      SpatialVideoAspectProbeTarget.entries.forEachIndexed { index, target ->
-        menu.add(0, index, index, target.label).isChecked = target == spatialVideoAspectProbeState.pendingTarget
-      }
-      menu.setGroupCheckable(0, true, true)
-      setOnMenuItemClickListener { item ->
-        val target = SpatialVideoAspectProbeTarget.entries.getOrNull(item.itemId)
-            ?: return@setOnMenuItemClickListener false
-        spatialVideoAspectProbeState = SpatialVideoAspectProbeReducer.selectTarget(spatialVideoAspectProbeState, target)
-            true
-      }
-      show()
+    showPlaybackOptions(anchor, "画面调试目标", SpatialVideoAspectProbeTarget.entries, spatialVideoAspectProbeState.pendingTarget, { it.label }) {
+      spatialVideoAspectProbeState = SpatialVideoAspectProbeReducer.selectTarget(spatialVideoAspectProbeState, it)
     }
   }
 
@@ -2519,18 +2751,11 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
   }
 
   private fun showPlaybackSpeedMenu(anchor: View) {
-    darkPopupMenu(anchor).apply {
-      menu.setGroupCheckable(0, true, true)
-      PlaybackSpeedControl.supportedSpeeds.forEachIndexed { index, speed ->
-        menu.add(0, index, index, PlaybackSpeedControl.label(speed)).isChecked =
-            speed == PlaybackSpeedControl.normalizedForDisplay(player.playbackParameters.speed)
-      }
-      setOnMenuItemClickListener { item: MenuItem ->
-        val speed = PlaybackSpeedControl.supportedSpeeds.getOrNull(item.itemId) ?: return@setOnMenuItemClickListener false
-        player.playbackParameters = player.playbackParameters.withSpeed(speed)
-        true
-      }
-      show()
+    val speeds = PlaybackSpeedControl.supportedSpeeds
+    val options: List<Float?> = listOf(null) + speeds
+    showPlaybackOptions(anchor, "倍速", options, PlaybackSpeedControl.normalizedForDisplay(player.playbackParameters.speed),
+        { speed -> speed?.let(PlaybackSpeedControl::label) ?: "盯帧" }) {
+      if (it == null) openImmersiveFrame() else player.playbackParameters = player.playbackParameters.withSpeed(it)
     }
   }
 
@@ -2550,7 +2775,9 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
       resetControllerFadeOutTimer()
     } else {
       brightenLights()
-      animateControllerVisibility(true)
+      canvasHandler.removeCallbacks(hideIdleTransport)
+      if (::immersivePlaybackCanvasHost.isInitialized &&
+          immersivePlaybackCanvasHost.state.canvas != PlaybackCanvas.QUIET_WATCH) animateControllerVisibility(true)
       if (::immersivePlaybackCanvasHost.isInitialized) immersivePlaybackCanvasHost.applyCurrentState()
     }
   }

@@ -37,7 +37,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.distinctUntilChanged
 
 @Composable
-internal fun EngagementScreen(app: ViriViriAppState, palette: CinemaPalette) {
+internal fun EngagementScreen(app: ViriViriAppState, palette: CinemaPalette, inline: Boolean = false) {
   val controller = app.engagement
   if (!app.supports(PlatformFeature.LEGACY_INTERACTIONS) || controller == null) {
     Text("当前平台不支持评论互动")
@@ -120,11 +120,11 @@ internal fun EngagementScreen(app: ViriViriAppState, palette: CinemaPalette) {
       }
     }
     // Consume Back while restoring too, so the retained Viewer cannot navigate underneath the overlay.
-    HostBackHandler(onBack = close)
+    if (!inline || s.root != null || app.imageViewer.state.collectAsState().value.source != null) HostBackHandler(onBack = close)
     Surface(color = style.surface, modifier = Modifier.fillMaxSize()) {
       Column(Modifier.fillMaxSize().padding(12.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-          PanelIconButton(Icons.AutoMirrored.Filled.ArrowBack, if (s.root != null) "返回全部评论" else "返回详情", style, showTooltip = false, onClick = close)
+          if (!inline || s.root != null) PanelIconButton(Icons.AutoMirrored.Filled.ArrowBack, if (s.root != null) "返回全部评论" else "返回详情", style, showTooltip = false, onClick = close)
           Text(if (s.root != null) "楼中楼" else "评论", color = style.text, modifier = Modifier.weight(1f))
           PanelIconButton(Icons.Filled.Refresh, "刷新评论", style, enabled = active != null && s.busy.isEmpty(),
               onClick = { action { handle.dismiss(); composerExpanded = false; controller.refresh(it) } })

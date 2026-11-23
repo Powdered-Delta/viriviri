@@ -2,6 +2,7 @@ package com.m0e_n00b.viriviri
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,7 +16,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.CircularProgressIndicator
+import androidx.compose.material.Icon
+import androidx.compose.material.IconButton
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.Surface
 import androidx.compose.material.Text
 import androidx.compose.material.TextButton
@@ -32,7 +39,10 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -46,16 +56,36 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 
 @Composable
-internal fun UserAvatar(appState: ViriViriAppState, url: String?, name: String?, palette: CinemaPalette,
-    modifier: Modifier = Modifier.size(48.dp)) {
-  val images by appState.avatars.states.collectAsState()
-  val normalized = normalizedThumbnailUrl(url)
-  val image = images[normalized]
-  var attempt by remember(normalized) { mutableStateOf(0) }
-  DisposableEffect(normalized, attempt) {
-    val release = appState.avatars.acquire(normalized)
+private fun avatarImage(app: ViriViriAppState, normalizedUrl: String?, retryAttempt: Int = 0): ThumbnailState? {
+  val images by app.avatars.states.collectAsState()
+  DisposableEffect(normalizedUrl, retryAttempt) {
+    val release = app.avatars.acquire(normalizedUrl)
     onDispose { release() }
   }
+  return images[normalizedUrl]
+}
+
+@Composable
+internal fun AccountAvatarButton(app: ViriViriAppState, tint: Color, onClick: () -> Unit) {
+  val account = app.accountController?.state?.collectAsState()?.value?.account
+  val image = avatarImage(app, normalizedThumbnailUrl(account?.avatarUrl))
+  IconButton(onClick = onClick, modifier = Modifier.size(48.dp).semantics { contentDescription = "我的主页" }) {
+    if (account != null && image is ThumbnailState.Ready) {
+      Image(image.bitmap.asImageBitmap(), null,
+          Modifier.size(30.dp).clip(CircleShape).border(1.dp, tint.copy(alpha = 0.85f), CircleShape),
+          contentScale = ContentScale.Crop)
+    } else {
+      Icon(Icons.Default.Person, null, tint = tint, modifier = Modifier.size(24.dp))
+    }
+  }
+}
+
+@Composable
+internal fun UserAvatar(appState: ViriViriAppState, url: String?, name: String?, palette: CinemaPalette,
+    modifier: Modifier = Modifier.size(48.dp)) {
+  val normalized = normalizedThumbnailUrl(url)
+  var attempt by remember(normalized) { mutableStateOf(0) }
+  val image = avatarImage(appState, normalized, attempt)
   val style = WorkbenchPanelStyle.fromPalette(palette)
   Box(modifier.clip(CircleShape).background(style.surface).clickable(enabled = image == ThumbnailState.Failed) {
     appState.avatars.retry(normalized)
@@ -129,7 +159,7 @@ internal fun CreatorProfileEntry(appState: ViriViriAppState, palette: CinemaPale
 
 @Composable
 internal fun UserProfileScreen(appState: ViriViriAppState, palette: CinemaPalette,
-    onVideoSelected: (() -> Unit)? = null) {
+    onVideoSelected: (() -> Unit)? = null, nativeActions: (@Composable () -> Unit)? = null, onOpenHistory: (() -> Unit)? = null) {
   if (!appState.supports(PlatformFeature.CREATOR_PROFILES)) {
     Text("当前平台不支持作者主页")
     return
@@ -137,6 +167,7 @@ internal fun UserProfileScreen(appState: ViriViriAppState, palette: CinemaPalett
   val state by appState.userProfiles.state.collectAsState()
   val account = appState.accountController?.state?.collectAsState()?.value
   val legacyUid = state.creator?.let(appState::legacyCreatorUid)
+  val ownerAccount = account?.account?.takeIf { it.uid == legacyUid }
   val style = WorkbenchPanelStyle.fromPalette(palette)
   val lifecycle = LocalLifecycleOwner.current.lifecycle
   val identity = state.identity
@@ -187,22 +218,26 @@ internal fun UserProfileScreen(appState: ViriViriAppState, palette: CinemaPalett
       if (currentView != null && appState.userProfiles.isCurrentView(currentView)) {
         appState.userProfiles.saveScroll(currentView,
             ListScrollPosition(list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset))
-        appState.closeUserProfile()
       }
+      if (appState.userProfiles.state.value.identity == identity) appState.closeUserProfile()
     }
-    HostBackHandler(enabled = currentView != null, onBack = close)
+    HostBackHandler(onBack = close)
     Surface(color = style.surface, modifier = Modifier.fillMaxSize()) {
-      Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+      Column(Modifier.fillMaxSize().padding(if (nativeActions == null) 16.dp else 0.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-          TextButton(onClick = close) { Text("返回", color = style.text) }
-          Text("用户主页", color = style.text, fontWeight = FontWeight.Bold)
-          if (legacyUid != null && account?.account?.uid == legacyUid) TextButton(onClick = {
+          PanelIconButton(Icons.AutoMirrored.Filled.ArrowBack, "返回", style, showTooltip = false, onClick = close)
+          Text(if (nativeActions == null) "用户主页" else if (ownerAccount != null) "我的主页" else "UP 主资料", modifier = Modifier.weight(1f), color = style.text, fontWeight = FontWeight.Bold)
+          if (ownerAccount != null && onOpenHistory != null) {
+            PancakeIcon(Icons.Default.History, "观看历史", onClick = onOpenHistory)
+          }
+          if (ownerAccount != null) TextButton(onClick = {
             if (currentView != null && appState.userProfiles.isCurrentView(currentView)) {
               appState.userProfiles.saveScroll(currentView,
                   ListScrollPosition(list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset))
-              appState.openAccountWorkspace()
+              if (nativeActions != null) appState.manageOwnProfile(ownerAccount.uid) else appState.openAccountWorkspace()
             }
           }) { Text("账号管理", color = style.text) }
+          nativeActions?.invoke()
         }
         LazyColumn(state = list, modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
           item(key = "profile") {
@@ -211,18 +246,28 @@ internal fun UserProfileScreen(appState: ViriViriAppState, palette: CinemaPalett
                 UserAvatar(appState, state.profile?.avatarUrl, state.profile?.name, palette, Modifier.size(72.dp))
                 Column {
                   Text(state.profile?.name ?: "用户 ${state.creator?.creatorId.orEmpty()}", color = style.text, fontWeight = FontWeight.Bold)
-                  Text("ID ${state.creator?.creatorId.orEmpty()}", color = style.secondaryText)
-                  state.profile?.level?.let { Text("等级 $it", color = style.secondaryText) }
+                  Text("${if (legacyUid != null) "UID" else "ID"} ${state.creator?.creatorId.orEmpty()}", color = style.secondaryText)
                 }
               }
-              if (legacyUid != null) FollowButton(appState, legacyUid, palette) {
+              val badges = listOfNotNull(state.profile?.level?.let { "等级 $it" },
+                  state.profile?.membershipLabel ?: ownerAccount?.takeIf { it.vip }?.let { "大会员" })
+              if (badges.isNotEmpty()) Text(badges.joinToString(" · "), color = style.secondaryText)
+              if (ownerAccount != null && nativeActions != null) {
+                val privateStats = listOfNotNull(
+                    ownerAccount.coins?.let { "硬币 " + java.math.BigDecimal.valueOf(it).stripTrailingZeros().toPlainString() },
+                    ownerAccount.experience?.let { "经验 $it" + (ownerAccount.nextLevelExperience?.let { next -> " / $next" } ?: "") })
+                if (privateStats.isNotEmpty()) Text(privateStats.joinToString(" · "), color = style.text)
+              }
+              if (legacyUid != null && ownerAccount == null) FollowButton(appState, legacyUid, palette) {
                 val current = appState.state.value
                 current.profileOpen && !current.accountOpen && !current.engagementOpen &&
                     appState.userProfiles.state.value.identity == identity && appState.userProfiles.state.value.creator == state.creator
               }
               state.profile?.biography?.let { Text(it, color = style.text) }
-              state.profile?.verification?.let { Text(it, color = style.secondaryText) }
-              val stats = listOfNotNull(state.profile?.followers?.let { "粉丝 $it" }, state.profile?.uploadCount?.let { "投稿 $it" })
+              state.profile?.verification?.let { Text("认证 · $it", color = style.secondaryText) }
+              val stats = listOfNotNull(
+                  state.profile?.followingCount?.let { "关注 $it" }, state.profile?.followers?.let { "粉丝 $it" },
+                  state.profile?.receivedLikes?.let { "获赞 $it" }, state.profile?.uploadCount?.let { "投稿 $it" })
               if (stats.isNotEmpty()) Text(stats.joinToString(" · "), color = style.secondaryText)
               if (state.loadingProfile) Text("正在加载资料…", color = style.secondaryText)
               state.profileError?.let {

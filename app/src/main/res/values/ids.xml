@@ -14,4 +14,5 @@
   <item type="id" name="grab_bar_panel" />
   <item type="id" name="workbench_root" />
   <item type="id" name="image_viewer_panel" />
+    <item name="immersive_playback_tools" type="id" />
 </resources>

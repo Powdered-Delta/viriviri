@@ -10,7 +10,9 @@ internal data class ImmersiveTransportOverlayState(
 
 /** Pure visibility and stage-primary-click policy for the existing transport panel. */
 internal object ImmersiveTransportOverlayPolicy {
-  fun shouldScheduleIdleFade(isActuallyPlaying: Boolean): Boolean = isActuallyPlaying
+  fun shouldScheduleIdleFade(
+      isActuallyPlaying: Boolean, menuOpen: Boolean = false, dragging: Boolean = false,
+  ): Boolean = isActuallyPlaying && !menuOpen && !dragging
 
   fun primaryAction(): ImmersiveTransportPrimaryAction =
       ImmersiveTransportPrimaryAction.REVEAL_TRANSPORT

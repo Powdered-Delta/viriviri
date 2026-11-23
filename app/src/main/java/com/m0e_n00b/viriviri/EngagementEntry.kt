@@ -31,7 +31,8 @@ import com.m0e_n00b.spatialworkbench.core.CinemaPalette
 /** Video-context controls shared by Viewer and the existing detail rail. No route or Surface. */
 @Composable
 internal fun EngagementEntry(app: ViriViriAppState, palette: CinemaPalette,
-    onOpen: ((EngagementIdentity, EngagementMode) -> Unit)? = null, includeComments: Boolean = true) {
+    onOpen: ((EngagementIdentity, EngagementMode) -> Unit)? = null, includeComments: Boolean = true,
+    besideComments: Boolean = false, coinModal: Boolean = false) {
   if (!app.supports(PlatformFeature.LEGACY_INTERACTIONS)) return
   val controller = app.engagement ?: return
   val s by controller.state.collectAsState()
@@ -41,23 +42,23 @@ internal fun EngagementEntry(app: ViriViriAppState, palette: CinemaPalette,
   val style = WorkbenchPanelStyle.fromPalette(palette)
   val id = s.identity
   val mediaIdentity = ui.selected?.identity
-  val allowed = mediaIdentity != null && !ui.engagementOpen && !ui.accountOpen && !ui.profileOpen && app.currentLegacyMedia(id?.videoId) == mediaIdentity
+  val allowed = mediaIdentity != null && (besideComments || !ui.engagementOpen) && !ui.accountOpen && !ui.profileOpen && app.currentLegacyMedia(id?.videoId) == mediaIdentity
   key(id, mediaIdentity) {
     var sheet by remember { mutableStateOf<EngagementMode?>(null) }
     var amount by remember { mutableStateOf(1) }
     var withLike by remember { mutableStateOf(false) }
     var recovery by remember { mutableStateOf(false) }
     var lease by remember { mutableStateOf<EngagementView?>(null) }
-    DisposableEffect(id, mediaIdentity, lifecycle, allowed) {
+    DisposableEffect(id, mediaIdentity, lifecycle, allowed, ui.engagementOpen) {
       fun release() { lease?.let(controller::release); lease = null; sheet = null; recovery = false }
       fun sync() {
         if (allowed && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-          if (lease == null && id != null) lease = controller.claimEntry(id) {
+          if (lease == null && id != null) lease = controller.claimEntry(id, besideComments) {
             // Re-read on every admission, including protocol preflight on the IO thread.
             // Do not wait for recomposition or the asynchronous identity binder to revoke old callbacks.
             val current = app.state.value
             lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && current.selected?.identity == mediaIdentity && app.currentLegacyMedia(id.videoId) == mediaIdentity &&
-                !current.engagementOpen && !current.accountOpen && !current.profileOpen
+                (besideComments || !current.engagementOpen) && !current.accountOpen && !current.profileOpen
           }
         } else release()
       }
@@ -96,7 +97,7 @@ internal fun EngagementEntry(app: ViriViriAppState, palette: CinemaPalette,
             if (s.relation?.favorite == true) "已收藏" else "收藏", s.relation?.favorite == true,
             "favorite" in s.busy, idle, style, Modifier.weight(1f)) { choose(EngagementMode.FAVORITES) }
         if (includeComments) EngagementIcon(Icons.AutoMirrored.Outlined.Comment, "评论", false, false, active, style, Modifier.weight(1f)) {
-          act { value -> if (onOpen != null) onOpen(value.identity, EngagementMode.COMMENTS) else app.openEngagement(value.identity, EngagementMode.COMMENTS) }
+          act { value -> if (onOpen != null) onOpen(value.identity, EngagementMode.COMMENTS) else if (!ui.engagementOpen) app.openEngagement(value.identity, EngagementMode.COMMENTS) }
         }
       }
       if (id == null) {
@@ -105,7 +106,7 @@ internal fun EngagementEntry(app: ViriViriAppState, palette: CinemaPalette,
         if (!loading && ui.selected != null) TextButton(onClick = {
           val current = app.state.value
           if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && current.selected?.identity == ui.selected?.identity &&
-              !current.engagementOpen && !current.accountOpen && !current.profileOpen) app.retryVideoContext()
+              (besideComments || !current.engagementOpen) && !current.accountOpen && !current.profileOpen) app.retryVideoContext()
         }) { Text("重试视频详情", color = style.text) }
       }
       if (s.relationLoading && s.busy.isEmpty()) Text("正在同步互动状态…", color = style.secondaryText)
@@ -114,8 +115,12 @@ internal fun EngagementEntry(app: ViriViriAppState, palette: CinemaPalette,
         Text(s.relationError ?: "上次操作仍未确认，请稍后同步；不会重复提交。", color = style.secondaryText)
         TextButton(enabled = idle, onClick = { act(controller::refreshEntry) }) { Text("重试同步", color = style.text) }
       }
-      if (sheet != null) Surface(color = style.surface, modifier = Modifier.fillMaxWidth().border(1.dp, style.border)) {
-        Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+      val dismissSheet = { sheet = null; recovery = false }
+      val showCoinDialog = coinModal && sheet == EngagementMode.COINS
+      val sheetContent: @Composable () -> Unit = {
+        Column(Modifier.padding(if (showCoinDialog) 16.dp else 8.dp)
+            .then(if (showCoinDialog) Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()) else Modifier),
+            verticalArrangement = Arrangement.spacedBy(4.dp)) {
           Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text(if (sheet == EngagementMode.COINS) "投币" else "选择收藏夹", color = style.text, modifier = Modifier.weight(1f))
             if (sheet == EngagementMode.FAVORITES) {
@@ -130,6 +135,14 @@ internal fun EngagementEntry(app: ViriViriAppState, palette: CinemaPalette,
             val maximum = if (known && s.coinLimit != null) (s.coinLimit!! - s.relation!!.coins).coerceIn(0, 2) else 0
             LaunchedEffect(maximum) { if (maximum > 0) amount = amount.coerceIn(1, maximum) }
             Text("投币不可撤销。", color = style.secondaryText)
+            if (showCoinDialog) {
+              s.message?.let { Text(it, color = style.text) }
+              s.relationError?.let { error ->
+                Text(error, color = style.secondaryText)
+                TextButton(enabled = idle, onClick = { act(controller::refreshEntry) }) { Text("重试同步", color = style.text) }
+              }
+              if ("coin" in s.busy) Text("正在投币…", color = style.secondaryText)
+            }
             when {
               "coin" in s.unknown -> {
                 Text("上次投币可能已经到账，已暂停再次投币。", color = style.text)
@@ -186,6 +199,16 @@ internal fun EngagementEntry(app: ViriViriAppState, palette: CinemaPalette,
             }
           }
         }
+      }
+      if (showCoinDialog) {
+        androidx.compose.ui.window.Dialog(onDismissRequest = dismissSheet,
+            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+          Surface(color = style.surface, modifier = Modifier.widthIn(max = 400.dp).fillMaxWidth(0.86f),
+              shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp), elevation = 8.dp,
+              content = sheetContent)
+        }
+      } else if (sheet != null) {
+        Surface(color = style.surface, modifier = Modifier.fillMaxWidth().border(1.dp, style.border), content = sheetContent)
       }
     }
   }

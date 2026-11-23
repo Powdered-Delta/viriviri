@@ -134,13 +134,15 @@ fun RecommendationContent(
     onVideoSelected: (() -> Unit)? = null,
     onDismissWorkbench: (() -> Unit)? = null,
     pancakeViewer: (@Composable () -> Unit)? = null,
+    profileActions: (@Composable () -> Unit)? = null,
+    onOpenHistory: (() -> Unit)? = null,
     listActions: (@Composable () -> Unit)? = null,
 ) {
   Box(modifier = Modifier.fillMaxSize()) {
-    // Immersive comments live in the left rail. Only the 2D viewer owns this overlay.
-    val commentsHere = state.engagementOpen && showViewerContent
+    // Native 2D renders comments in its detail rail.
+    val commentsHere = state.engagementOpen && showViewerContent && pancakeViewer == null
     // Retain the 2D decoder output while account or profile UI covers it.
-    if ((!state.accountOpen && !state.profileOpen && !commentsHere) || (showPlayer && showViewerContent && state.destination == ViriViriDestination.VIEWER)) {
+    if ((!state.accountOpen && !commentsHere) || (showPlayer && showViewerContent && state.destination == ViriViriDestination.VIEWER)) {
       when (state.destination) {
         ViriViriDestination.RECOMMENDATIONS ->
             CenterContentWorkspace(
@@ -170,11 +172,13 @@ fun RecommendationContent(
       EngagementScreen(appState, palette)
     }
     if (state.profileOpen) {
-      UserProfileScreen(appState, palette, onVideoSelected)
+      Box(Modifier.fillMaxSize().clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) {}) {
+        UserProfileScreen(appState, palette, onVideoSelected, profileActions, onOpenHistory)
+      }
     }
     if (state.accountOpen) {
       Box(Modifier.fillMaxSize().clickable { }) {
-        AccountScreen(appState, palette, appState::closeAccountWorkspace)
+        AccountScreen(appState, palette, appState::backFromAccountWorkspace, profileActions)
       }
     }
     TransientMessageHost(
@@ -239,7 +243,9 @@ private fun CenterContentWorkspace(
   var isGridView by rememberSaveable { mutableStateOf(true) }
   var recommendationFilter by remember { mutableStateOf(VideoListFilterState()) }
   val filterState = if (state.isShowingSearchResults) state.searchOptions else recommendationFilter
-  var moreFiltersExpanded by rememberSaveable { mutableStateOf(false) }
+  val searchCategory = state.searchWorkspace.category
+  val showCategoryTabs = route == SearchWorkspaceRoute.SEARCH_RESULTS && appState.supportsSearchCategories
+  var moreFiltersExpanded by rememberSaveable(searchCategory) { mutableStateOf(false) }
   val coroutineScope = rememberCoroutineScope()
   fun applyFilter(next: VideoListFilterState) {
     if (state.isShowingSearchResults) appState.submitSearch(next) else recommendationFilter = next
@@ -271,8 +277,8 @@ private fun CenterContentWorkspace(
         }
   }
   // Fresh searches save a zero offset. Returning to existing results uses their saved offset.
-  LaunchedEffect(route) {
-    if (route == SearchWorkspaceRoute.SEARCH_RESULTS) {
+  LaunchedEffect(route, searchCategory, filterState) {
+    if (route == SearchWorkspaceRoute.SEARCH_RESULTS && searchCategory.hasVideoFilters) {
       val itemCount = snapshotFlow { if (isGridView) gridState.layoutInfo.totalItemsCount else listState.layoutInfo.totalItemsCount }
           .first { it > 0 }
       val index = savedScrollPosition.firstVisibleItemIndex.coerceAtMost(itemCount - 1)
@@ -293,6 +299,24 @@ private fun CenterContentWorkspace(
               .padding(16.dp),
       verticalArrangement = Arrangement.spacedBy(8.dp),
   ) {
+    // Page headers own Back and the query. Host-wide actions stay at the trailing edge.
+    if (route == SearchWorkspaceRoute.SEARCH_EMPTY || route == SearchWorkspaceRoute.SEARCH_RESULTS) {
+      Surface(color = panelStyle.surface, shape = RoundedCornerShape(6.dp), modifier = Modifier.fillMaxWidth()) {
+        CenterWorkspaceHeader(
+            nativeActions = listActions,
+            state = state,
+            route = route,
+            appState = appState,
+            style = panelStyle,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+        )
+      }
+    } else if (route == SearchWorkspaceRoute.RECOMMENDATIONS && listActions != null) {
+      Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text("首页", color = panelStyle.text, modifier = Modifier.weight(1f))
+        listActions()
+      }
+    }
     when (route) {
       SearchWorkspaceRoute.WORKBENCH_EMPTY ->
           Surface(
@@ -323,14 +347,22 @@ private fun CenterContentWorkspace(
               shape = RoundedCornerShape(6.dp),
               modifier = Modifier.fillMaxWidth(),
           ) {
-            Row(verticalAlignment = Alignment.Top) {
-              VideoListFilterBar(
+            Column {
+              if (showCategoryTabs) SearchCategoryTabs(appState, searchCategory, panelStyle)
+              if (route == SearchWorkspaceRoute.SEARCH_RESULTS && !searchCategory.hasVideoFilters) {
+                SearchCategoryFilters(appState, searchCategory, moreFiltersExpanded,
+                    { moreFiltersExpanded = !moreFiltersExpanded }, panelStyle, Modifier.fillMaxWidth())
+              } else VideoListFilterBar(
                   state = filterState,
                   isGridView = isGridView,
                   moreExpanded = moreFiltersExpanded,
                   style = panelStyle,
                   onSortChanged = { applyFilter(filterState.copy(sort = it)) },
-                  onDateChanged = { applyFilter(filterState.copy(date = it)) },
+                  onDateChanged = { applyFilter(filterState.copy(date = it, fromDay = null, throughDay = null)) },
+                  searchResults = showCategoryTabs,
+                  onDateRange = if (showCategoryTabs) { from, through ->
+                    applyFilter(filterState.copy(date = VideoListDateFilter.ANY, fromDay = from, throughDay = through))
+                  } else null,
                   onDurationChanged = { applyFilter(filterState.copy(duration = it)) },
                   onToggleMore = { moreFiltersExpanded = !moreFiltersExpanded },
                   onToggleLayout = { isGridView = !isGridView },
@@ -348,35 +380,21 @@ private fun CenterContentWorkspace(
                       coroutineScope.launch { listState.animateScrollToItem(0) }
                     }
                   },
-                  // UX: search results keep the filter bar but gain a back control that
-                  // returns to the search-empty discovery surface without leaving Browse.
-                  onBack = if (route == SearchWorkspaceRoute.SEARCH_RESULTS) appState::returnToSearchEmpty else null,
-                  modifier = Modifier.weight(1f).padding(horizontal = 8.dp, vertical = 4.dp),
+                  modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
               )
-              listActions?.invoke()
+              if (showCategoryTabs && searchCategory == SearchCategory.ALL) CombinedSearchSuggestions(appState, panelStyle)
             }
           }
-      SearchWorkspaceRoute.SEARCH_EMPTY ->
-          Surface(
-              color = panelStyle.surface,
-              shape = RoundedCornerShape(6.dp),
-              modifier = Modifier.fillMaxWidth(),
-          ) {
-            CenterWorkspaceHeader(
-                state = state,
-                route = route,
-                appState = appState,
-                style = panelStyle,
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-            )
-          }
+      SearchWorkspaceRoute.SEARCH_EMPTY -> Unit
     }
     when (route) {
       SearchWorkspaceRoute.WORKBENCH_EMPTY -> Unit
       SearchWorkspaceRoute.RECOMMENDATIONS,
       SearchWorkspaceRoute.SEARCH_RESULTS ->
           Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-            VideoListPanel(
+            if (showCategoryTabs && !searchCategory.hasVideoFilters) {
+              CategorySearchResults(appState, panelStyle, Modifier.fillMaxSize())
+            } else VideoListPanel(
                 state = state,
                 thumbnailStates = thumbnailStates,
                 isGridView = isGridView,
@@ -388,7 +406,7 @@ private fun CenterContentWorkspace(
                 onToggleLayout = { isGridView = !isGridView },
                 onRetryPagination = {
                   if (state.nextCursor != null) appState.loadNextPage(retryFailed = true)
-                  else if (state.isShowingSearchResults) appState.submitSearch()
+                  else if (state.isShowingSearchResults) appState.submitSearch(filterState)
                   else appState.refreshRecommendations()
                 },
                 localFilter = if (route == SearchWorkspaceRoute.RECOMMENDATIONS) filterState else null,
@@ -421,6 +439,7 @@ private fun CenterContentWorkspace(
 
 @Composable
 private fun CenterWorkspaceHeader(
+    nativeActions: (@Composable () -> Unit)?,
     state: ViriViriUiState,
     route: SearchWorkspaceRoute,
     appState: ViriViriAppState,
@@ -462,7 +481,9 @@ private fun CenterWorkspaceHeader(
             }
           }
         }
-        Icon(Icons.Default.Search, contentDescription = null, tint = style.secondaryText)
+        val back = if (route == SearchWorkspaceRoute.SEARCH_RESULTS) appState::returnToSearchEmpty else appState::closeSearchWorkspace
+        PanelIconButton(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.nav_back), style,
+            showTooltip = false, onClick = back)
         Surface(
             color = style.surface,
             shape = RoundedCornerShape(20.dp),
@@ -505,16 +526,7 @@ private fun CenterWorkspaceHeader(
         IconButton(onClick = {}, enabled = false) {
           Icon(Icons.Default.Mic, contentDescription = stringResource(R.string.search_voice), tint = style.secondaryText)
         }
-        IconButton(
-            onClick =
-                if (route == SearchWorkspaceRoute.SEARCH_RESULTS) {
-                  appState::returnToSearchEmpty
-                } else {
-                  appState::closeSearchWorkspace
-                }
-        ) {
-          Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.nav_back), tint = style.secondaryText)
-        }
+        nativeActions?.invoke()
       }
     }
   }

@@ -133,8 +133,8 @@ internal class EngagementController(private val scope: CoroutineScope,
       if (visible && current(id) && admitted()) EngagementView(id, ++leaseId, state.value.window, state.value.mode).also {
         viewAdmission = admitted; view = it
       } else null
-  fun claimEntry(id: EngagementIdentity, admitted: () -> Boolean): EngagementView? =
-      if (!visible && current(id) && admitted()) EngagementView(id, ++leaseId, state.value.window, EngagementMode.OVERVIEW).also {
+  fun claimEntry(id: EngagementIdentity, besideComments: Boolean = false, admitted: () -> Boolean): EngagementView? =
+      if ((!visible || besideComments) && current(id) && admitted()) EngagementView(id, ++leaseId, state.value.window, EngagementMode.OVERVIEW).also {
         entryAdmission = admitted; entryView = it
         if (id.uid != null && !state.value.relationLoading) refreshRelation(id)
       } else null
@@ -143,7 +143,7 @@ internal class EngagementController(private val scope: CoroutineScope,
     if (entryView == value) { entryView = null; entryAdmission = { false } }
   }
   fun valid(value: EngagementView) = current(value.identity) &&
-      ((!visible && entryView == value && entryAdmission()) || (visible && view == value && viewAdmission() && state.value.window == value.window && state.value.mode == value.mode))
+      ((entryView == value && entryAdmission()) || (visible && view == value && viewAdmission() && state.value.window == value.window && state.value.mode == value.mode))
   fun prepareEntry(value: EngagementView, mode: EngagementMode) {
     if (!valid(value) || pending.isNotEmpty()) return
     if (value.identity.uid == null) { login(); return }

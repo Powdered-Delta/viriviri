@@ -20,7 +20,6 @@ import androidx.compose.material.Switch
 import androidx.compose.material.Text
 import androidx.compose.material.TextButton
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.runtime.Composable
@@ -74,10 +73,10 @@ fun GlobalNavigation(isMrModeDefault: Boolean) {
       }) {
         Icon(Icons.Default.Search, contentDescription = stringResource(R.string.nav_search), tint = navigationContent)
       }
-      if (appState.supports(PlatformFeature.LEGACY_ACCOUNT) && appState.accountController != null) IconButton(onClick = {
-        SpatialActivityManager.executeOnVrActivity<SpatialVideoSampleActivity> { it.openOwnProfileCanvas() }
-      }) {
-        Icon(Icons.Default.Person, contentDescription = "我的主页", tint = navigationContent)
+      if (appState.supports(PlatformFeature.LEGACY_ACCOUNT) && appState.accountController != null) {
+        AccountAvatarButton(appState, navigationContent) {
+          SpatialActivityManager.executeOnVrActivity<SpatialVideoSampleActivity> { it.openOwnProfileCanvas() }
+        }
       }
       IconButton(onClick = {}, enabled = false) {
         Icon(Icons.Default.Settings, contentDescription = stringResource(R.string.nav_settings) + "暂不可用", tint = navigationContent.copy(alpha = 0.42f))

@@ -18,5 +18,7 @@ class ImmersiveTransportOverlayPolicyTest {
   fun idleFadeIsScheduledOnlyForActualPlayback() {
     assertTrue(ImmersiveTransportOverlayPolicy.shouldScheduleIdleFade(isActuallyPlaying = true))
     assertFalse(ImmersiveTransportOverlayPolicy.shouldScheduleIdleFade(isActuallyPlaying = false))
+    assertFalse(ImmersiveTransportOverlayPolicy.shouldScheduleIdleFade(isActuallyPlaying = true, menuOpen = true))
+    assertFalse(ImmersiveTransportOverlayPolicy.shouldScheduleIdleFade(isActuallyPlaying = true, dragging = true))
   }
 }

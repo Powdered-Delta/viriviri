@@ -34,6 +34,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -70,13 +71,14 @@ internal fun PancakeViewer(
     fullscreen: Boolean,
     onFullscreenChange: (Boolean) -> Unit,
     onMinimize: () -> Unit,
+    onDetailBack: () -> Unit,
     onHome: () -> Unit,
     onReturnToImmersive: () -> Unit,
 ) {
   val player = app.playerSession.player
   val identity = state.selected?.identity
   var overlay by remember(identity) { mutableStateOf(PancakeOverlay.NONE) }
-  var transportVisible by remember { mutableStateOf(true) }
+  var transportVisible by remember(identity, fullscreen) { mutableStateOf(true) }
   var seekPreview by remember(identity) { mutableStateOf<Long?>(null) }
   var position by remember(player) { mutableStateOf(player.currentPosition.coerceAtLeast(0)) }
   var duration by remember(player) { mutableStateOf(player.duration.coerceAtLeast(0)) }
@@ -84,6 +86,15 @@ internal fun PancakeViewer(
   var playbackState by remember(player) { mutableIntStateOf(player.playbackState) }
   var videoSize by remember(player) { mutableStateOf(player.videoSize) }
   var playing by remember(player) { mutableStateOf(player.playWhenReady) }
+  var actuallyPlaying by remember(player) { mutableStateOf(player.isPlaying) }
+  var interacting by remember { mutableStateOf(false) }
+  var interactionTick by remember { mutableIntStateOf(0) }
+  LaunchedEffect(identity, fullscreen, transportVisible, actuallyPlaying, overlay, seekPreview != null, interacting, interactionTick) {
+    if (transportVisible && actuallyPlaying && overlay == PancakeOverlay.NONE && seekPreview == null && !interacting) {
+      delay(3_000)
+      transportVisible = false
+    }
+  }
   var speed by remember(player) { mutableStateOf(player.playbackParameters.speed) }
   var volume by remember(player) { mutableStateOf(player.volume) }
   var captions by remember(player) { mutableStateOf(player.currentCues.cues.mapNotNull { it.text }.joinToString("\n")) }
@@ -134,6 +145,7 @@ internal fun PancakeViewer(
     seekable = player.isCurrentMediaItemSeekable
     playbackState = player.playbackState
     videoSize = player.videoSize
+    actuallyPlaying = player.isPlaying
     playing = player.playWhenReady
     speed = player.playbackParameters.speed
     volume = player.volume
@@ -187,7 +199,7 @@ internal fun PancakeViewer(
   }
   fun beginFrameMode() {
     player.pause()
-    onFullscreenChange(true)
+    app.hideEngagement(); onFullscreenChange(true)
     frameStep = FrameStep()
     frameOffset = 0
     frameStatus = null
@@ -386,10 +398,10 @@ internal fun PancakeViewer(
       overlay == PancakeOverlay.FRAME -> overlay = PancakeOverlay.FRAME_HIDDEN
       overlay != PancakeOverlay.NONE -> closeOverlay()
       fullscreen -> { onFullscreenChange(false); transportVisible = true }
-      else -> onMinimize()
+      else -> onDetailBack()
     }
   }
-  BackHandler(!state.accountOpen && !state.profileOpen && !state.engagementOpen && !state.inputUi.visible, onBack = ::back)
+  BackHandler(!state.accountOpen && !state.profileOpen && !state.inputUi.visible, onBack = ::back)
 
   Box(Modifier.fillMaxSize()) {
     Row(
@@ -397,7 +409,16 @@ internal fun PancakeViewer(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
       Column(Modifier.weight(1f).fillMaxHeight()) {
-        Box(Modifier.fillMaxWidth().weight(1f).background(Color.Black)) {
+        Box(Modifier.fillMaxWidth().weight(1f).background(Color.Black).pointerInput(Unit) {
+          awaitPointerEventScope {
+            while (true) {
+              val event = awaitPointerEvent(PointerEventPass.Initial)
+              interacting = event.changes.any { it.pressed }
+              if (event.type == PointerEventType.Press || event.type == PointerEventType.Release ||
+                  event.type == PointerEventType.Scroll) interactionTick++
+            }
+          }
+        }) {
           PlayerOutput(
               app.playerSession, Modifier.matchParentSize(), state.playbackDisplayRatio,
               onTextureChanged = {
@@ -492,6 +513,10 @@ internal fun PancakeViewer(
                   Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, if (playing) "暂停" else "播放")
                 }
                 PancakeIcon(Icons.Default.Forward10, "快进 10 秒", enabled = canSeek, overVideo = true) { seekTo(position + 10_000) }
+              }
+              if (seekPreview != null && overlay == PancakeOverlay.NONE && canSeek) {
+                PancakeSeekThumbnail(app, frameSource, seekPreview!!, duration,
+                    Modifier.align(Alignment.BottomCenter).padding(bottom = 92.dp))
               }
               Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color.Black.copy(alpha = 0.8f)).padding(horizontal = 8.dp)) {
                 val max = duration.coerceAtLeast(1).toFloat()
@@ -608,13 +633,15 @@ internal fun PancakeViewer(
         if (!fullscreen) {
           Column(Modifier.fillMaxWidth().heightIn(max = 156.dp).verticalScroll(rememberScrollState()).padding(top = 6.dp)) {
             CreatorProfileEntry(app, inlineFollow = true)
-            EngagementEntry(app, CinemaPalette.DARK)
+            EngagementEntry(app, CinemaPalette.DARK, besideComments = true, coinModal = true)
             VideoMetadata(app, CinemaPalette.DARK)
             state.error?.let { Text(it, color = Color(0xFFFFB4AB)) }
           }
         }
       }
-      if (!fullscreen) Box(Modifier.weight(0.52f).fillMaxHeight()) { ImmersiveRightPanel(app) }
+      if (!fullscreen) Box(Modifier.width(360.dp).fillMaxHeight()) {
+        ImmersiveRightPanel(app, native = true)
+      }
     }
     if (!fullscreen) {
       Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -711,7 +738,7 @@ private fun PancakeQualityOptions(current: PlaybackQuality, onSelect: (PlaybackQ
 }
 
 @Composable
-private fun PancakeFramePanel(
+internal fun PancakeFramePanel(
     presentationTimeUs: Long?,
     videoFormat: String?,
     frameOffset: Int?,
@@ -805,9 +832,9 @@ private fun PancakeFramePanel(
   }
 }
 
-private enum class FrameStepUnit(val label: String) { FRAMES("帧"), SECONDS("秒") }
+internal enum class FrameStepUnit(val label: String) { FRAMES("帧"), SECONDS("秒") }
 
-private data class FrameStep(val amount: Int = 1, val unit: FrameStepUnit = FrameStepUnit.FRAMES) {
+internal data class FrameStep(val amount: Int = 1, val unit: FrameStepUnit = FrameStepUnit.FRAMES) {
   val label get() = "$amount ${unit.label}"
 }
 
@@ -871,7 +898,7 @@ internal fun PancakeIcon(
 }
 
 @Composable
-private fun PancakeSeekEditor(
+internal fun PancakeSeekEditor(
     preview: Long,
     duration: Long,
     enabled: Boolean,
@@ -880,6 +907,7 @@ private fun PancakeSeekEditor(
     onClose: () -> Unit,
     onConfirm: () -> Unit,
     modifier: Modifier,
+    stickInput: ((Int, Int) -> Unit) -> (() -> Unit) = { {} },
 ) {
   val clockFields = remember { listOf("时" to 3_600_000L, "分" to 60_000L, "秒" to 1_000L) }
   var activeField by remember { mutableIntStateOf(2) }
@@ -892,7 +920,7 @@ private fun PancakeSeekEditor(
     generateSequence(context) { (it as? ContextWrapper)?.baseContext }
         .filterIsInstance<PancakeActivity>().firstOrNull()
   }
-  DisposableEffect(activity) {
+  DisposableEffect(activity, stickInput) {
     val stick: (Int, Int) -> Unit = { horizontal, vertical ->
       if (horizontal != 0 && horizontal != horizontalStick && vertical == 0) {
         activeField = (activeField + horizontal).coerceIn(0, clockFields.lastIndex)
@@ -901,7 +929,9 @@ private fun PancakeSeekEditor(
       verticalStick = vertical
     }
     activity?.seekStickInput = stick
+    val unregister = stickInput(stick)
     onDispose {
+      unregister()
       if (activity?.seekStickInput === stick) activity.seekStickInput = null
     }
   }
@@ -909,10 +939,10 @@ private fun PancakeSeekEditor(
     if (verticalStick != 0 && enabled) {
       val delta = clockFields[activeField].second * verticalStick
       latestShift(delta)
-      delay(350)
+      delay(650)
       while (true) {
         latestShift(delta)
-        delay(115)
+        delay(320)
       }
     }
   }

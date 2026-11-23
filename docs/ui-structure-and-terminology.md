@@ -107,6 +107,7 @@ graph TD
     LeftRail --> ImageViewer["CommentImageViewer / image_viewer_panel<br/>原图查看 · 前方 8 cm · 独立 UI"]
     Stage --> RightRail["mode_panel<br/>右 Context rail · yaw +45°"]
     Stage --> Transport["controls_id<br/>TRANSPORT · pitch 20°"]
+    Stage --> PlaybackTools["immersive_playback_tools<br/>进度预览／空降／盯帧"]
     Stage --> Nav["mr_panel<br/>SYSTEM_TOOLBAR · pitch -40°（向下朝用户）"]
     Stage --> Center["center_content_panel<br/>中心工作区"]
     Stage --> Backdrop["stage_backdrop_panel<br/>压暗层 · NoCollision"]
@@ -454,6 +455,7 @@ stateDiagram-v2
 | 枚举 | 取值 | 含义 |
 | --- | --- | --- |
 | `WorkbenchReturnTarget` | `VIDEO_LIST` / `SEARCH_RESULTS` | `WORKBENCH_EMPTY` 中央返回筹码要回到哪个列表 |
+| `SearchCategory` | `SearchWorkspaceState` | 两种形态共用搜索类别。顶部显示综合、视频、番剧、影视、用户；类别数量取接口实际返回值。直播和专栏接入见 README 待办。 |
 | `InputMode` | `INTERNAL` / `SYSTEM` | 当前查询框由应用内输入法还是系统 IME 接管 |
 | `ViriViriDestination` | `RECOMMENDATIONS` / `VIEWER` | 是否已进入观看页 |
 | `ImmersiveBrowseCommand` | `RETURN_TO_PLAYBACK` | 观看页回到播放画布的命令通道 |
@@ -601,6 +603,7 @@ Spatial Compose 面板保留身份校验的页面内返回，不创建假 Activi
 点赞／投币收到接口成功后保留确认状态，并通过 `applyAcceptedEngagement` 更新当前详情已有的真实统计；
 不立即用可能滞后的关系读取覆盖成功结果。按账号／aid 限定最多 16 份确认记录，返回或双宿主接管时重新读取：
 点赞给予 30 秒同步宽限，投币不降低已确认数量，服务端读取追上后移除对应确认字段。
+原生 2D 通过独立弹窗承载投币枚数、同时点赞和确认操作。沉浸式投币入口由左栏承载。
 投币数量上限沿用 PiliPlus：成功加载当前 BV 详情后，转载 1 枚，其他情况 2 枚；
 缺少版权字段不伪造“自制”标签，尚无有效详情时提供重试。选择器默认不勾选“同时点赞”，
 勾选后通过同一次投币请求提交，不额外发送点赞请求；接口明确返回未点赞时不宣称点赞成功。
@@ -724,6 +727,7 @@ GlobalNavigation（Compose，MRPanel 宿主）
         ├── IconButton        Search              搜索（search 能力 / openSearchCanvas）
         ├── IconButton        Person              我的主页（legacyAccount 能力 / openOwnProfileCanvas）
         ├── IconButton        Settings            设置（enabled = false）
+        ├── TextButton        2D                  打开 2D 窗口（launchPanelModeInHome）
         └── Switch            isMrMode            Passthrough / MR 开关
 ```
 
@@ -732,7 +736,6 @@ GlobalNavigation（Compose，MRPanel 宿主）
 ### 5.2 `video_selector_panel` — 左 Detail rail
 
 ```text
-        ├── TextButton        2D                  打开 2D 窗口（launchPanelModeInHome）
 ImmersiveLeftPanel（MoviePanel；既有 video_selector_panel）
 ├── engagementOpen → EngagementScreen（评论抽屉；无视频互动控件）
 │   ├── CommentBody → VideoRichText + 表情 + 独立原图查看器入口
@@ -799,7 +802,8 @@ ImmersiveCenterContentPanel → RecommendationPanel → CenterContentWorkspace
     │   │   └── 居中 TextButton   [视频列表] 或 [搜索结果]（openPlaybackReturnRoute）
     │   ├── RECOMMENDATIONS / SEARCH_RESULTS
     │   │   └── VideoListFilterBar
-    │   │       ├── 行 1：[返回?] 综合排序 最新发布 最多弹幕 最多收藏 更多筛选 | 刷新/回顶 布局切换
+    │   │       ├── 顶栏：搜索结果左上返回、编辑关键词；2D 全局操作在右上
+    │   │       ├── 内容区：类别、排序、更多筛选、刷新／回顶、布局切换
     │   │       └── 行 2（展开或有筛选项时）：日期 不限/今天/本周/本月 · 时长 不限/短片/中等/长视频
     │   └── SEARCH_EMPTY
     │       └── CenterWorkspaceHeader：搜索图标 + 查询筹码 + [键盘] + [语音] + [返回]
@@ -864,7 +868,7 @@ ViriViriAppState
 [实现，app] `tabSelection` 按完整 `MediaIdentity` 保存手动偏好，列表项使用其 `stableKey`；未手动选择时，
 先检查详情／相关能力，再在 `detailsLoaded` 为 true 且完整身份匹配时按实际分集／合集内容选择默认标签。
 首次加载或首次失败不判空；同身份重试沿用已成功详情，因此相关推荐重试不跳回空合集。
-相关推荐保留加载、空态和失败重试，不支持的能力各有提示。原生 2D 的详情模式复用 `ImmersiveRightPanel` 显示合集和相关推荐，全屏时收起右栏。共享选片和播放返回沿用媒体身份与列表位置。
+相关推荐保留加载、空态和失败重试，不支持的能力各有提示。原生 2D 的详情模式复用 `ImmersiveRightPanel` 显示固定宽度的合集、评论和相关推荐标签。合集列表上方固定单P循环、顺序播放和播完暂停选择器，全屏时收起右栏。共享选片和播放返回沿用媒体身份与列表位置。两种形态共用 `CollectionPlaybackMode` 和播放器结束事件，模式选择固定在选集和相关视频上方。选集顺播先找下一 P，再找合集下一集；相关视频按当前列表的剩余顺序播放。
 请求检查代次与完整身份，旧视频／旧分集／旧重试不能覆盖新选择；分集 ID 无需转为数字 CID。
 `appliedDanmakuRequest()` 校验已交给唯一播放器的完整媒体身份与代次，`DanmakuOverlayProps.playbackRequest` 重建 runtime 与帧时钟。同视频切分集、同媒体重试或清晰度变化先关闭旧请求；解析尚未完成或失败时不把新媒体弹幕叠到旧播放器时钟。
 
@@ -895,6 +899,9 @@ controls.xml（LinearLayout, toolbar_bg）
 
 Transport 没有标题：当前视频标题属于 Context / Detail 内容。
 弹出菜单（音量 / 清晰度 / 倍速 / 显示比例 / 画布大小，以及 debug 的调试目标 / 调试方案）
+由播放控制按钮或现有调试入口触发，复用 `immersive_playback_tools` 的空间浮层。设置、清晰度和倍速使用紧凑竖列，长列表在面板内滚动。音量使用竖滑条，拖动实时生效。面板前方保留射线命中，播放控制条与视频 Surface 保持原位。播放控制层在实际播放且连续 3 秒空闲后淡出。暂停、菜单展开和拖动期间保持可见。Workbench 显隐只更新已有面板的透明度、可见性与命中状态。播放控制层淡出后也关闭其空间可见性。视频承载面保持不可命中，幕布点击由舞台几何计算。
+
+[实现] 沉浸式播放工具由 SpatialVideoSampleActivity 管理。`immersive_playback_tools` 在首次使用时创建，随视频舞台移动，位于播放控制层前方；预览态关闭射线命中，空降和盯帧态由 Compose 内容处理。拖动进度时读取附近关键帧，松手提交。盯帧隐藏后从舞台重新打开，并保留当前步长与字幕、弹幕显隐。截图读取现有视频 Surface，并按视频边界合成舞台叠加层。
 统一经 `darkPopupMenu` 构建：它用 `ContextThemeWrapper` 套上 `Theme.ViriViri.DarkPopup`
 （`Widget.ViriViri.DarkPopupMenu` + `colors.xml`，取色镜像 `CinemaPalette.DARK`）。
 两个 Activity 用的是裸 `android:Theme`（`Theme.Transparent`），因此未包装的 `PopupMenu`
@@ -1098,7 +1105,7 @@ PancakeActivity → PancakeScreen（MaterialTheme）
     └── Box(weight = 1)
         └── RecommendationContent(showPlayer = true)
             ├── destination = RECOMMENDATIONS → CenterContentWorkspace（同上 5.3）
-            ├── profileOpen → UserProfileScreen（覆盖原 UI，保留 Viewer 输出）
+            ├── profileOpen → UserProfileScreen（2D 左上返回、右侧切沉浸；覆盖来源页，保留列表位置与 Viewer 输出）
             ├── engagementOpen → EngagementScreen（评论覆盖原 UI，保留 Viewer 输出）
             ├── accountOpen → AccountScreen（覆盖原 UI，保留 Viewer 输出）
             └── destination = VIEWER
@@ -1107,10 +1114,16 @@ PancakeActivity → PancakeScreen（MaterialTheme）
                     ├── PlayerOutput → AspectRatioTextureView
                     ├── 居中播放控制、进度条、字幕和弹幕
                     ├── 漂浮菜单、空降和盯帧操作区
-                    └── 详情模式 → UP 主行右端关注、互动、合集和相关视频
+                    └── 详情模式 → UP 主行右端关注、互动；固定右栏 → 合集（播放模式＋列表）／评论（含楼中楼）／相关视频
 ```
 
-详情页的标题栏返回和系统返回均进入小窗浏览。全屏返回先回详情，展开的播放器面板先处理自己的返回。搜索页的内置键盘在有界高度内排布数字、字母和操作键。
+原生 2D 作者资料展示公开身份、认证、等级、会员标识及可用的关注、粉丝、获赞、投稿数。打开登录账号本人的资料时，显示「我的主页」和账号管理入口，硬币与经验取自当前账号。账号管理返回时，仅在登录身份仍匹配时回到本人主页。
+
+[实现] 2D 标题栏左侧承载当前页面返回与标题，右侧承载历史、我的主页、模式切换等宿主入口。沉浸式由 `GlobalNavigation` 统一承载全局操作，搜索、账号和作者资料的返回位于各自内容面板左上。两边的我的主页共用 `AccountAvatarButton`，登录头像加载后裁圆并绘制描边。
+
+原生 2D 的首页和本人主页可打开观看历史。本机记录跨宿主共享。登录后按当前会话读取云端页，与本机按分 P 去重、时间排序，显示来源图标并支持删除。历史条目按分 P 和进度续播，详情返回时恢复历史列表并进入小窗。
+
+详情页的标题栏返回和系统返回均进入小窗浏览。全屏返回先回详情，展开的播放器面板先处理自己的返回。搜索页的内置键盘在有界高度内排布数字、字母和操作键。 原生 2D 列表通过放大镜进入搜索，搜索页和结果页均在左侧提供返回箭头。详情与全屏播放器在实际播放且连续 3 秒无操作后收起控制层；菜单、盯帧及拖动进度期间保持可见。拖动主进度条时按秒请求附近关键帧缩略图，松手后执行跳转；无法读取预览时仍显示目标时间。
 
 2D 与沉浸式共享 `ViriViriUiState` 和 `PlayerSession`。2D 用 `attach2dSurface` 接入 TextureView 的 Surface，沉浸式接入 SDK 面板托管的 Surface。参数与状态见[切换契约](quest-runtime-notes.md#2d-与沉浸式切换契约)，设备验收见 [HOST-02](device-acceptance.md#host-02原生-2d-与沉浸式播放交接)。
 

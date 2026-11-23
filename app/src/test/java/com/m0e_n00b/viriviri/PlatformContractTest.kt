@@ -253,7 +253,7 @@ class PlatformContractTest {
       "/x/web-interface/archive/related" -> JSONObject().put("code", 0).put("data", JSONArray()
           .put(videoItem("BVsample")).put(videoItem("BVrelated")).put(videoItem("BVrelated")))
       "/x/web-interface/card" -> JSONObject("""{"code":0,"data":{"card":{"mid":"45","name":"River",
-        "face":"https://image.invalid/a","sign":"Biography"},"follower":0,"archive_count":2}}""")
+        "face":"https://image.invalid/a","sign":"Biography","vip":{"vipStatus":1,"label":{"text":"年度大会员"}},"friend":0},"follower":0,"archive_count":2,"like_num":9876}}""")
       else -> error("Unexpected fixture request")
     } })
     val details = protocol.platform.loadVideoContext(MediaIdentity("bilibili", "BVsample"))
@@ -267,6 +267,9 @@ class PlatformContractTest {
     val profile = protocol.platform.creatorProfiles.loadProfile(CreatorIdentity("bilibili", "45"))
     assertEquals("Biography", profile.biography)
     assertEquals(0L, profile.followers)
+    assertEquals(0L, profile.followingCount)
+    assertEquals(9876L, profile.receivedLikes)
+    assertEquals("年度大会员", profile.membershipLabel)
     assertEquals(mapOf("mid" to "45", "photo" to "false"), params(protocol.jsonRequests.last().url))
   }
 

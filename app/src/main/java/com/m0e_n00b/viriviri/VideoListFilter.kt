@@ -5,6 +5,7 @@ enum class VideoListSort {
   LATEST,
   DANMAKU,
   FAVORITES,
+  MOST_PLAYED,
 }
 
 enum class VideoListDateFilter {
@@ -12,6 +13,7 @@ enum class VideoListDateFilter {
   TODAY,
   THIS_WEEK,
   THIS_MONTH,
+  HALF_YEAR,
 }
 
 enum class VideoListDurationFilter {
@@ -19,12 +21,16 @@ enum class VideoListDurationFilter {
   SHORT,
   MEDIUM,
   LONG,
+  THIRTY_TO_SIXTY,
+  OVER_HOUR,
 }
 
 data class VideoListFilterState(
     val sort: VideoListSort = VideoListSort.COMPREHENSIVE,
     val date: VideoListDateFilter = VideoListDateFilter.ANY,
     val duration: VideoListDurationFilter = VideoListDurationFilter.ANY,
+    val fromDay: Long? = null,
+    val throughDay: Long? = null,
 ) {
   fun filterRecommendations(
       recommendations: List<Recommendation>,
@@ -36,6 +42,7 @@ data class VideoListFilterState(
           VideoListDateFilter.TODAY -> nowEpochSeconds - DAY_SECONDS
           VideoListDateFilter.THIS_WEEK -> nowEpochSeconds - 7 * DAY_SECONDS
           VideoListDateFilter.THIS_MONTH -> nowEpochSeconds - 30 * DAY_SECONDS
+          VideoListDateFilter.HALF_YEAR -> nowEpochSeconds - 180 * DAY_SECONDS
         }
     val durationMatches: (Recommendation) -> Boolean = { recommendation ->
       when (duration) {
@@ -43,6 +50,8 @@ data class VideoListFilterState(
         VideoListDurationFilter.SHORT -> (recommendation.durationSeconds ?: Int.MAX_VALUE) < SHORT_DURATION_SECONDS
         VideoListDurationFilter.MEDIUM -> (recommendation.durationSeconds ?: -1) in SHORT_DURATION_SECONDS until LONG_DURATION_SECONDS
         VideoListDurationFilter.LONG -> (recommendation.durationSeconds ?: -1) >= LONG_DURATION_SECONDS
+        VideoListDurationFilter.THIRTY_TO_SIXTY -> (recommendation.durationSeconds ?: -1) in 1800 until 3600
+        VideoListDurationFilter.OVER_HOUR -> (recommendation.durationSeconds ?: -1) >= 3600
       }
     }
     val filtered =
@@ -54,6 +63,7 @@ data class VideoListFilterState(
       VideoListSort.COMPREHENSIVE -> filtered
       VideoListSort.LATEST -> filtered.sortedByDescending { it.publishedAtEpochSeconds ?: Long.MIN_VALUE }
       VideoListSort.DANMAKU -> filtered.sortedByDescending { it.danmakuCount ?: Long.MIN_VALUE }
+      VideoListSort.MOST_PLAYED -> filtered.sortedByDescending { it.viewCount ?: Long.MIN_VALUE }
       VideoListSort.FAVORITES -> filtered.sortedByDescending { it.favoriteCount ?: Long.MIN_VALUE }
     }
   }

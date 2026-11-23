@@ -22,6 +22,9 @@ internal data class UserProfile(
     val level: Int? = null,
     val followers: Long? = null,
     val uploadCount: Long? = null,
+    val followingCount: Long? = null,
+    val receivedLikes: Long? = null,
+    val membershipLabel: String? = null,
 )
 internal data class UserUploadPage(val number: Int, val videos: List<Recommendation>, val hasMore: Boolean)
 

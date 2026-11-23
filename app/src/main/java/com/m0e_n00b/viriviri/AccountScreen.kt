@@ -7,6 +7,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.TextStyle
@@ -17,7 +19,7 @@ import com.m0e_n00b.spatialworkbench.compose.WorkbenchPanelStyle
 import com.m0e_n00b.spatialworkbench.core.CinemaPalette
 
 @Composable
-internal fun AccountScreen(appState: ViriViriAppState, palette: CinemaPalette, onBack: () -> Unit) {
+internal fun AccountScreen(appState: ViriViriAppState, palette: CinemaPalette, onBack: () -> Unit, nativeActions: (@Composable () -> Unit)? = null) {
   val controller = appState.accountController
   if (!appState.supports(PlatformFeature.LEGACY_ACCOUNT) || controller == null) {
     Text("当前平台不支持账号登录")
@@ -58,11 +60,15 @@ internal fun AccountScreen(appState: ViriViriAppState, palette: CinemaPalette, o
     else if (username.text.isBlank() || password.text.isEmpty()) localError = "请输入账号和密码"
     else { appState.inputController.hide(); controller.loginPassword(username.text, password.text) }
   }
-  Column(Modifier.fillMaxSize().background(style.surface).padding(16.dp),
+  val ui by appState.state.collectAsState()
+  if (nativeActions != null) HostBackHandler(enabled = !ui.inputUi.visible, onBack = onBack)
+  Column(Modifier.fillMaxSize().background(style.surface).padding(if (nativeActions == null) 16.dp else 0.dp),
       verticalArrangement = Arrangement.spacedBy(10.dp)) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+      PanelIconButton(Icons.AutoMirrored.Filled.ArrowBack, "返回", style, showTooltip = false, onClick = onBack)
       Text("账号", color = style.text, style = MaterialTheme.typography.h6)
-      TextButton(onClick = onBack) { Text("返回", color = style.text) }
+      Spacer(Modifier.weight(1f))
+      nativeActions?.invoke()
     }
     val captcha = state.captcha
     val webPage = state.webPage

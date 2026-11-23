@@ -106,6 +106,10 @@ internal class AnalogMediaStageTuningSystem(
     /** The ray pointed at no object at all; RISING EDGE only. Closes the workbench. */
     private val onStageVoidTap: () -> Unit,
     private val onInteractionFinished: () -> Unit,
+    private val stageQuickSeekEnabled: () -> Boolean = { false },
+    private val onStageQuickSeek: (Int) -> Unit = {},
+    private val onSeekStick: (Int, Int) -> Unit = { _, _ -> },
+    private val onMenuInput: (direction: Int, confirm: Boolean) -> Unit = { _, _ -> },
     private val scaleSpeed: Float = 0.42f,
     private val curvatureSpeed: Float = 4f,
 ) : SystemBase() {
@@ -132,7 +136,8 @@ internal class AnalogMediaStageTuningSystem(
     val actionEnabled = stagePrimaryActionEnabled()
     // Targeting is resolved while EITHER half is live: with the workbench up the analog gate is closed
     // but the trigger still has to know whether the ray is on the stage.
-    val targetingEnabled = analogEnabled || actionEnabled
+    val quickSeekEnabled = stageQuickSeekEnabled()
+    val targetingEnabled = analogEnabled || actionEnabled || quickSeekEnabled
     val frame = if (targetingEnabled) stageFrame() else null
     val rightGeometry =
         if (targetingEnabled) {
@@ -168,6 +173,7 @@ internal class AnalogMediaStageTuningSystem(
         // An inactive controller cannot be holding a press. Drop its edge state so the next press is a
         // real rising edge instead of one inherited from before the controller went away.
         setTriggerHeld(isRight, false)
+        if (isRight) onSeekStick(0, 0)
         return@forEach
       }
       // `isDown` is the HELD state, and it is deliberately the one used here:
@@ -185,6 +191,21 @@ internal class AnalogMediaStageTuningSystem(
       // Tracked every frame, before the targeting test: a press that starts off-stage and sweeps onto
       // it must not read as a fresh press, and a release off-stage must still clear the state.
       setTriggerHeld(isRight, triggerHeld)
+
+      val up = if (isRight) ButtonBits.ButtonThumbRU else ButtonBits.ButtonThumbLU
+      val down = if (isRight) ButtonBits.ButtonThumbRD else ButtonBits.ButtonThumbLD
+      val click = if (isRight) ButtonBits.ButtonThumbRClick else ButtonBits.ButtonThumbLClick
+      if (isRight) onSeekStick(
+          (if (controller.isDown(ButtonBits.ButtonThumbRR)) 1 else 0) - (if (controller.isDown(ButtonBits.ButtonThumbRL)) 1 else 0),
+          (if (controller.isDown(up)) 1 else 0) - (if (controller.isDown(down)) 1 else 0),
+      )
+      val direction = when {
+        controller.isPressed(up) -> -1
+        controller.isPressed(down) -> 1
+        else -> 0
+      }
+      val confirm = controller.isPressed(click)
+      if (direction != 0 || confirm) onMenuInput(direction, confirm)
 
       val targetsStage = if (isRight) rightTargets else leftTargets
       if (risingEdge && actionEnabled) {
@@ -213,6 +234,10 @@ internal class AnalogMediaStageTuningSystem(
       }
 
       if (!targetsStage) return@forEach
+      if (isRight && quickSeekEnabled && !occludedByInteractiveEntity(isRight)) {
+        if (controller.isPressed(ButtonBits.ButtonThumbRL)) onStageQuickSeek(-1)
+        if (controller.isPressed(ButtonBits.ButtonThumbRR)) onStageQuickSeek(1)
+      }
       // The thumbstick stays on the right controller; the left one only contributes taps. It is also the
       // half that stays OFF while the workbench is visible.
       if (!isRight || !analogEnabled) return@forEach
@@ -229,6 +254,7 @@ internal class AnalogMediaStageTuningSystem(
       }
       val curvatureDelta =
           when {
+            quickSeekEnabled -> 0f
             controller.isDown(ButtonBits.ButtonThumbRR) -> deltaSeconds * curvatureSpeed
             controller.isDown(ButtonBits.ButtonThumbRL) -> -deltaSeconds * curvatureSpeed
             else -> 0f

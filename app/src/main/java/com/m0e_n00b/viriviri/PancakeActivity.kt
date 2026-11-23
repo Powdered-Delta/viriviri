@@ -22,10 +22,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.height
 import androidx.compose.material.MaterialTheme
-import androidx.compose.material.Text
-import androidx.compose.material.TextButton
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.darkColors
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -73,6 +72,7 @@ class PancakeActivity : ComponentActivity() {
   }
 
   override fun onPause() {
+    ViriViriApplication.appState.localWatchHistory.save()
     ViriViriApplication.appState.imageViewer.pauseHost(this)
     super.onPause()
   }
@@ -105,16 +105,31 @@ private fun PancakeScreen(appState: ViriViriAppState, onReturnToImmersive: () ->
   val context = androidx.compose.ui.platform.LocalContext.current
   var miniPlayer by rememberSaveable { mutableStateOf(false) }
   var fullscreen by rememberSaveable { mutableStateOf(false) }
+  var historyVisible by rememberSaveable { mutableStateOf(false) }
+  var historyPlayback by rememberSaveable { mutableStateOf(false) }
+  var historyOriginUid by rememberSaveable { mutableStateOf<Long?>(null) }
+  var historyRefresh by rememberSaveable { mutableStateOf(0) }
+  fun showHistory(fromProfile: Boolean = false) {
+    historyOriginUid = if (fromProfile) appState.accountController?.state?.value?.account?.uid else null
+    historyRefresh++
+    historyVisible = true
+  }
   val viewerVisible = !miniPlayer && state.destination == ViriViriDestination.VIEWER
   val fullscreenVisible = fullscreen && viewerVisible
   val listHeader = !viewerVisible && !state.accountOpen && !state.profileOpen && !state.engagementOpen &&
-      state.searchWorkspace.route in listOf(SearchWorkspaceRoute.RECOMMENDATIONS, SearchWorkspaceRoute.SEARCH_RESULTS)
+      state.searchWorkspace.route in listOf(SearchWorkspaceRoute.RECOMMENDATIONS, SearchWorkspaceRoute.SEARCH_RESULTS, SearchWorkspaceRoute.SEARCH_EMPTY)
+  val searchRoute = state.searchWorkspace.route
+  androidx.activity.compose.BackHandler(listHeader && !state.inputUi.visible && searchRoute != SearchWorkspaceRoute.RECOMMENDATIONS) {
+    if (searchRoute == SearchWorkspaceRoute.SEARCH_RESULTS) appState.returnToSearchEmpty() else appState.closeSearchWorkspace()
+  }
   val browseActions: @Composable () -> Unit = {
-    if (listHeader && appState.supports(PlatformFeature.SEARCH)) {
-      TextButton(onClick = appState::openSearchWorkspace) { Text("搜索视频") }
+    // Only app-wide shortcuts belong to this trailing header group.
+    if (listHeader && searchRoute == SearchWorkspaceRoute.RECOMMENDATIONS && appState.supports(PlatformFeature.SEARCH)) {
+      PancakeIcon(Icons.Default.Search, "搜索视频", onClick = appState::openSearchWorkspace)
     }
+    if (appState.supports(PlatformFeature.PLAYBACK)) PancakeIcon(Icons.Default.History, "观看历史") { showHistory() }
     if (appState.supports(PlatformFeature.LEGACY_ACCOUNT) && appState.accountController != null) {
-      PancakeIcon(Icons.Default.Person, "我的主页", onClick = appState::openOwnProfile)
+      AccountAvatarButton(appState, MaterialTheme.colors.onSurface, onClick = appState::openOwnProfile)
     }
     PancakeImmersiveAction(onClick = onReturnToImmersive)
   }
@@ -125,7 +140,7 @@ private fun PancakeScreen(appState: ViriViriAppState, onReturnToImmersive: () ->
             .padding(if (fullscreenVisible) 0.dp else 20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-      if (!viewerVisible && !listHeader) Row(
+      if (!historyVisible && !viewerVisible && !listHeader && !state.profileOpen && !state.accountOpen) Row(
           modifier = Modifier.fillMaxWidth(),
           horizontalArrangement = Arrangement.End,
           verticalAlignment = Alignment.CenterVertically,
@@ -137,22 +152,44 @@ private fun PancakeScreen(appState: ViriViriAppState, onReturnToImmersive: () ->
             if (miniPlayer) state.copy(destination = ViriViriDestination.RECOMMENDATIONS) else state,
             appState,
             showPlayer = true,
+            profileActions = { PancakeImmersiveAction(onClick = onReturnToImmersive) },
+            onOpenHistory = { showHistory(fromProfile = true) },
             listActions = if (listHeader) browseActions else null,
-            onVideoSelected = { fullscreen = false; miniPlayer = false },
+            onVideoSelected = { fullscreen = false; miniPlayer = false; historyPlayback = false },
             pancakeViewer = {
               PancakeViewer(
                   state, appState, fullscreenVisible,
-                  onFullscreenChange = { fullscreen = it },
-                  onMinimize = { miniPlayer = true },
+                  onFullscreenChange = { appState.hideEngagement(); fullscreen = it },
+                  onDetailBack = {
+                    appState.localWatchHistory.save()
+                    appState.hideEngagement()
+                    miniPlayer = true
+                    if (historyPlayback) historyVisible = true
+                    else if (state.profilePlaybackReturn) appState.openPlaybackReturnRoute()
+                  },
+                  onMinimize = { appState.localWatchHistory.save(); appState.hideEngagement(); miniPlayer = true },
                   onHome = {
+                    historyPlayback = false
                     appState.returnToRecommendationsFeed()
                     fullscreen = false
                     miniPlayer = true
                   },
-                  onReturnToImmersive = onReturnToImmersive,
+                  onReturnToImmersive = { appState.hideEngagement(); onReturnToImmersive() },
               )
             },
         )
+        WatchHistoryScreen(appState, historyVisible, historyRefresh, miniPlayer && state.selected != null, onBack = {
+          historyVisible = false
+          if (historyOriginUid != null && !appState.state.value.profileOpen &&
+              historyOriginUid == appState.accountController?.state?.value?.account?.uid) appState.openOwnProfile()
+        }, onImmersive = onReturnToImmersive, onSelect = { record ->
+          if (appState.selectWatchRecord(record)) {
+            historyVisible = false
+            historyPlayback = true
+            fullscreen = false
+            miniPlayer = false
+          }
+        })
         if (miniPlayer && state.selected != null && !state.accountOpen && !state.profileOpen && !state.inputUi.visible) {
           androidx.compose.material.Surface(
               modifier = Modifier.align(Alignment.BottomEnd).width(250.dp).clickable(
@@ -165,7 +202,7 @@ private fun PancakeScreen(appState: ViriViriAppState, onReturnToImmersive: () ->
               PlayerOutput(appState.playerSession, Modifier.fillMaxWidth().height(140.dp), state.playbackDisplayRatio)
               PancakeMiniActions(
                   appState.playerSession.player,
-                  onFullscreen = { fullscreen = true; miniPlayer = false },
+                  onFullscreen = { historyVisible = false; fullscreen = true; miniPlayer = false },
                   onClose = {
                     appState.playerSession.player.pause()
                     appState.returnToRecommendations()

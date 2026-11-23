@@ -1,0 +1,141 @@
+package com.m0e_n00b.viriviri
+
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.m0e_n00b.spatialworkbench.compose.WorkbenchPanelStyle
+
+private val visibleSearchCategories = SearchCategory.entries - setOf(SearchCategory.LIVE, SearchCategory.ARTICLE)
+
+@Composable
+internal fun SearchCategoryTabs(app: ViriViriAppState, selected: SearchCategory, style: WorkbenchPanelStyle) {
+  val results by app.categoryResults.collectAsState()
+  ScrollableTabRow(selectedTabIndex = visibleSearchCategories.indexOf(selected).coerceAtLeast(0), edgePadding = 0.dp,
+      backgroundColor = style.surface, contentColor = style.accent) {
+    visibleSearchCategories.forEach { category ->
+      val count = results.counts[category]?.let { if (it > 99) "99+" else it.toString() }
+      Tab(selected = category == selected, onClick = { if (category != selected) app.selectSearchCategory(category) },
+          modifier = Modifier.height(44.dp)) {
+        Text(listOfNotNull(category.label, count).joinToString(" "), color = if (category == selected) style.accent else style.text)
+      }
+    }
+  }
+}
+
+@Composable
+internal fun SearchCategoryFilters(
+    app: ViriViriAppState, category: SearchCategory, expanded: Boolean,
+    onToggleMore: () -> Unit, style: WorkbenchPanelStyle, modifier: Modifier = Modifier,
+) {
+  val filter = app.categoryFilter(category)
+  Column(modifier.padding(4.dp)) {
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+      category.orders.forEachIndexed { index, label ->
+        FilterButton(label, filter.order == index, true, style) {
+          if (filter.order != index) app.selectSearchCategory(category, filter.copy(order = index))
+        }
+      }
+      if (category.subtypes.isNotEmpty()) {
+        FilterButton("更多筛选", expanded || filter.subtype != 0, true, style, onToggleMore)
+      }
+    }
+    if (expanded && category.subtypes.isNotEmpty()) {
+      Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+          horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        category.subtypes.forEachIndexed { index, label ->
+          FilterButton(label, filter.subtype == index, true, style) {
+            if (filter.subtype != index) app.selectSearchCategory(category, filter.copy(subtype = index))
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+internal fun CategorySearchResults(app: ViriViriAppState, style: WorkbenchPanelStyle, modifier: Modifier = Modifier) {
+  val results by app.categoryResults.collectAsState()
+  val category = app.state.collectAsState().value.searchWorkspace.category
+  key(category, app.categoryFilter(category)) {
+    LazyColumn(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+      items(results.items, key = { it.stableKey }) { item ->
+        CategorySearchRow(app, item, style)
+      }
+      item {
+        when {
+          results.loading -> Text("正在搜索…", color = style.text)
+          results.error -> TextButton(onClick = app::loadMoreCategoryResults) { Text("搜索失败，重试", color = style.text) }
+          results.nextPage != null -> TextButton(onClick = app::loadMoreCategoryResults) { Text("加载更多", color = style.text) }
+          results.items.isEmpty() -> Text("没有找到相关结果", color = style.text)
+        }
+      }
+    }
+  }
+}
+
+@Composable
+internal fun CombinedSearchSuggestions(app: ViriViriAppState, style: WorkbenchPanelStyle) {
+  val results by app.categoryResults.collectAsState()
+  if (results.items.isEmpty()) return
+  Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+      horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    results.items.filter { it.category in visibleSearchCategories }.forEach { item ->
+      FilterButton(item.category.label + " · " + item.title.take(12), false, true, style) {
+        app.selectSearchCategory(item.category)
+      }
+    }
+  }
+}
+
+@Composable
+private fun CategorySearchRow(app: ViriViriAppState, item: CategorySearchItem, style: WorkbenchPanelStyle) {
+  val context = LocalContext.current
+  var linkError by remember(item) { mutableStateOf(false) }
+  val thumbnails by app.thumbnailStates.collectAsState()
+  val image = thumbnails[normalizedThumbnailUrl(item.cover)]
+  Surface(color = style.surface, modifier = Modifier.fillMaxWidth().clickable {
+    val uid = item.creatorUid
+    val link = item.link
+    if (uid != null) {
+      val identity = CreatorIdentity("bilibili", uid.toString())
+      app.openUserProfile(identity, CreatorProfile(identity, name = item.title, avatarUrl = item.cover, biography = item.detail))
+    } else if (link != null) {
+      try {
+        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+      } catch (_: ActivityNotFoundException) {
+        linkError = true
+      } catch (_: SecurityException) {
+        linkError = true
+      }
+    }
+  }) {
+    Row(Modifier.padding(10.dp).heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+      if (image is ThumbnailState.Ready) {
+        Image(image.bitmap.asImageBitmap(), null, Modifier.size(92.dp, 56.dp), contentScale = ContentScale.Crop)
+      }
+      Column(Modifier.weight(1f)) {
+        Text(item.title, maxLines = 2, overflow = TextOverflow.Ellipsis, color = style.text)
+        item.detail?.let { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis, color = style.secondaryText) }
+        if (linkError) Text("当前无法打开链接", color = style.secondaryText)
+      }
+    }
+  }
+}

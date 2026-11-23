@@ -6,6 +6,7 @@ import androidx.compose.ui.text.TextRange
 
 import android.view.Surface
 import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.MediaSource
 import kotlinx.coroutines.CancellationException
@@ -75,6 +76,7 @@ internal fun playbackReturnRoute(target: WorkbenchReturnTarget): SearchWorkspace
     }
 
 data class SearchWorkspaceState(
+    val category: SearchCategory = SearchCategory.ALL,
     val route: SearchWorkspaceRoute = SearchWorkspaceRoute.RECOMMENDATIONS,
     val inputRequestId: Long = 0L,
     val workbenchReturnTarget: WorkbenchReturnTarget = WorkbenchReturnTarget.VIDEO_LIST,
@@ -93,7 +95,12 @@ internal fun SearchWorkspaceState.forPancakeHost(): SearchWorkspaceState =
       this
     }
 
+enum class CollectionPlaybackMode(val label: String) {
+  LOOP("单P循环"), SEQUENCE("顺序播放"), STOP("播完暂停")
+}
+
 data class ViriViriUiState(
+    val collectionPlaybackMode: CollectionPlaybackMode = CollectionPlaybackMode.STOP,
     val recommendations: List<Recommendation> = emptyList(),
     val selected: Recommendation? = null,
     val destination: ViriViriDestination = ViriViriDestination.RECOMMENDATIONS,
@@ -287,7 +294,6 @@ class ViriViriAppState internal constructor(
               ),
       )
   )
-  internal val inputPanelPlacement = InputPanelPlacementSession()
   private var consumedSearchInputRequest = 0L
 
   val inputController: AppInputController by lazy {
@@ -296,6 +302,7 @@ class ViriViriAppState internal constructor(
     })
   }
   private val legacyServices: BilibiliLegacyServices?
+  internal val localWatchHistory = LocalWatchHistory(context, scope, playerSession.player)
   internal val accountController get() = legacyServices?.account
   internal val follows get() = legacyServices?.follows?.takeIf { supports(PlatformFeature.LEGACY_INTERACTIONS) }
   internal val engagement get() = legacyServices?.engagement?.takeIf { supports(PlatformFeature.LEGACY_INTERACTIONS) }
@@ -340,6 +347,75 @@ class ViriViriAppState internal constructor(
   private var listJob: Job? = null
   private var nextCursorJob: Job? = null
   private var hotSearchJob: Job? = null
+  private val mutableSeekStoryboard = MutableStateFlow<Pair<MediaIdentity, SeekStoryboard>?>(null)
+  internal val seekStoryboard = mutableSeekStoryboard.asStateFlow()
+  private var storyboardJob: Job? = null
+  private var storyboardIdentity: MediaIdentity? = null
+
+  private fun prepareSeekStoryboard(identity: MediaIdentity) {
+    val load = services.loadSeekStoryboard ?: return
+    if (storyboardIdentity == identity) return
+    storyboardIdentity = identity
+    storyboardJob?.cancel()
+    mutableSeekStoryboard.value = null
+    storyboardJob = scope.launch {
+      val result = runCatching { withContext(Dispatchers.IO) { load(identity) } }.getOrNull()
+      if (storyboardIdentity == identity && result != null && state.value.selected?.identity == identity) {
+        mutableSeekStoryboard.value = identity to result
+        requestThumbnail(result.images.firstOrNull())
+      }
+    }
+  }
+
+  internal val supportsSearchCategories get() = services.searchCategory != null
+  private val videoCategoryFilters = mutableMapOf<SearchCategory, VideoListFilterState>()
+  private val categoryFilters = mutableMapOf<SearchCategory, CategoryFilter>()
+  private val mutableCategoryResults = MutableStateFlow(CategorySearchView())
+  internal val categoryResults = mutableCategoryResults.asStateFlow()
+  private var categoryJob: Job? = null
+  private var categoryQuery = ""
+  private var categoryRequest = 0L
+
+  internal fun categoryFilter(category: SearchCategory): CategoryFilter = categoryFilters[category] ?: CategoryFilter()
+
+  internal fun selectSearchCategory(category: SearchCategory, filter: CategoryFilter? = null) {
+    val current = state.value
+    if (!supportsSearchCategories || !current.isShowingSearchResults) return
+    if (filter != null) categoryFilters[category] = filter
+    if (current.searchWorkspace.category.hasVideoFilters) videoCategoryFilters[current.searchWorkspace.category] = current.searchOptions
+    submitSearch(categoryQuery, videoCategoryFilters[category] ?: VideoListFilterState(), category, keepEditor = true)
+  }
+
+  internal fun loadMoreCategoryResults() {
+    val current = state.value
+    if (current.isShowingSearchResults && !current.searchWorkspace.category.hasVideoFilters) {
+      val results = categoryResults.value
+      if (!results.loading) loadCategoryResults(categoryQuery, current.searchWorkspace.category, results.nextPage ?: 1)
+    }
+  }
+
+  private fun loadCategoryResults(query: String, category: SearchCategory, page: Int) {
+    val search = services.searchCategory ?: return
+    val request = ++categoryRequest
+    val filter = categoryFilter(category)
+    categoryJob?.cancel()
+    mutableCategoryResults.value = categoryResults.value.copy(loading = true, error = false)
+    categoryJob = scope.launch {
+      val result = runCatching { withContext(Dispatchers.IO) { search(query, category, filter, page) } }
+      if (request != categoryRequest) return@launch
+      val previous = categoryResults.value
+      mutableCategoryResults.value = result.fold(
+          onSuccess = { response -> CategorySearchView(
+              items = ((if (page == 1) emptyList() else previous.items) + response.items).distinctBy { it.stableKey },
+              counts = previous.counts + response.counts,
+              nextPage = (page + 1).takeIf { response.hasMore },
+          ) },
+          onFailure = { previous.copy(loading = false, error = true) },
+      )
+      categoryResults.value.items.forEach { requestThumbnail(it.cover) }
+    }
+  }
+
   private val searchRequestTracker = SearchRequestTracker()
   private val thumbnails = ThumbnailRepository(requestHeaders = contentSession::imageRequestHeaders)
   private val thumbnailDownloads = Semaphore(4)
@@ -379,6 +455,16 @@ class ViriViriAppState internal constructor(
         }
       }
     }
+    playerSession.player.addListener(object : Player.Listener {
+      override fun onPlaybackStateChanged(playbackState: Int) {
+        val player = playerSession.player
+        val ui = state.value
+        if (playbackState != Player.STATE_ENDED || !player.playWhenReady || ui.isResolvingPlayback ||
+            ui.selected?.identity != ui.appliedPlaybackIdentity) return
+        player.pause()
+        if (ui.collectionPlaybackMode == CollectionPlaybackMode.SEQUENCE) playNextInCollection()
+      }
+    })
     refreshRecommendations()
     refreshHotSearch()
   }
@@ -561,7 +647,6 @@ class ViriViriAppState internal constructor(
         current.searchWorkspace.route != SearchWorkspaceRoute.SEARCH_EMPTY ||
         current.searchWorkspace.inputRequestId != requestId || consumedSearchInputRequest == requestId) return false
     consumedSearchInputRequest = requestId
-    inputPanelPlacement.requestReopen()
     return true
   }
 
@@ -673,7 +758,7 @@ class ViriViriAppState internal constructor(
     val legacy = legacyServices ?: return
     val account = legacy.account.state.value.account
     if (account == null) openAccountWorkspace()
-    else legacy.creatorIdentity(account.uid)?.let { openUserProfile(it, CreatorProfile(it, account.name)) }
+    else legacy.creatorIdentity(account.uid)?.let { openUserProfile(it, CreatorProfile(it, account.name, account.avatarUrl)) }
   }
 
   internal fun openSelectedCreator() {
@@ -693,6 +778,7 @@ class ViriViriAppState internal constructor(
     if (!admit(PlatformFeature.CREATOR_PROFILES) || !admit(PlatformFeature.PLAYBACK) || !contentSession.accepts(video.identity) ||
         !mutableState.value.profileOpen || !userProfiles.isCurrentView(view) ||
         userProfiles.state.value.videos.none { it == video }) return false
+    selectSequenceSource(related = false)
     userProfiles.saveScroll(view, position)
     userProfiles.suspendUploadsForPlayback(view)
     userProfiles.clearView()
@@ -704,7 +790,22 @@ class ViriViriAppState internal constructor(
     return true
   }
 
+  private var accountReturnUid: Long? = null
+
+  internal fun manageOwnProfile(uid: Long) {
+    if (!state.value.profileOpen || accountController?.state?.value?.account?.uid != uid) return
+    openAccountWorkspace()
+    accountReturnUid = uid
+  }
+
+  internal fun backFromAccountWorkspace() {
+    val uid = accountReturnUid
+    closeAccountWorkspace()
+    if (uid != null && accountController?.state?.value?.account?.uid == uid) openOwnProfile()
+  }
+
   fun openAccountWorkspace() {
+    accountReturnUid = null
     if (!admit(PlatformFeature.LEGACY_ACCOUNT)) return
     hideEngagement()
     userProfiles.clearView()
@@ -713,6 +814,7 @@ class ViriViriAppState internal constructor(
   }
 
   fun closeAccountWorkspace() {
+    accountReturnUid = null
     if (!mutableState.value.accountOpen) return
     inputController.hide()
     accountController?.cancelChallenge()
@@ -769,19 +871,32 @@ class ViriViriAppState internal constructor(
 
   fun submitSearch(options: VideoListFilterState) {
     if (!admit(PlatformFeature.SEARCH)) return
-    mutableState.value = mutableState.value.copy(searchWorkspace = mutableState.value.searchWorkspace.copy(options = options))
-    submitSearch()
+    if (state.value.isShowingSearchResults && categoryQuery.isNotBlank()) {
+      submitSearch(categoryQuery, options, keepEditor = true)
+    } else {
+      mutableState.value = state.value.copy(searchWorkspace = state.value.searchWorkspace.copy(options = options))
+      submitSearch()
+    }
   }
 
   fun returnToSearchEmptyFromResults() {
     returnToSearchEmpty()
   }
 
-  private fun submitSearch(query: String, options: VideoListFilterState) {
+  private fun submitSearch(query: String, options: VideoListFilterState,
+      category: SearchCategory = state.value.searchWorkspace.category, keepEditor: Boolean = false) {
     if (!admit(PlatformFeature.SEARCH)) return
     inputController.releaseTarget("search")
     inputController.hide()
     val normalizedQuery = normalizeSearchQuery(query)
+    val changedQuery = categoryQuery != normalizedQuery
+    val targetCategory = if (changedQuery) SearchCategory.ALL else category
+    categoryQuery = normalizedQuery
+    categoryJob?.cancel()
+    ++categoryRequest
+    mutableCategoryResults.value = CategorySearchView(
+        counts = if (changedQuery) emptyMap() else categoryResults.value.counts,
+    )
     listJob?.cancel()
     nextCursorJob?.cancel()
     val requestId = searchRequestTracker.beginRequest()
@@ -824,13 +939,22 @@ class ViriViriAppState internal constructor(
                   error = null,
                   searchWorkspace =
                       mutableState.value.searchWorkspace.copy(
-                          editor = TextFieldValue(normalizedQuery, TextRange(normalizedQuery.length)),
+                          editor = if (keepEditor) state.value.searchWorkspace.editor
+                              else TextFieldValue(normalizedQuery, TextRange(normalizedQuery.length)),
                           route = SearchWorkspaceRoute.SEARCH_RESULTS,
                           history = updatedHistory,
                           scrollPosition = ListScrollPosition(),
                           options = options,
+                          category = targetCategory,
                       ),
               )
+          if (!targetCategory.hasVideoFilters || targetCategory == SearchCategory.ALL && options == VideoListFilterState()) {
+            loadCategoryResults(normalizedQuery, targetCategory, 1)
+          }
+          if (!targetCategory.hasVideoFilters) {
+            mutableState.value = state.value.copy(isLoading = false, canLoadMore = false)
+            return@launch
+          }
           runCatching { withContext(Dispatchers.IO) { contentSession.searchVideos(normalizedQuery, options) } }
               .onSuccess { response ->
                 if (searchRequestTracker.isCurrent(requestId)) {
@@ -857,7 +981,7 @@ class ViriViriAppState internal constructor(
     if (!current.canRequestNextVideoPage(retryFailed)) return
     val cursor = current.nextCursor ?: return
     val requestId = searchRequestTracker.beginRequest()
-    val searchQuery = current.searchQuery.takeIf { current.isShowingSearchResults }
+    val searchQuery = categoryQuery.takeIf { current.isShowingSearchResults }
     mutableState.value = current.copy(isLoadingNextPage = true, error = null,
         paginationError = null, paginationPaused = false)
     nextCursorJob =
@@ -978,13 +1102,42 @@ class ViriViriAppState internal constructor(
                   ),
           )
         }
+    selectSequenceSource(related = false)
     startPlaybackResolution(recommendation)
     loadVideoContext(recommendation.identity)
     return true
   }
 
+  internal suspend fun deleteCloudWatchHistory(uid: Long, revision: Long, key: String) {
+    val legacy = requireNotNull(legacyServices)
+    val session = legacy.account.engagementSession()?.takeIf { it.uid == uid && it.revision == revision }
+        ?: throw PlaybackProviderException("登录已变化")
+    legacy.deleteWatchHistory(key, session)
+  }
+
+  internal suspend fun loadCloudWatchHistory(uid: Long, revision: Long, cursor: WatchCursor?): WatchPage {
+    val legacy = requireNotNull(legacyServices)
+    val session = legacy.account.engagementSession()?.takeIf { it.uid == uid && it.revision == revision }
+        ?: throw PlaybackProviderException("登录已变化")
+    return withContext(Dispatchers.IO) { legacy.loadWatchHistory(session, cursor) }
+  }
+
+  internal fun selectWatchRecord(record: WatchRecord): Boolean {
+    val video = record.video
+    if (!admit(PlatformFeature.PLAYBACK) || !contentSession.accepts(video.identity)) return false
+    hideEngagement()
+    closeUserProfile()
+    inputController.hide()
+    mutableState.value = state.value.copy(selected = video, destination = ViriViriDestination.VIEWER,
+        profilePlaybackReturn = false, profileReturnCreator = null)
+    selectSequenceSource(related = false)
+    startPlaybackResolution(video, startPositionMs = record.resumeMs)
+    loadVideoContext(video.identity)
+    return true
+  }
+
   /** Context selection preserves the center browse return target and scroll position. */
-  internal fun selectContextVideo(video: Recommendation, expectedContext: MediaIdentity) {
+  internal fun selectContextVideo(video: Recommendation, expectedContext: MediaIdentity, fromRelated: Boolean = false) {
     if (!admit(PlatformFeature.PLAYBACK) || !contentSession.accepts(video.identity)) return
     val current = mutableState.value
     if (current.selected?.identity == video.identity) return
@@ -993,9 +1146,64 @@ class ViriViriAppState internal constructor(
     val related = supports(PlatformFeature.RELATED) && context.related.any { it == video }
     val collection = supports(PlatformFeature.DETAILS) && context.details.sections.any { section -> section.videos.any { it == video } }
     if (!related && !collection) return
+    selectSequenceSource(fromRelated)
+    if (fromRelated) {
+      val queue = relatedSequence(context, expectedContext)
+      relatedSequenceOwner = video.identity
+      relatedSequenceQueue = queue.dropWhile { it.identity != video.identity }.drop(1)
+    }
     mutableState.value = current.copy(selected = video, destination = ViriViriDestination.VIEWER)
     startPlaybackResolution(video)
     loadVideoContext(video.identity)
+  }
+
+  private var sequenceUsesRelated = false
+  internal val isRelatedSequenceActive get() = sequenceUsesRelated
+  private var relatedSequenceOwner: MediaIdentity? = null
+  private var relatedSequenceQueue = emptyList<Recommendation>()
+
+  internal fun selectSequenceSource(related: Boolean) {
+    sequenceUsesRelated = related
+    if (!related) {
+      relatedSequenceOwner = null
+      relatedSequenceQueue = emptyList()
+    }
+  }
+
+  private fun relatedSequence(context: VideoContextState, selected: MediaIdentity): List<Recommendation> =
+      context.related.filter { it.identity.videoIdentity() != selected.videoIdentity() }.distinctBy { it.identity }
+
+  internal fun selectCollectionPlaybackMode(mode: CollectionPlaybackMode, related: Boolean) {
+    selectSequenceSource(related)
+    mutableState.value = state.value.copy(collectionPlaybackMode = mode)
+    playerSession.player.repeatMode = if (mode == CollectionPlaybackMode.LOOP) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+  }
+
+  private fun playNextInCollection() {
+    val ui = state.value
+    val selected = ui.selected ?: return
+    val context = videoContext.value
+    if (ui.isResolvingPlayback || ui.error != null || context.identity != selected.identity) return
+    if (sequenceUsesRelated) {
+      val queue = if (relatedSequenceOwner == selected.identity) relatedSequenceQueue else relatedSequence(context, selected.identity)
+      val next = queue.firstOrNull() ?: return
+      relatedSequenceOwner = next.identity
+      relatedSequenceQueue = queue.drop(1)
+      mutableState.value = ui.copy(selected = next, destination = ViriViriDestination.VIEWER)
+      startPlaybackResolution(next)
+      loadVideoContext(next.identity)
+      return
+    }
+    val parts = context.details.parts
+    val index = parts.indexOfFirst(selected::matchesPart)
+    if (parts.isNotEmpty() && index < 0) return
+    parts.getOrNull(index + 1)?.let {
+      selectContextPart(it.identity, selected.identity)
+      return
+    }
+    val videos = context.details.sections.flatMap { it.videos }
+    val current = videos.indexOfFirst { it.identity.videoIdentity() == selected.identity.videoIdentity() }
+    if (current >= 0) videos.getOrNull(current + 1)?.let { selectContextVideo(it, selected.identity) }
   }
 
   internal fun selectContextPart(identity: MediaIdentity, expectedContext: MediaIdentity) {
@@ -1006,6 +1214,7 @@ class ViriViriAppState internal constructor(
     val context = mutableVideoContext.value.takeIf { it.identity == selected.identity } ?: return
     val part = context.details.parts.firstOrNull { it.identity == identity } ?: return
     if (selected.matchesPart(part)) return
+    selectSequenceSource(related = false)
     val next = selected.withPart(part)
     mutableState.value = current.copy(selected = next)
     startPlaybackResolution(next)
@@ -1189,6 +1398,8 @@ class ViriViriAppState internal constructor(
       playWhenReady: Boolean = true,
   ) {
     if (!admit(PlatformFeature.PLAYBACK) || !contentSession.accepts(recommendation.identity)) return
+    localWatchHistory.save()
+    localWatchHistory.bind(null)
     val request = contentSession.beginPlayback(recommendation.identity)
     playbackRequestId = request.generation
     playbackResolutionJob?.cancel()
@@ -1213,6 +1424,8 @@ class ViriViriAppState internal constructor(
             if (isCurrent()) {
               val source = mediaSourceFactory.create(description)
               playerSession.setMediaSource(source, description, request.generation, startPositionMs, playWhenReady)
+              localWatchHistory.bind(recommendation)
+              prepareSeekStoryboard(request.identity)
               mutableState.value =
                   mutableState.value.copy(isResolvingPlayback = false, isLoadingDanmaku = false,
                       appliedPlaybackIdentity = request.identity, appliedPlaybackGeneration = request.generation)

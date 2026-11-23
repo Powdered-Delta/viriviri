@@ -34,6 +34,9 @@ internal data class CreatorProfile(
     val level: Int? = null,
     val followers: Long? = null,
     val uploadCount: Long? = null,
+    val followingCount: Long? = null,
+    val receivedLikes: Long? = null,
+    val membershipLabel: String? = null,
 )
 
 /**

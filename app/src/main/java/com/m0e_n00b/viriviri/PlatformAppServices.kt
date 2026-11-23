@@ -14,6 +14,8 @@ internal class BilibiliLegacyServices(
     val account: BilibiliAccountController,
     val follows: FollowController,
     val engagement: EngagementController,
+    val loadWatchHistory: (EngagementSession, WatchCursor?) -> WatchPage,
+    val deleteWatchHistory: suspend (String, EngagementSession) -> Unit,
 ) {
   fun creatorIdentity(uid: Long): CreatorIdentity? =
       uid.takeIf { it > 0 }?.let { CreatorIdentity("bilibili", it.toString()) }
@@ -25,6 +27,8 @@ internal class BilibiliLegacyServices(
 /** A selected platform and its optional legacy add-on. No lazy UI access can create an add-on. */
 internal class PlatformAppServices(
     val platform: VideoPlatform,
+    val searchCategory: ((String, SearchCategory, CategoryFilter, Int) -> CategorySearchPage)? = null,
+    val loadSeekStoryboard: ((MediaIdentity) -> SeekStoryboard?)? = null,
     private val legacyServicesFactory: ((Context, CoroutineScope, BilibiliLegacyCallbacks) -> BilibiliLegacyServices)? = null,
 ) {
   fun createLegacyServices(
@@ -38,7 +42,8 @@ internal class PlatformAppServices(
   companion object {
     /** Called only by the selected Bilibili registry factory; the closure runs after AppState is ready. */
     fun bilibili(provider: BilibiliPlaybackProvider): PlatformAppServices =
-        PlatformAppServices(BilibiliVideoPlatform(provider)) { context, scope, callbacks ->
+        PlatformAppServices(BilibiliVideoPlatform(provider), searchCategory = provider::searchCategory,
+            loadSeekStoryboard = provider::loadSeekStoryboard) { context, scope, callbacks ->
           val account = BilibiliAccountController(context, callbacks.onSessionChanged)
           provider.sessionCookieHeader = account::cookieHeader
           BilibiliLegacyServices(
@@ -46,6 +51,8 @@ internal class PlatformAppServices(
               FollowController(scope, account::engagementSession),
               EngagementController(scope, account::engagementSession, callbacks.onLoginRequested,
                   onAccepted = callbacks.onAccepted),
+              provider::loadWatchHistory,
+              BilibiliEngagementApi()::deleteWatchHistory,
           )
         }
   }

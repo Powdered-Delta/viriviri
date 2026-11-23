@@ -23,7 +23,7 @@ internal class BilibiliVideoPlatform(
     override fun loadProfile(identity: CreatorIdentity): CreatorProfile {
       val profile = provider.loadUserProfile(creatorUid(identity))
       return CreatorProfile(identity, profile.name, profile.avatarUrl, profile.biography,
-          profile.verification, profile.level, profile.followers, profile.uploadCount)
+          profile.verification, profile.level, profile.followers, profile.uploadCount, profile.followingCount, profile.receivedLikes, profile.membershipLabel)
     }
 
     override fun loadUploads(identity: CreatorIdentity, request: VideoPageRequest): VideoPage {
@@ -46,7 +46,7 @@ internal class BilibiliVideoPlatform(
 
   override fun searchVideos(query: String, filter: VideoListFilterState, request: VideoPageRequest): VideoPage {
     val keyword = normalizeSearchQuery(query)
-    val scope = cursorScope(keyword, filter.sort.name, filter.date.name, filter.duration.name, request.pageSize.toString())
+    val scope = cursorScope(keyword, filter.sort.name, filter.date.name, filter.duration.name, filter.fromDay.toString(), filter.throughDay.toString(), request.pageSize.toString())
     val page = readCursor(request.cursor, "search", scope, first = 1)
     if (keyword.isBlank()) return VideoPage(emptyList())
     val items = provider.searchVideos(keyword, page, request.pageSize, filter.toBilibiliSearchOptions())
@@ -142,19 +142,28 @@ internal fun VideoListFilterState.toBilibiliSearchOptions(): BilibiliSearchOptio
           VideoListSort.LATEST -> "pubdate"
           VideoListSort.DANMAKU -> "dm"
           VideoListSort.FAVORITES -> "stow"
+          VideoListSort.MOST_PLAYED -> "click"
         },
         pubdate = when (date) {
           VideoListDateFilter.ANY -> null
           VideoListDateFilter.TODAY -> 1
           VideoListDateFilter.THIS_WEEK -> 2
           VideoListDateFilter.THIS_MONTH -> 3
+          VideoListDateFilter.HALF_YEAR -> null
         },
         duration = when (duration) {
           VideoListDurationFilter.ANY -> null
           VideoListDurationFilter.SHORT -> 1
           VideoListDurationFilter.MEDIUM -> 2
-          VideoListDurationFilter.LONG -> 3
+          VideoListDurationFilter.LONG, VideoListDurationFilter.THIRTY_TO_SIXTY -> 3
+          VideoListDurationFilter.OVER_HOUR -> 4
         },
+        pubtimeBegin = fromDay?.let { java.time.LocalDate.ofEpochDay(it).atStartOfDay(java.time.ZoneId.systemDefault()).toEpochSecond() }
+            ?: if (date == VideoListDateFilter.HALF_YEAR) java.time.LocalDate.now().minusMonths(6)
+                .atStartOfDay(java.time.ZoneId.systemDefault()).toEpochSecond() else null,
+        pubtimeEnd = throughDay?.let { java.time.LocalDate.ofEpochDay(it).plusDays(1)
+            .atStartOfDay(java.time.ZoneId.systemDefault()).toEpochSecond() - 1 }
+            ?: if (date == VideoListDateFilter.HALF_YEAR) System.currentTimeMillis() / 1_000L else null,
     )
 
 internal val PlaybackQuality.bilibiliQn: Int

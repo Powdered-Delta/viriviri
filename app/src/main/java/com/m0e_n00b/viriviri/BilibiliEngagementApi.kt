@@ -48,6 +48,11 @@ internal class BilibiliEngagementApi {
   private fun encoded(fields: Map<String, String>) = fields.entries.joinToString("&") {
     URLEncoder.encode(it.key, "UTF-8") + "=" + URLEncoder.encode(it.value, "UTF-8")
   }
+  suspend fun deleteWatchHistory(key: String, session: EngagementSession) {
+    require(key.matches(Regex("archive_[1-9][0-9]*")))
+    request("/x/v2/history/delete", mapOf("kid" to key, "jsonp" to "jsonp"), session, write = true)
+  }
+
   private suspend fun request(path: String, fields: Map<String, String>, session: EngagementSession?,
       write: Boolean = false, referer: String = "https://www.bilibili.com/",
       origin: String = "https://www.bilibili.com"): JSONObject = withContext(Dispatchers.IO) {

@@ -51,11 +51,11 @@ class VideoListFilterTest {
 
   @Test
   fun everySearchSortAndRangeIsMappedOnlyByTheBilibiliAdapter() {
-    assertEquals(listOf("totalrank", "pubdate", "dm", "stow"),
+    assertEquals(listOf("totalrank", "pubdate", "dm", "stow", "click"),
         VideoListSort.entries.map { VideoListFilterState(sort = it).toBilibiliSearchOptions().order })
-    assertEquals(listOf(null, 1, 2, 3),
+    assertEquals(listOf(null, 1, 2, 3, null),
         VideoListDateFilter.entries.map { VideoListFilterState(date = it).toBilibiliSearchOptions().pubdate })
-    assertEquals(listOf(null, 1, 2, 3),
+    assertEquals(listOf(null, 1, 2, 3, 3, 4),
         VideoListDurationFilter.entries.map { VideoListFilterState(duration = it).toBilibiliSearchOptions().duration })
     assertEquals(emptySet<String>(), VideoListFilterState::class.java.declaredFields
         .map { it.name }.filter { it == "order" || it == "qn" }.toSet())
