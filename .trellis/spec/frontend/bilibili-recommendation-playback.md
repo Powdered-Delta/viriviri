@@ -51,9 +51,9 @@ fun PlayerSession.attach2dSurface(surface: Surface)
   retryable. Applied identity/generation is recorded after successful player
   source assignment, never merely because a new intent started.
 * `BilibiliVideoPlatform` interprets query/page-size-scoped opaque cursors. It
-  advances feed `fresh_idx`/`brush` from the previous protocol result count and
-  search `page` internally, preserving its existing short-page termination
-  policy. Common state consumes only `VideoPage.nextCursor`: null is terminal,
+  advances feed `fresh_idx`/`brush` one step per response. A short feed page can continue;
+  an empty raw feed or explicit end marker terminates. Search `page` retains its separate
+  short-page termination policy. Common state consumes only `VideoPage.nextCursor`: null is terminal,
   and short pages from another platform can continue. Refresh/new search
   invalidates old requests; one append may be in flight. Deduplicate by full
   `MediaIdentity`, reject repeated/visited cursors, and pause automatic append

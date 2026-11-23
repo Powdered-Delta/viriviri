@@ -10,11 +10,11 @@ class PlaybackVolumeControlTest {
   }
 
   @Test
-  fun labelsUseSafeFallbackForUnsupportedOrInvalidValues() {
+  fun labelsShowContinuousVolumeAndUseSafeFallbackForInvalidValues() {
     assertEquals("Vol 0%", PlaybackVolumeControl.label(0f))
     assertEquals("Vol 50%", PlaybackVolumeControl.label(0.5f))
     assertEquals("Vol 100%", PlaybackVolumeControl.label(1f))
-    assertEquals("Vol 100%", PlaybackVolumeControl.label(0.6f))
+    assertEquals("Vol 60%", PlaybackVolumeControl.label(0.6f))
     assertEquals("Vol 100%", PlaybackVolumeControl.label(Float.NaN))
   }
 

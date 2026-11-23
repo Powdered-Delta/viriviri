@@ -22,8 +22,6 @@ internal fun VideoDescription(app: ViriViriAppState, palette: CinemaPalette) {
   val identity = ui.selected?.identity
   val style = WorkbenchPanelStyle.fromPalette(palette)
   key(identity) {
-    var expanded by remember { mutableStateOf(false) }
-    var overflows by remember { mutableStateOf(false) }
     Column {
       Text("简介", color = style.text)
       when {
@@ -38,13 +36,7 @@ internal fun VideoDescription(app: ViriViriAppState, palette: CinemaPalette) {
         context.details.description.isNullOrBlank() -> Text(stringResource(R.string.detail_no_description), color = style.secondaryText)
         else -> {
           val text = context.details.description.orEmpty()
-          VideoRichText(text, app, palette, context.identity,
-              modifier = if (expanded) Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState()) else Modifier,
-              maxLines = if (expanded) Int.MAX_VALUE else 5,
-              onTextLayout = { if (!expanded) overflows = it.hasVisualOverflow })
-          if (expanded || overflows) TextButton(onClick = { expanded = !expanded }) {
-            Text(if (expanded) "收起简介" else "展开简介", color = style.text)
-          }
+          VideoRichText(text, app, palette, context.identity)
         }
       }
     }

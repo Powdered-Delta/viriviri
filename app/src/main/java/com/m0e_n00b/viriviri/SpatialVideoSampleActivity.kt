@@ -793,10 +793,7 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
     imageViewerPanelVisible = visible
     if (!visible) ViriViriApplication.appState.imageViewer.pauseHost(this)
     entity.setComponent(Visible(visible))
-    if (::spatialPanelVisibilityController.isInitialized) {
-      spatialPanelVisibilityController.setInputAllowed(entity, visible)
-      spatialPanelVisibilityController.setInputAllowed(Entity(R.id.video_selector_panel), !visible)
-    }
+    // The larger viewer sits in front of the rail and takes the nearest hit while visible.
   }
 
   /**
@@ -1758,6 +1755,7 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
                 ImmersiveCenterContentPanel(
                     appState = ViriViriApplication.appState,
                     onVideoSelected = { dismissWorkbenchFromCenterContent("videoSelected") },
+                    onReturnToPlayback = { dismissWorkbenchFromCenterContent("returnVideo") },
                     onDismissWorkbench = { dismissWorkbenchFromCenterContent("centerPanelBlank") },
                 )
               }
@@ -2084,7 +2082,7 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
             panelIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-    ViriViriApplication.appState.playerSession.beginOutputHandoff()
+    ViriViriApplication.appState.playerSession.beginOutputHandoff(to2d = true)
     startActivity(
         Intent(Intent.ACTION_MAIN)
             .addCategory(Intent.CATEGORY_HOME)
@@ -2640,7 +2638,7 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
 
   fun togglePlay() {
     scene.playSound(audio, 1f)
-    player.playWhenReady = !player.playWhenReady
+    player.togglePlayback()
   }
 
   public fun setVideo(video: Uri) {

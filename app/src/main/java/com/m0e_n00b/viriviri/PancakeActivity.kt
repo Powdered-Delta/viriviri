@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -68,6 +69,7 @@ class PancakeActivity : ComponentActivity() {
 
   override fun onStart() {
     super.onStart()
+    ViriViriApplication.appState.playerSession.beginOutputHandoff(to2d = true)
     ViriViriApplication.appState.restorePancakeBrowseRoute()
   }
 
@@ -83,7 +85,7 @@ class PancakeActivity : ComponentActivity() {
     setContent {
       MaterialTheme(colors = darkColors(primary = Color(0xFF82AAFF), secondary = Color(0xFFFFD666), surface = Color(0xFF1C2028))) {
         PancakeScreen(ViriViriApplication.appState) {
-          ViriViriApplication.appState.playerSession.beginOutputHandoff()
+          ViriViriApplication.appState.playerSession.beginOutputHandoff(to2d = false)
           startActivity(
               Intent(this, SpatialVideoSampleActivity::class.java).apply {
                 action = Intent.ACTION_MAIN
@@ -119,6 +121,7 @@ private fun PancakeScreen(appState: ViriViriAppState, onReturnToImmersive: () ->
   val listHeader = !viewerVisible && !state.accountOpen && !state.profileOpen && !state.engagementOpen &&
       state.searchWorkspace.route in listOf(SearchWorkspaceRoute.RECOMMENDATIONS, SearchWorkspaceRoute.SEARCH_RESULTS, SearchWorkspaceRoute.SEARCH_EMPTY)
   val searchRoute = state.searchWorkspace.route
+  val account = appState.accountController?.state?.collectAsState()?.value?.account
   androidx.activity.compose.BackHandler(listHeader && !state.inputUi.visible && searchRoute != SearchWorkspaceRoute.RECOMMENDATIONS) {
     if (searchRoute == SearchWorkspaceRoute.SEARCH_RESULTS) appState.returnToSearchEmpty() else appState.closeSearchWorkspace()
   }
@@ -127,7 +130,9 @@ private fun PancakeScreen(appState: ViriViriAppState, onReturnToImmersive: () ->
     if (listHeader && searchRoute == SearchWorkspaceRoute.RECOMMENDATIONS && appState.supports(PlatformFeature.SEARCH)) {
       PancakeIcon(Icons.Default.Search, "搜索视频", onClick = appState::openSearchWorkspace)
     }
-    if (appState.supports(PlatformFeature.PLAYBACK)) PancakeIcon(Icons.Default.History, "观看历史") { showHistory() }
+    if (account == null && appState.supports(PlatformFeature.PLAYBACK)) {
+      PancakeIcon(Icons.Default.History, "观看历史") { showHistory() }
+    }
     if (appState.supports(PlatformFeature.LEGACY_ACCOUNT) && appState.accountController != null) {
       AccountAvatarButton(appState, MaterialTheme.colors.onSurface, onClick = appState::openOwnProfile)
     }
@@ -135,9 +140,12 @@ private fun PancakeScreen(appState: ViriViriAppState, onReturnToImmersive: () ->
   }
   BoxWithConstraints(Modifier.fillMaxSize()) {
     val keyboardHeightLimit = minOf(348.dp, maxHeight * 0.5f)
+    val dockAccountKeyboard = state.accountOpen && state.inputUi.visible
+    val accountKeyboardHeight = minOf(320.dp, maxHeight * 0.42f)
     Column(
         modifier = Modifier.fillMaxSize().background(if (fullscreenVisible) Color.Black else Color(0xFF102025))
-            .padding(if (fullscreenVisible) 0.dp else 20.dp),
+            .padding(if (fullscreenVisible) 0.dp else 20.dp)
+            .then(if (state.accountOpen) Modifier.imePadding() else Modifier),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
       if (!historyVisible && !viewerVisible && !listHeader && !state.profileOpen && !state.accountOpen) Row(
@@ -153,7 +161,7 @@ private fun PancakeScreen(appState: ViriViriAppState, onReturnToImmersive: () ->
             appState,
             showPlayer = true,
             profileActions = { PancakeImmersiveAction(onClick = onReturnToImmersive) },
-            onOpenHistory = { showHistory(fromProfile = true) },
+            onOpenHistory = { showHistory(fromProfile = account != null) },
             listActions = if (listHeader) browseActions else null,
             onVideoSelected = { fullscreen = false; miniPlayer = false; historyPlayback = false },
             pancakeViewer = {
@@ -224,11 +232,16 @@ private fun PancakeScreen(appState: ViriViriAppState, onReturnToImmersive: () ->
             }, modifier = Modifier.fillMaxWidth(0.9f).fillMaxHeight(0.95f))
           }
         }
-        if (state.inputUi.visible) {
+        if (state.inputUi.visible && !dockAccountKeyboard) {
           Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(keyboardHeightLimit)
               .background(Color(0xFF1C2028))) {
             AppInputConsole(appState.inputController)
           }
+        }
+      }
+      if (dockAccountKeyboard) {
+        Box(Modifier.fillMaxWidth().height(accountKeyboardHeight).background(MaterialTheme.colors.surface)) {
+          AppInputConsole(appState.inputController)
         }
       }
     }

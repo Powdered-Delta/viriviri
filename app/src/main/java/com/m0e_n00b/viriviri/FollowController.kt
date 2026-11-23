@@ -1,6 +1,7 @@
 package com.m0e_n00b.viriviri
 
 import kotlinx.coroutines.*
+import kotlin.time.TimeSource
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
@@ -52,15 +53,29 @@ internal class FollowController(private val scope: CoroutineScope, private val s
       } else refs[key] = count - 1
     }
   }
-  fun refresh(key: FollowKey) {
+  fun retryRead(key: FollowKey) {
+    val state = mutable.value[key] ?: return
+    if (state.error == null && !state.uncertain) return
+    refresh(key, manualRetry = true)
+  }
+
+  private fun refresh(key: FollowKey, manualRetry: Boolean = false) {
     if (!current(key) || !refs.containsKey(key) || pending == ledger(key)) return
+    val state = mutable.value[key] ?: FollowState()
+    if (state.loading || state.busy) return
     val auth = session()?.takeIf { it.uid == key.actor && it.revision == key.revision } ?: return
     jobs.remove(key)?.cancel()
     val token = (tokens[key] ?: 0) + 1; tokens[key] = token
-    publish(key, (mutable.value[key] ?: FollowState()).copy(loading = true, error = null))
+    publish(key, state.copy(loading = true, error = null))
     jobs[key] = scope.launch {
+      val started = TimeSource.Monotonic.markNow()
+      // Keep an immediately failing manual request single-flight across a double click.
+      suspend fun finishRetryWindow() {
+        if (manualRetry) delay((750L - started.elapsedNow().inWholeMilliseconds).coerceAtLeast(0L))
+      }
       try {
         val attribute = api.userRelation(key.target, auth)
+        finishRetryWindow()
         if (!current(key) || tokens[key] != token || !refs.containsKey(key)) return@launch
         val desired = expected[ledger(key)]
         val following = attribute in setOf(1, 2, 6)
@@ -73,6 +88,7 @@ internal class FollowController(private val scope: CoroutineScope, private val s
         }
       } catch (e: CancellationException) { throw e }
       catch (e: Exception) {
+        finishRetryWindow()
         if (current(key) && tokens[key] == token && refs.containsKey(key)) publish(key, (mutable.value[key] ?: FollowState()).copy(
             loading = false, error = (e as? EngagementFailure)?.readable ?: "关注状态读取失败，请重试"))
       }

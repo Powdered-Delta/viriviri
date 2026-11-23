@@ -595,7 +595,7 @@ Spatial Compose 面板保留身份校验的页面内返回，不创建假 Activi
 [实现，B 站 legacy] 本节协议／UID／aid 均局限于可选 B 站服务；`legacyInteractions` 不支持时，UI 不挂载互动／关注入口，命令也拒绝执行，不能为其他平台借用 B 站会话。
 
 [实现，app] `EngagementEntry` 在左详情栏与 2D Viewer 内显示点赞、投币、收藏图标。
-点赞直接切换；投币数量确认、收藏夹选择是原详情内容内的有界展开区，不切换中心路由。
+点赞直接切换；投币数量确认和收藏夹选择在 2D 与沉浸式中共用模态弹窗，不切换中心路由。
 `EngagementController.claimEntry` 为此提供前台宿主 lease，离开宿主或打开覆盖层即释放。
 `EngagementController` 持有共享关系、收藏选择、评论草稿、分页与滚动位置。
 `EngagementIdentity` 绑定 BV、aid、账号 UID、会话 revision 与页面 generation；
@@ -641,7 +641,7 @@ flowchart TD
     Detail["EngagementEntry / 视频上下文"] --> EntryLease["claimEntry / 当前身份与宿主"]
     EntryLease --> Like["点赞图标直接切换 / 即时反馈"]
     EntryLease --> Choices["原详情内展开 COINS 或 FAVORITES"]
-    Choices --> Submit["确认数量或右上角图标保存收藏夹"]
+    Choices --> Submit["确认投币数量或保存收藏夹"]
     Drawer --> Composer["composerExpanded / 默认一行 / 回复或输入展开"]
     Composer --> Editor["AppInputField / 唯一编辑源 / 收起保留草稿"]
     Like --> Write["原账号快照 / 全局 pending / 显式 POST"]
@@ -911,7 +911,7 @@ Transport 没有标题：当前视频标题属于 Context / Detail 内容。
 弹出菜单（音量 / 清晰度 / 倍速 / 显示比例 / 画布大小，以及 debug 的调试目标 / 调试方案）
 由播放控制按钮或现有调试入口触发，复用 `immersive_playback_tools` 的空间浮层。设置、清晰度和倍速使用紧凑竖列，长列表在面板内滚动。音量使用竖滑条，拖动实时生效。面板前方保留射线命中，播放控制条与视频 Surface 保持原位。播放控制层在实际播放且连续 3 秒空闲后淡出。暂停、菜单展开和拖动期间保持可见。Workbench 显隐只更新已有面板的透明度、可见性与命中状态。播放控制层淡出后也关闭其空间可见性。视频承载面保持不可命中，幕布点击由舞台几何计算。
 
-[实现] 沉浸式播放工具由 SpatialVideoSampleActivity 管理。`immersive_playback_tools` 在首次使用时创建，随视频舞台移动，位于播放控制层前方；预览态关闭射线命中，空降和盯帧态由 Compose 内容处理。拖动进度时读取附近关键帧，松手提交。盯帧隐藏后从舞台重新打开，并保留当前步长与字幕、弹幕显隐。截图读取现有视频 Surface，并按视频边界合成舞台叠加层。
+[实现] 沉浸式播放工具由 SpatialVideoSampleActivity 管理。`immersive_playback_tools` 在首次使用时创建，随视频舞台移动，位于播放控制层前方；预览态关闭射线命中，空降和盯帧态由 Compose 内容处理。拖动进度时读取附近关键帧，松手提交。盯帧隐藏后从舞台重新打开，并保留当前步长与字幕、弹幕显隐。截图读取现有视频 Surface，并按视频边界合成舞台叠加层。播放时弹幕使用完整 16:9 舞台和自己的透明合成遮罩，竖屏视频仍按原比例居中。
 统一经 `darkPopupMenu` 构建：它用 `ContextThemeWrapper` 套上 `Theme.ViriViri.DarkPopup`
 （`Widget.ViriViri.DarkPopupMenu` + `colors.xml`，取色镜像 `CinemaPalette.DARK`）。
 两个 Activity 用的是裸 `android:Theme`（`Theme.Transparent`），因此未包装的 `PopupMenu`
@@ -1053,7 +1053,7 @@ SDK 0.13.2 的这些 typed registration 不执行追加的 config modifier；旧
 `bindImageViewerPanel` 将场景本地姿态挂到左轨，保持前方 8 cm；跟随左轨与幕布组移动。
 owner 为 `ImageViewerController`（来源、请求、导出、播放意图及独占 Drawable 绑定状态）及宿主的 `syncImageViewerPanel`
 （唯一空间可见性与命中 owner）。显示条件为图片来源存在且 DETAIL_RAIL 可见。
-打开时左轨的 Panel/Hittable 退出命中，关闭后恢复；查看器自身接收指针，不注册外围收起逻辑。
+查看器显示时凭借前方深度成为重叠区域的最近原生命中目标。左轨保留注册时的原生命中，查看器隐藏后由可见性退出命中。详见 [沉浸式射线命中排查](immersive-ray-hit-troubleshooting.md)。
 默认排序为 UI 的 4 之前景层 5，无视频 Surface，无 PlayerSession 或媒体几何调用。
 
 ```mermaid

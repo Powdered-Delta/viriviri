@@ -1,12 +1,11 @@
 package com.m0e_n00b.viriviri
 
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.*
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.ThumbUp
@@ -32,7 +31,7 @@ import com.m0e_n00b.spatialworkbench.core.CinemaPalette
 @Composable
 internal fun EngagementEntry(app: ViriViriAppState, palette: CinemaPalette,
     onOpen: ((EngagementIdentity, EngagementMode) -> Unit)? = null, includeComments: Boolean = true,
-    besideComments: Boolean = false, coinModal: Boolean = false) {
+    besideComments: Boolean = false) {
   if (!app.supports(PlatformFeature.LEGACY_INTERACTIONS)) return
   val controller = app.engagement ?: return
   val s by controller.state.collectAsState()
@@ -40,6 +39,7 @@ internal fun EngagementEntry(app: ViriViriAppState, palette: CinemaPalette,
   val context by app.videoContext.collectAsState()
   val lifecycle = LocalLifecycleOwner.current.lifecycle
   val style = WorkbenchPanelStyle.fromPalette(palette)
+  val hostContext = androidx.compose.ui.platform.LocalContext.current
   val id = s.identity
   val mediaIdentity = ui.selected?.identity
   val allowed = mediaIdentity != null && (besideComments || !ui.engagementOpen) && !ui.accountOpen && !ui.profileOpen && app.currentLegacyMedia(id?.videoId) == mediaIdentity
@@ -96,6 +96,20 @@ internal fun EngagementEntry(app: ViriViriAppState, palette: CinemaPalette,
         EngagementIcon(if (s.relation?.favorite == true) Icons.Filled.Star else Icons.Outlined.StarBorder,
             if (s.relation?.favorite == true) "已收藏" else "收藏", s.relation?.favorite == true,
             "favorite" in s.busy, idle, style, Modifier.weight(1f)) { choose(EngagementMode.FAVORITES) }
+        val video = ui.selected
+        EngagementIcon(Icons.Filled.Share, "分享", false, false, !video?.videoUrl.isNullOrBlank(), style, Modifier.weight(1f)) {
+          if (video != null) {
+            val share = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+              type = "text/plain"
+              putExtra(android.content.Intent.EXTRA_TEXT, "${video.title}\n${video.videoUrl}")
+            }
+            val chooser = android.content.Intent.createChooser(share, "分享视频")
+            val activity = generateSequence(hostContext) { (it as? android.content.ContextWrapper)?.baseContext }
+                .filterIsInstance<android.app.Activity>().firstOrNull()
+            if (activity is PancakeActivity) activity.startActivity(chooser)
+            else hostContext.startActivity(chooser.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+          }
+        }
         if (includeComments) EngagementIcon(Icons.AutoMirrored.Outlined.Comment, "评论", false, false, active, style, Modifier.weight(1f)) {
           act { value -> if (onOpen != null) onOpen(value.identity, EngagementMode.COMMENTS) else if (!ui.engagementOpen) app.openEngagement(value.identity, EngagementMode.COMMENTS) }
         }
@@ -116,33 +130,23 @@ internal fun EngagementEntry(app: ViriViriAppState, palette: CinemaPalette,
         TextButton(enabled = idle, onClick = { act(controller::refreshEntry) }) { Text("重试同步", color = style.text) }
       }
       val dismissSheet = { sheet = null; recovery = false }
-      val showCoinDialog = coinModal && sheet == EngagementMode.COINS
       val sheetContent: @Composable () -> Unit = {
-        Column(Modifier.padding(if (showCoinDialog) 16.dp else 8.dp)
-            .then(if (showCoinDialog) Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()) else Modifier),
+        Column(Modifier.padding(16.dp).heightIn(max = 480.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(4.dp)) {
           Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text(if (sheet == EngagementMode.COINS) "投币" else "选择收藏夹", color = style.text, modifier = Modifier.weight(1f))
-            if (sheet == EngagementMode.FAVORITES) {
-              val changed = s.selectedFolders != s.folders.filter { it.contains }.map { it.id }.toSet()
-              PanelIconButton(Icons.Filled.Save, "保存收藏夹选择", style, busy = "favorite" in s.busy,
-                  enabled = idle && changed && s.foldersLoaded && !s.foldersLoading && s.foldersError == null && "favorite" !in s.unknown,
-                  onClick = { act(controller::favorite) })
-              PanelIconButton(Icons.Filled.Close, "关闭收藏管理", style, onClick = { sheet = null; recovery = false })
-            } else TextButton(onClick = { sheet = null; recovery = false }) { Text("关闭", color = style.text) }
+            PanelIconButton(Icons.Filled.Close, "关闭", style, onClick = dismissSheet)
           }
           if (sheet == EngagementMode.COINS) {
             val maximum = if (known && s.coinLimit != null) (s.coinLimit!! - s.relation!!.coins).coerceIn(0, 2) else 0
             LaunchedEffect(maximum) { if (maximum > 0) amount = amount.coerceIn(1, maximum) }
             Text("投币不可撤销。", color = style.secondaryText)
-            if (showCoinDialog) {
-              s.message?.let { Text(it, color = style.text) }
-              s.relationError?.let { error ->
-                Text(error, color = style.secondaryText)
-                TextButton(enabled = idle, onClick = { act(controller::refreshEntry) }) { Text("重试同步", color = style.text) }
-              }
-              if ("coin" in s.busy) Text("正在投币…", color = style.secondaryText)
+            s.message?.let { Text(it, color = style.text) }
+            s.relationError?.let { error ->
+              Text(error, color = style.secondaryText)
+              TextButton(enabled = idle, onClick = { act(controller::refreshEntry) }) { Text("重试同步", color = style.text) }
             }
+            if ("coin" in s.busy) Text("正在投币…", color = style.secondaryText)
             when {
               "coin" in s.unknown -> {
                 Text("上次投币可能已经到账，已暂停再次投币。", color = style.text)
@@ -181,6 +185,7 @@ internal fun EngagementEntry(app: ViriViriAppState, palette: CinemaPalette,
               }
             }
           } else {
+            s.message?.let { Text(it, color = style.text) }
             if (s.foldersLoading) Text("正在加载收藏夹…", color = style.secondaryText)
             s.foldersError?.let {
               Text(it, color = style.secondaryText)
@@ -197,18 +202,23 @@ internal fun EngagementEntry(app: ViriViriAppState, palette: CinemaPalette,
                 }
               }
             }
+            val changed = s.selectedFolders != s.folders.filter { it.contains }.map { it.id }.toSet()
+            Button(
+                onClick = { act(controller::favorite) },
+                enabled = idle && changed && s.foldersLoaded && !s.foldersLoading &&
+                    s.foldersError == null && "favorite" !in s.unknown,
+                colors = colors,
+            ) { Text(if ("favorite" in s.busy) "正在保存…" else "保存收藏夹") }
           }
         }
       }
-      if (showCoinDialog) {
+      if (sheet != null) {
         androidx.compose.ui.window.Dialog(onDismissRequest = dismissSheet,
             properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
           Surface(color = style.surface, modifier = Modifier.widthIn(max = 400.dp).fillMaxWidth(0.86f),
-              shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp), elevation = 8.dp,
+              shape = MaterialTheme.shapes.medium, elevation = 8.dp,
               content = sheetContent)
         }
-      } else if (sheet != null) {
-        Surface(color = style.surface, modifier = Modifier.fillMaxWidth().border(1.dp, style.border), content = sheetContent)
       }
     }
   }

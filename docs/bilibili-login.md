@@ -1,5 +1,7 @@
 # Bilibili account login
 
+短信和密码表单先显示可整行点击的协议复选框。勾选后启用相应操作，短信发送结果显示在获取按钮旁。2D 登录期间，内置键盘停靠在表单下方，表单保留独立滚动区域。
+
 ## Current implementation
 
 The account icon in GlobalNavigation and the Account button in the 2D host open

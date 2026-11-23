@@ -30,7 +30,7 @@ internal fun WatchHistoryScreen(
     refreshRequest: Int,
     miniPlayerVisible: Boolean,
     onBack: () -> Unit,
-    onImmersive: () -> Unit,
+    onImmersive: (() -> Unit)?,
     onSelect: (WatchRecord) -> Unit,
 ) {
   val account = app.accountController?.state?.collectAsState()?.value
@@ -126,7 +126,7 @@ internal fun WatchHistoryScreen(
               Text(if (uid == null) "本机记录" else "本机和云端记录")
             }
             if (uid != null) PancakeIcon(Icons.Default.Refresh, "刷新历史", enabled = !loading) { load(null) }
-            PancakeImmersiveAction(onClick = onImmersive)
+            onImmersive?.let { PancakeImmersiveAction(onClick = it) }
           }
           deleteError?.let { Text(it, modifier = Modifier.padding(horizontal = 12.dp)) }
           val records = mergeWatchHistory(local.filter { it.video.platformId == app.platformDescriptor.id }, cloud)

@@ -61,8 +61,20 @@ internal fun ImmersivePlaybackTools(
   var status by remember(ui.selected?.identity) { mutableStateOf<String?>(null) }
   var busy by remember(ui.selected?.identity) { mutableStateOf(false) }
   val scope = rememberCoroutineScope()
-  val ready = frame != null && !player.playWhenReady && player.isCurrentMediaItemSeekable &&
+  fun canStep() = !player.playWhenReady && player.isCurrentMediaItemSeekable &&
       (player.playbackState == Player.STATE_READY || player.playbackState == Player.STATE_ENDED)
+  var playerReady by remember(player) { mutableStateOf(canStep()) }
+  DisposableEffect(player) {
+    val listener = object : Player.Listener {
+      override fun onEvents(player: Player, events: Player.Events) {
+        playerReady = canStep()
+      }
+    }
+    player.addListener(listener)
+    playerReady = canStep()
+    onDispose { player.removeListener(listener) }
+  }
+  val ready = frame != null && playerReady
   fun runAction(action: suspend () -> Unit) {
     if (busy) return
     busy = true
@@ -179,14 +191,18 @@ private suspend fun stepImmersiveFrame(
         }
       }
 
-  val seekParameters = player.seekParameters
-  player.setSeekParameters(SeekParameters.EXACT)
-  try {
-    player.seekTo(targetMs)
-  } finally {
-    player.setSeekParameters(seekParameters)
+  // Requests within the current millisecond can be coalesced by Media3.
+  val samePosition = target != null && targetMs == player.currentPosition && player.playbackState == Player.STATE_READY
+  if (!samePosition) {
+    val seekParameters = player.seekParameters
+    player.setSeekParameters(SeekParameters.EXACT)
+    try {
+      player.seekTo(targetMs)
+    } finally {
+      player.setSeekParameters(seekParameters)
+    }
+    if (awaitFrame(before, if (target == null) 5_000L else 1_500L) != null) return
   }
-  if (awaitFrame(before, if (target == null) 5_000L else 1_500L) != null) return
   if (target != null && active()) {
     val previous = frameSignal.value
     if (previous?.generation == generation && sameVideoFrameTime(previous.presentationTimeUs, target.timeUs)) return

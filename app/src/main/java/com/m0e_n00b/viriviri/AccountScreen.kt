@@ -4,6 +4,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.*
@@ -19,7 +22,7 @@ import com.m0e_n00b.spatialworkbench.compose.WorkbenchPanelStyle
 import com.m0e_n00b.spatialworkbench.core.CinemaPalette
 
 @Composable
-internal fun AccountScreen(appState: ViriViriAppState, palette: CinemaPalette, onBack: () -> Unit, nativeActions: (@Composable () -> Unit)? = null) {
+internal fun AccountScreen(appState: ViriViriAppState, palette: CinemaPalette, onBack: () -> Unit, nativeActions: (@Composable () -> Unit)? = null, onOpenHistory: (() -> Unit)? = null) {
   val controller = appState.accountController
   if (!appState.supports(PlatformFeature.LEGACY_ACCOUNT) || controller == null) {
     Text("当前平台不支持账号登录")
@@ -47,6 +50,7 @@ internal fun AccountScreen(appState: ViriViriAppState, palette: CinemaPalette, o
     if (state.riskPhone != null || state.error != null) password = TextFieldValue()
   }
   fun sendCode() {
+    if (state.busy) return
     localError = null
     if (!agreed) { localError = "请先阅读并同意登录协议"; return }
     if (!phone.text.matches(Regex("1[0-9]{10}"))) { localError = "请输入中国大陆 11 位手机号"; return }
@@ -54,9 +58,13 @@ internal fun AccountScreen(appState: ViriViriAppState, palette: CinemaPalette, o
     controller.sendSms(phone.text)
   }
   fun submit() {
+    if (state.busy) return
     localError = null
     if (!agreed) { localError = "请先阅读并同意登录协议"; return }
-    if (method == LoginPurpose.SMS) controller.loginSms(phone.text, code.text)
+    if (method == LoginPurpose.SMS) {
+      appState.inputController.hide()
+      controller.loginSms(phone.text, code.text)
+    }
     else if (username.text.isBlank() || password.text.isEmpty()) localError = "请输入账号和密码"
     else { appState.inputController.hide(); controller.loginPassword(username.text, password.text) }
   }
@@ -68,6 +76,9 @@ internal fun AccountScreen(appState: ViriViriAppState, palette: CinemaPalette, o
       PanelIconButton(Icons.AutoMirrored.Filled.ArrowBack, "返回", style, showTooltip = false, onClick = onBack)
       Text("账号", color = style.text, style = MaterialTheme.typography.h6)
       Spacer(Modifier.weight(1f))
+      if (state.account == null && onOpenHistory != null) TextButton(onClick = onOpenHistory) {
+        Text("本地观看历史", color = style.text)
+      }
       nativeActions?.invoke()
     }
     val captcha = state.captcha
@@ -129,15 +140,41 @@ internal fun AccountScreen(appState: ViriViriAppState, palette: CinemaPalette, o
             }
           }
           if (!state.busy) {
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(value = agreed, role = Role.Checkbox) {
+                  agreed = it
+                  localError = null
+                },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                Checkbox(checked = agreed, onCheckedChange = null,
+                    colors = CheckboxDefaults.colors(checkedColor = style.accent, uncheckedColor = style.secondaryText))
+              }
+              Text("我已阅读并同意哔哩哔哩用户协议和隐私政策", Modifier.weight(1f), color = style.text)
+            }
+            val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
+            Row {
+              TextButton(onClick = { uriHandler.openUri("https://www.bilibili.com/blackboard/protocal/licence.html") }) { Text("用户协议", color = style.accent) }
+              TextButton(onClick = { uriHandler.openUri("https://www.bilibili.com/blackboard/privacy-pc.html") }) { Text("隐私政策", color = style.accent) }
+            }
+            if (method == LoginPurpose.SMS) {
+              Text("未注册的手机号可能会创建账号。", color = style.secondaryText)
+            }
+            if (!agreed) Text(
+                if (method == LoginPurpose.SMS) "同意协议后可获取验证码。" else "同意协议后可登录。",
+                color = style.secondaryText,
+            )
             if (method == LoginPurpose.SMS) {
               LoginField("手机号（+86 中国大陆）", "login-phone", phone,
                   { if (phone.text != it.text) { code = TextFieldValue(); controller.phoneChanged() }; phone = it }, appState,
                   InputFieldKind.NUMBER, ImeAction.Next, style = style, onAction = { codeHandle.internal() })
               Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button(onClick = ::sendCode, enabled = state.smsWaitSeconds == 0) {
+                Button(onClick = ::sendCode, enabled = agreed && state.smsWaitSeconds == 0) {
                   Text(if (state.smsWaitSeconds > 0) "${state.smsWaitSeconds} 秒后重发" else "获取验证码")
                 }
               }
+              (localError ?: state.error ?: state.message)?.let { Text(it, color = style.text) }
               LoginField("短信验证码", "login-code", code, { code = it }, appState,
                   InputFieldKind.NUMBER, ImeAction.Done, codeHandle, style, ::submit)
             } else {
@@ -146,15 +183,6 @@ internal fun AccountScreen(appState: ViriViriAppState, palette: CinemaPalette, o
               LoginField("密码", "login-password", password, { password = it }, appState,
                   InputFieldKind.PASSWORD, ImeAction.Done, secretHandle, style, ::submit)
             }
-            Row {
-              Checkbox(checked = agreed, onCheckedChange = { agreed = it })
-              Text("我已阅读并同意哔哩哔哩用户协议和隐私政策；短信登录可能为未注册手机号创建账号。", color = style.secondaryText)
-            }
-            val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
-            Row {
-              TextButton(onClick = { uriHandler.openUri("https://www.bilibili.com/blackboard/protocal/licence.html") }) { Text("用户协议", color = style.secondaryText) }
-              TextButton(onClick = { uriHandler.openUri("https://www.bilibili.com/blackboard/privacy-pc.html") }) { Text("隐私政策", color = style.secondaryText) }
-            }
             Button(onClick = ::submit, enabled = agreed) { Text("登录") }
           }
           TextButton(onClick = { password = TextFieldValue(); controller.openWebLogin() }, enabled = !state.busy) {
@@ -162,8 +190,9 @@ internal fun AccountScreen(appState: ViriViriAppState, palette: CinemaPalette, o
           }
         }
         if (state.busy) { LinearProgressIndicator(Modifier.fillMaxWidth()); Text("正在处理，请稍候…", color = style.secondaryText) }
-        (localError ?: state.error)?.let { Text(it, color = style.text) }
-        state.message?.let { Text(it, color = style.secondaryText) }
+        if (state.busy || method != LoginPurpose.SMS || account != null || state.hasSession || state.riskPhone != null) {
+          (localError ?: state.error ?: state.message)?.let { Text(it, color = style.text) }
+        }
         if (state.busy) TextButton(onClick = { password = TextFieldValue(); controller.cancelChallenge() }) { Text("取消", color = style.text) }
       }
     }

@@ -5,6 +5,7 @@ import androidx.compose.material.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -44,19 +45,36 @@ internal fun FollowButton(app: ViriViriAppState, uid: Long, palette: CinemaPalet
     }
     val value = states[key]
     fun active() = liveAdmission() && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+    val canRetry = key != null && value != null && !value.loading && !value.busy &&
+        (value.error != null || value.uncertain)
+    val canChange = value?.attribute != null && !value.loading && !value.busy && value.attribute != 128
     Column {
-      Button(enabled = allowed && (actor == null || (value?.attribute != null && !value.loading && !value.busy && value.error == null && !value.uncertain && value.attribute != 128)),
+      Button(enabled = allowed && (actor == null || canRetry || canChange),
           onClick = {
             if (active()) {
               if (actor == null) app.openAccountWorkspace()
+              else if (canRetry && key != null) follows.retryRead(key)
               else if (value?.following == true) confirm = true
               else if (key != null) follows.change(key, true) { active() }
             }
           }, colors = ButtonDefaults.buttonColors(backgroundColor = style.accent, contentColor = style.accentContent)) {
-        Icon(if (value?.following == true) Icons.Default.Check else Icons.Default.PersonAdd, contentDescription = null, modifier = Modifier.size(18.dp))
+        val icon = when {
+          canRetry -> Icons.Default.Refresh
+          value?.following == true -> Icons.Default.Check
+          else -> Icons.Default.PersonAdd
+        }
+        Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(6.dp))
-        Text(when { actor == null -> "登录后关注"; value?.busy == true -> "正在提交…"; value?.loading == true || value == null -> "读取关注状态…";
-          value.attribute == 128 -> "已拉黑"; value.uncertain -> "关系待同步"; value.following -> if (value.attribute == 6) "已互关" else "已关注"; else -> "关注" })
+        Text(when {
+          actor == null -> "登录后关注"
+          value?.busy == true -> "正在提交…"
+          value?.loading == true || value == null -> "读取关注状态…"
+          canRetry -> "重试关注状态"
+          value.attribute == 128 -> "已拉黑"
+          value.attribute == 6 -> "已互关"
+          value.following -> "已关注"
+          else -> "关注"
+        })
       }
       if (confirm && key != null) Row {
         TextButton(onClick = { if (active()) { confirm = false; follows.change(key, false) { active() } } }) { Text("确认取消关注", color = style.text) }
@@ -64,8 +82,7 @@ internal fun FollowButton(app: ViriViriAppState, uid: Long, palette: CinemaPalet
       }
       value?.message?.let { Text(it, color = style.secondaryText) }
       value?.error?.let { Text(it, color = style.secondaryText) }
-      if (key != null && (value?.error != null || value?.uncertain == true)) TextButton(enabled = value?.busy != true && value?.loading != true,
-          onClick = { if (active()) follows.refresh(key) }) { Text("重试读取关注状态", color = style.text) }
+
     }
   }
 }

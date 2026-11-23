@@ -39,6 +39,8 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.DpOffset
@@ -508,10 +510,7 @@ internal fun PancakeViewer(
                       dismissSelect()
                     }
                   }
-                  PancakeOverlay.VOLUME -> Column(Modifier.padding(horizontal = 12.dp)) {
-                    Text("音量 ${(volume * 100).toInt()}%")
-                    Slider(volume.coerceIn(0f, 1f), onValueChange = { player.volume = it })
-                  }
+                  PancakeOverlay.VOLUME -> PancakeVolumeSlider(volume) { player.volume = it }
                   else -> Unit
                 }
               }
@@ -523,7 +522,7 @@ internal fun PancakeViewer(
               Row(Modifier.align(Alignment.Center), horizontalArrangement = Arrangement.spacedBy(12.dp),
                   verticalAlignment = Alignment.CenterVertically) {
                 PancakeIcon(Icons.Default.Replay10, "快退 10 秒", enabled = canSeek, overVideo = true) { seekTo(position - 10_000) }
-                Button(onClick = { if (player.playWhenReady) player.pause() else player.play() },
+                Button(onClick = { player.togglePlayback() },
                     colors = ButtonDefaults.buttonColors(backgroundColor = Color(0xFF2456AB), contentColor = Color.White),
                     modifier = Modifier.size(64.dp), shape = CircleShape,
                     contentPadding = PaddingValues(0.dp), enabled = identity != null) {
@@ -555,6 +554,13 @@ internal fun PancakeViewer(
                   if (hasDanmaku) PancakeIcon(Icons.Default.Subtitles, if (danmakuVisible) "关闭弹幕" else "开启弹幕",
                       selected = danmakuVisible) {
                     app.playerSession.setDanmakuVisible(!danmakuVisible)
+                  }
+                  PancakeSelect(overlay == PancakeOverlay.VOLUME && !fromMenu, ::dismissSelect, anchor = {
+                    PancakeIcon(Icons.Default.VolumeUp, "音量 ${PlaybackVolumeControl.compactLabel(volume)}") {
+                      overlay = PancakeOverlay.VOLUME
+                    }
+                  }) {
+                    PancakeVolumeSlider(volume) { player.volume = it }
                   }
                   PancakeSelect(overlay == PancakeOverlay.SPEED && !fromMenu, ::dismissSelect, anchor = {
                     TextButton(onClick = { overlay = PancakeOverlay.SPEED }) {
@@ -650,8 +656,9 @@ internal fun PancakeViewer(
         if (!fullscreen) {
           Column(Modifier.fillMaxWidth().heightIn(max = 156.dp).verticalScroll(rememberScrollState()).padding(top = 6.dp)) {
             CreatorProfileEntry(app, inlineFollow = true)
-            EngagementEntry(app, CinemaPalette.DARK, besideComments = true, coinModal = true)
+            EngagementEntry(app, CinemaPalette.DARK, includeComments = false, besideComments = true)
             VideoMetadata(app, CinemaPalette.DARK)
+            VideoDescription(app, CinemaPalette.DARK)
             state.error?.let { Text(it, color = Color(0xFFFFB4AB)) }
           }
         }
@@ -707,7 +714,7 @@ internal fun PancakeMiniActions(player: Player, onFullscreen: () -> Unit, onClos
   }
   Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
     PancakeIcon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, if (playing) "暂停" else "播放") {
-      if (player.playWhenReady) player.pause() else player.play()
+      player.togglePlayback()
     }
     PancakeIcon(Icons.Default.Fullscreen, "恢复全屏", onClick = onFullscreen)
     PancakeIcon(Icons.Default.Close, "关闭小窗", onClick = onClose)
@@ -727,6 +734,15 @@ private fun PancakeSelect(
         offset = DpOffset(0.dp, 6.dp)) {
       options()
     }
+  }
+}
+
+@Composable
+private fun PancakeVolumeSlider(volume: Float, onVolumeChange: (Float) -> Unit) {
+  Column(Modifier.padding(horizontal = 12.dp)) {
+    Text("音量 ${PlaybackVolumeControl.compactLabel(volume)}")
+    Slider(volume.coerceIn(0f, 1f), onValueChange = onVolumeChange,
+        modifier = Modifier.semantics { contentDescription = "播放器音量" })
   }
 }
 
@@ -904,13 +920,26 @@ internal fun PancakeIcon(
   val colors = MaterialTheme.colors
   val color = if (selected && enabled) colors.primary else colors.onSurface
   val modifier = Modifier.size(PANCAKE_ACTION_SIZE)
+  val interactions = interactionSource ?: remember { MutableInteractionSource() }
+  val hovered by interactions.collectIsHoveredAsState()
+  val focused by interactions.collectIsFocusedAsState()
+  Box {
   IconButton(
       onClick = onClick,
       enabled = enabled,
-      interactionSource = interactionSource,
+      interactionSource = interactions,
       modifier = if (overVideo) modifier.background(Color.Black.copy(alpha = 0.72f), CircleShape) else modifier,
   ) {
     Icon(icon, contentDescription = label, tint = color.copy(alpha = if (enabled) 1f else 0.55f))
+  }
+  if ((hovered || focused) && enabled) androidx.compose.ui.window.Popup(
+      alignment = Alignment.BottomCenter, offset = androidx.compose.ui.unit.IntOffset(0, 24),
+      properties = androidx.compose.ui.window.PopupProperties(focusable = false),
+  ) {
+    Surface(color = colors.surface, elevation = 4.dp) {
+      Text(label, Modifier.padding(horizontal = 8.dp, vertical = 4.dp), color = colors.onSurface)
+    }
+  }
   }
 }
 

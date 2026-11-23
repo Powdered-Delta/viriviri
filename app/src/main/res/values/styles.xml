@@ -35,4 +35,8 @@
   <style name="Widget.ViriViri.DarkPopupMenu" parent="@android:style/Widget.Material.PopupMenu">
     <item name="android:popupBackground">@color/viriviri_popup_surface</item>
   </style>
+  <style name="Theme.ViriViri.PanelLaunch" parent="android:Theme.Material.NoActionBar">
+    <item name="android:windowSplashScreenBackground">#102025</item>
+    <item name="android:windowSplashScreenAnimatedIcon">@drawable/viriviri_launch_icon</item>
+  </style>
 </resources>

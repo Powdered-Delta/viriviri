@@ -48,6 +48,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -69,6 +70,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.OndemandVideo
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.Close
@@ -91,7 +93,6 @@ import com.m0e_n00b.spatialworkbench.core.CinemaColorRole
 import com.m0e_n00b.spatialworkbench.core.CinemaPalette
 import com.m0e_n00b.spatialworkbench.core.ContentAccess
 import com.m0e_n00b.spatialworkbench.core.TransientMessage
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -151,6 +152,7 @@ fun RecommendationContent(
                 palette = palette,
                 onVideoSelected = onVideoSelected,
                 onDismissWorkbench = onDismissWorkbench,
+                onReturnToPlayback = onReturnToPlayback,
                 listActions = listActions,
             )
         ViriViriDestination.VIEWER -> {
@@ -163,6 +165,7 @@ fun RecommendationContent(
                 palette = palette,
                 onVideoSelected = onVideoSelected,
                 onDismissWorkbench = onDismissWorkbench,
+                onReturnToPlayback = onReturnToPlayback,
             )
           }
         }
@@ -178,7 +181,7 @@ fun RecommendationContent(
     }
     if (state.accountOpen) {
       Box(Modifier.fillMaxSize().clickable { }) {
-        AccountScreen(appState, palette, appState::backFromAccountWorkspace, profileActions)
+        AccountScreen(appState, palette, appState::backFromAccountWorkspace, profileActions, onOpenHistory)
       }
     }
     TransientMessageHost(
@@ -200,6 +203,7 @@ fun RecommendationPanel(
     showViewerContent: Boolean = true,
     onVideoSelected: (() -> Unit)? = null,
     onDismissWorkbench: (() -> Unit)? = null,
+    onOpenHistory: (() -> Unit)? = null,
 ) {
   val state by appState.state.collectAsState()
   // UX: Browse and Detail share one semantic palette while occupying the same angled panel.
@@ -213,6 +217,7 @@ fun RecommendationPanel(
         showViewerContent = showViewerContent,
         onVideoSelected = onVideoSelected,
         onDismissWorkbench = onDismissWorkbench,
+        onOpenHistory = onOpenHistory,
     )
   }
 }
@@ -224,6 +229,7 @@ private fun CenterContentWorkspace(
     palette: CinemaPalette,
     onVideoSelected: (() -> Unit)?,
     onDismissWorkbench: (() -> Unit)?,
+    onReturnToPlayback: (() -> Unit)?,
     listActions: (@Composable () -> Unit)? = null,
 ) {
   val savedScrollPosition =
@@ -260,21 +266,6 @@ private fun CenterContentWorkspace(
           ListScrollPosition(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
         }
     if (appState.selectRecommendation(recommendation, position)) onVideoSelected?.invoke()
-  }
-  LaunchedEffect(listState, gridState, isGridView, state.recommendations.size, state.canLoadMore, state.isLoadingNextPage) {
-    snapshotFlow {
-          val lastVisible =
-              if (isGridView) {
-                gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
-              } else {
-                listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
-              }
-          lastVisible >= state.recommendations.lastIndex - PAGINATION_PREFETCH_DISTANCE
-        }
-        .distinctUntilChanged()
-        .collect { nearEnd ->
-          if (nearEnd) appState.loadNextPage()
-        }
   }
   // Fresh searches save a zero offset. Returning to existing results uses their saved offset.
   LaunchedEffect(route, searchCategory, filterState) {
@@ -349,39 +340,44 @@ private fun CenterContentWorkspace(
           ) {
             Column {
               if (showCategoryTabs) SearchCategoryTabs(appState, searchCategory, panelStyle)
-              if (route == SearchWorkspaceRoute.SEARCH_RESULTS && !searchCategory.hasVideoFilters) {
-                SearchCategoryFilters(appState, searchCategory, moreFiltersExpanded,
-                    { moreFiltersExpanded = !moreFiltersExpanded }, panelStyle, Modifier.fillMaxWidth())
-              } else VideoListFilterBar(
-                  state = filterState,
-                  isGridView = isGridView,
-                  moreExpanded = moreFiltersExpanded,
-                  style = panelStyle,
-                  onSortChanged = { applyFilter(filterState.copy(sort = it)) },
-                  onDateChanged = { applyFilter(filterState.copy(date = it, fromDay = null, throughDay = null)) },
-                  searchResults = showCategoryTabs,
-                  onDateRange = if (showCategoryTabs) { from, through ->
-                    applyFilter(filterState.copy(date = VideoListDateFilter.ANY, fromDay = from, throughDay = through))
-                  } else null,
-                  onDurationChanged = { applyFilter(filterState.copy(duration = it)) },
-                  onToggleMore = { moreFiltersExpanded = !moreFiltersExpanded },
-                  onToggleLayout = { isGridView = !isGridView },
-                  isAtTop = if (isGridView) gridState.firstVisibleItemIndex == 0 else listState.firstVisibleItemIndex == 0,
-                  onTopOrRefresh = {
-                    if (if (isGridView) gridState.firstVisibleItemIndex == 0 else listState.firstVisibleItemIndex == 0) {
-                      if (route == SearchWorkspaceRoute.SEARCH_RESULTS) {
-                        appState.submitSearch(filterState)
+              Row(verticalAlignment = Alignment.CenterVertically) {
+                if (route == SearchWorkspaceRoute.SEARCH_RESULTS && !searchCategory.hasVideoFilters) {
+                  SearchCategoryFilters(appState, searchCategory, moreFiltersExpanded,
+                      { moreFiltersExpanded = !moreFiltersExpanded }, panelStyle, Modifier.weight(1f))
+                } else VideoListFilterBar(
+                    state = filterState,
+                    isGridView = isGridView,
+                    moreExpanded = moreFiltersExpanded,
+                    style = panelStyle,
+                    onSortChanged = { applyFilter(filterState.copy(sort = it)) },
+                    onDateChanged = { applyFilter(filterState.copy(date = it, fromDay = null, throughDay = null)) },
+                    searchResults = showCategoryTabs,
+                    onDateRange = if (showCategoryTabs) { from, through ->
+                      applyFilter(filterState.copy(date = VideoListDateFilter.ANY, fromDay = from, throughDay = through))
+                    } else null,
+                    onDurationChanged = { applyFilter(filterState.copy(duration = it)) },
+                    onToggleMore = { moreFiltersExpanded = !moreFiltersExpanded },
+                    onToggleLayout = { isGridView = !isGridView },
+                    isAtTop = if (isGridView) gridState.firstVisibleItemIndex == 0 else listState.firstVisibleItemIndex == 0,
+                    onTopOrRefresh = {
+                      if (if (isGridView) gridState.firstVisibleItemIndex == 0 else listState.firstVisibleItemIndex == 0) {
+                        if (route == SearchWorkspaceRoute.SEARCH_RESULTS) {
+                          appState.submitSearch(filterState)
+                        } else {
+                          appState.refreshRecommendations()
+                        }
+                      } else if (isGridView) {
+                        coroutineScope.launch { gridState.animateScrollToItem(0) }
                       } else {
-                        appState.refreshRecommendations()
+                        coroutineScope.launch { listState.animateScrollToItem(0) }
                       }
-                    } else if (isGridView) {
-                      coroutineScope.launch { gridState.animateScrollToItem(0) }
-                    } else {
-                      coroutineScope.launch { listState.animateScrollToItem(0) }
-                    }
-                  },
-                  modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
-              )
+                    },
+                    modifier = Modifier.weight(1f).padding(horizontal = 8.dp, vertical = 4.dp),
+                )
+                if (state.selected != null && onReturnToPlayback != null) {
+                  PanelIconButton(Icons.Default.OndemandVideo, "返回视频", panelStyle, onClick = onReturnToPlayback)
+                }
+              }
               if (showCategoryTabs && searchCategory == SearchCategory.ALL) CombinedSearchSuggestions(appState, panelStyle)
             }
           }
@@ -404,6 +400,7 @@ private fun CenterContentWorkspace(
                 palette = palette,
                 onSelect = selectRecommendation,
                 onToggleLayout = { isGridView = !isGridView },
+                onLoadNextPage = { appState.loadNextPage() },
                 onRetryPagination = {
                   if (state.nextCursor != null) appState.loadNextPage(retryFailed = true)
                   else if (state.isShowingSearchResults) appState.submitSearch(filterState)
@@ -632,11 +629,25 @@ internal fun VideoListPanel(
     palette: CinemaPalette,
     onSelect: (Recommendation) -> Unit,
     onToggleLayout: () -> Unit,
+    onLoadNextPage: () -> Unit,
     onRetryPagination: () -> Unit = {},
     localFilter: VideoListFilterState? = null,
     modifier: Modifier = Modifier,
 ) {
-  val recommendations = localFilter?.filterRecommendations(state.recommendations) ?: state.recommendations
+  val recommendations = remember(localFilter, state.recommendations) {
+    localFilter?.filterRecommendations(state.recommendations) ?: state.recommendations
+  }
+  val canLoadNext = state.canRequestNextVideoPage()
+  val loadNext by rememberUpdatedState(onLoadNextPage)
+  LaunchedEffect(listState, gridState, isGridView, recommendations.size, state.nextCursor, canLoadNext) {
+    if (!canLoadNext || recommendations.isEmpty()) return@LaunchedEffect
+    snapshotFlow {
+      val lastVisible = if (isGridView) gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index
+          else listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index
+      lastVisible != null && lastVisible >= recommendations.lastIndex - PAGINATION_PREFETCH_DISTANCE
+    }.first { it }
+    loadNext()
+  }
   when {
     state.isLoading ->
         Text(
@@ -655,7 +666,11 @@ internal fun VideoListPanel(
               if (state.isShowingSearchResults) stringResource(R.string.list_no_results) else stringResource(R.string.list_no_recommendations),
               color = style.text,
           )
-          if (state.paginationPaused || state.paginationError != null) PaginationStatus(state, palette, onRetryPagination)
+          if (state.isLoadingNextPage || state.paginationPaused || state.paginationError != null) {
+            PaginationStatus(state, palette, onRetryPagination)
+          } else if (canLoadNext) {
+            TextButton(onClick = onLoadNextPage) { Text("继续加载", color = style.text) }
+          }
         }
     isGridView ->
         LazyVerticalGrid(

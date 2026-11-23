@@ -1,0 +1,11 @@
+# 播放与导航主题 token 核对
+
+本次核对范围为沉浸顶栏、两种模式的详情与播放控件、搜索与账号入口。
+
+| 区域 | 当前来源 | 尚存例外 |
+| --- | --- | --- |
+| 沉浸顶栏、返回视频、共享悬停提示 | WorkbenchPanelStyle 提供文字、前景和底色，MaterialTheme.shapes 提供圆角 | 图标按钮与头像尺寸仍在组件中定义。头像圆形和应用图标深色底属于资产形状或品牌颜色。 |
+| 沉浸播放选择菜单 | 颜色来自 WorkbenchPanelStyle，圆角和字体来自 MaterialTheme | 菜单宽度、行高、透明度和选中态透明度仍为本地常量。 |
+| 沉浸原生播放控制栏 | 设置齿轮使用 viriviri_popup_text | controls.xml 的音量、清晰度、倍速和时间等标签仍用 Android 白色。播放、搜索、音量等矢量图标仍有独立填色，toolbar_bg 的透明度和圆角也仍是资源常量。 |
+| 2D 应用壳和播放页 | 常规图标采用 MaterialTheme.colors | PancakeActivity 的深色主题及窗口底色由本地色值定义。PancakeViewer 的中央播放键、盯帧按钮、弹层、错误颜色和预览仍有固定颜色。视频黑底和画面遮罩承担可读性功能。 |
+| 搜索、账号与详情卡片 | 面板主要使用 WorkbenchPanelStyle 的颜色 | RecommendationUi 的筛选、搜索栏与结果条目，AccountScreen 的边框，ImmersiveRightPanel 的视频卡片，EngagementEntry 的投币弹窗，PancakeSeekThumbnail 的预览均有各自的圆角常量。 |

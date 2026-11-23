@@ -87,19 +87,27 @@ class PlatformContractTest {
     val protocol = Protocol(json = { url ->
       assertEquals(BilibiliPlaybackProvider.RECOMMENDATION_ENDPOINT_PATH, URI(url).path)
       val fresh = params(url).getValue("fresh_idx").toInt()
-      feed(if (fresh == 0) 20 else 2, fresh)
+      val count = when (fresh) {
+        0 -> 20
+        1 -> 2
+        2 -> 0
+        else -> error("Unexpected feed page")
+      }
+      feed(count, fresh * 20)
     })
     val first = protocol.platform.loadRecommendations()
     val next = protocol.platform.loadRecommendations(VideoPageRequest(requireNotNull(first.nextCursor)))
     assertEquals(20, first.items.size)
     assertEquals(2, next.items.size)
-    assertNull(next.nextCursor)
+    val end = protocol.platform.loadRecommendations(VideoPageRequest(requireNotNull(next.nextCursor)))
+    assertTrue(end.items.isEmpty())
+    assertNull(end.nextCursor)
     assertTrue(first.items.all { it.identity.platformId == "bilibili" })
     assertEquals(CreatorIdentity("bilibili", "45"), first.items.first().creatorIdentity)
     assertEquals(mapOf("version" to "1", "feed_version" to "V8", "homepage_ver" to "1", "ps" to "20",
         "fresh_idx" to "0", "brush" to "0", "fresh_type" to "4"), params(protocol.jsonRequests[0].url))
-    assertEquals("20", params(protocol.jsonRequests[1].url)["fresh_idx"])
-    assertEquals("20", params(protocol.jsonRequests[1].url)["brush"])
+    assertEquals("1", params(protocol.jsonRequests[1].url)["fresh_idx"])
+    assertEquals("1", params(protocol.jsonRequests[1].url)["brush"])
     assertTrue(protocol.jsonRequests.all { "Cookie" !in it.headers })
   }
 

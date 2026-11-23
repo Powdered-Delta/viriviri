@@ -241,17 +241,27 @@ class PlayerSession(context: Context) {
     player.prepare()
   }
 
-  fun beginOutputHandoff() {
+  private var outputIs2d = false
+
+  fun beginOutputHandoff(to2d: Boolean) {
+    if (outputIs2d == to2d) return
+    outputIs2d = to2d
     surface?.let(player::clearVideoSurface)
     surface = null
   }
 
-  fun attachImmersiveSurface(newSurface: Surface) = attachSurface(newSurface)
+  fun attachImmersiveSurface(newSurface: Surface) {
+    if (!outputIs2d) attachSurface(newSurface)
+  }
 
   /** Rebinds the SDK-owned output after an explicit 2D-to-immersive route handoff. */
-  fun reattachImmersiveSurface(newSurface: Surface) = attachSurface(newSurface, force = true)
+  fun reattachImmersiveSurface(newSurface: Surface) {
+    if (!outputIs2d) attachSurface(newSurface, force = true)
+  }
 
-  fun attach2dSurface(newSurface: Surface) = attachSurface(newSurface)
+  fun attach2dSurface(newSurface: Surface) {
+    if (outputIs2d) attachSurface(newSurface)
+  }
 
   fun detachSurface(oldSurface: Surface) {
     if (surface === oldSurface) {
@@ -1488,5 +1498,16 @@ class ViriViriAppState internal constructor(
           if (current.isShowingSearchResults) current.searchScrollPosition else current.recommendationScrollPosition,
       )
     }
+  }
+}
+
+internal fun Player.togglePlayback() {
+  if (playbackState == Player.STATE_ENDED) {
+    seekTo(0L)
+    play()
+  } else if (playWhenReady) {
+    pause()
+  } else {
+    play()
   }
 }

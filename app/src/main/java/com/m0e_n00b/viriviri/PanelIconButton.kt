@@ -11,6 +11,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.stateDescription
@@ -22,9 +28,7 @@ import com.m0e_n00b.spatialworkbench.compose.WorkbenchPanelStyle
 @Composable
 internal fun PanelIconButton(icon: ImageVector, label: String, style: WorkbenchPanelStyle,
     enabled: Boolean = true, busy: Boolean = false, showTooltip: Boolean = true, onClick: () -> Unit) {
-  val interaction = remember { MutableInteractionSource() }
-  val hovered by interaction.collectIsHoveredAsState()
-  Box(if (showTooltip) Modifier.hoverable(interaction) else Modifier, contentAlignment = Alignment.Center) {
+  PanelIconHint(label, style, enabled = showTooltip) {
     IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.size(48.dp).focusProperties { canFocus = false }.semantics {
       contentDescription = label
       if (busy) stateDescription = "正在提交"
@@ -33,9 +37,36 @@ internal fun PanelIconButton(icon: ImageVector, label: String, style: WorkbenchP
       else Icon(icon, contentDescription = null, tint = if (enabled) style.text else style.secondaryText,
           modifier = Modifier.size(24.dp))
     }
-    if (showTooltip && hovered) Popup(alignment = Alignment.BottomCenter,
+  }
+}
+
+@Composable
+internal fun PanelIconHint(
+    label: String,
+    style: WorkbenchPanelStyle,
+    enabled: Boolean = true,
+    content: @Composable () -> Unit,
+) {
+  val interaction = remember { MutableInteractionSource() }
+  val hovered by interaction.collectIsHoveredAsState()
+  val gap = with(LocalDensity.current) { 6.dp.roundToPx() }
+  val position = remember(gap) {
+    object : PopupPositionProvider {
+      override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize,
+          layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset {
+        val x = (anchorBounds.center.x - popupContentSize.width / 2)
+            .coerceIn(0, (windowSize.width - popupContentSize.width).coerceAtLeast(0))
+        val below = anchorBounds.bottom + gap
+        val above = anchorBounds.top - gap - popupContentSize.height
+        return IntOffset(x, if (below + popupContentSize.height <= windowSize.height) below else above.coerceAtLeast(0))
+      }
+    }
+  }
+  Box(if (enabled) Modifier.hoverable(interaction) else Modifier, contentAlignment = Alignment.Center) {
+    content()
+    if (enabled && hovered) Popup(popupPositionProvider = position,
         properties = PopupProperties(focusable = false, dismissOnBackPress = false, dismissOnClickOutside = false)) {
-      Surface(color = style.surfaceStrong, elevation = 4.dp) {
+      Surface(color = style.surfaceStrong, shape = MaterialTheme.shapes.small, elevation = 4.dp) {
         Text(label, color = style.text, modifier = Modifier.padding(6.dp), style = MaterialTheme.typography.caption)
       }
     }

@@ -59,7 +59,8 @@
   <application
     android:name=".ViriViriApplication"
     android:allowBackup="false"
-    android:label="ViriViri"
+    android:label="viriviri"
+    android:icon="@drawable/viriviri_app_icon"
   >
     <provider
       android:name=".ImageFileProvider"
@@ -68,6 +69,7 @@
       android:grantUriPermissions="true">
       <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/image_file_paths" />
     </provider>
+    <meta-data android:name="com.oculus.ossplash" android:value="true" />
     <meta-data
       android:name="com.oculus.ossplash.background"
       android:value="passthrough-contextual"
@@ -91,6 +93,7 @@
     />
     <activity
       android:name=".PancakeActivity"
+      android:theme="@style/Theme.ViriViri.PanelLaunch"
       android:taskAffinity="${applicationId}.pancake"
       android:exported="true"
       android:resizeableActivity="true"

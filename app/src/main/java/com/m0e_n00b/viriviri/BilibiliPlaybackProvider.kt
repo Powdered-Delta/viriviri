@@ -211,17 +211,23 @@ class BilibiliPlaybackProvider(
 
   }
 
-  fun loadRecommendations(freshIndex: Int = 0, pageSize: Int = RECOMMENDATION_PAGE_SIZE): List<Recommendation> {
+  internal data class RecommendationBatch(val videos: List<Recommendation>, val hasMore: Boolean)
+
+  internal fun loadRecommendations(freshIndex: Int = 0, pageSize: Int = RECOMMENDATION_PAGE_SIZE): RecommendationBatch {
     require(freshIndex >= 0) { "freshIndex must not be negative" }
     require(pageSize > 0) { "pageSize must be positive" }
     val response = getJson(recommendationPageUrl(apiBaseUrl, freshIndex, pageSize))
     requireSuccess(response)
-    val items = response.optJSONObject("data")?.optJSONArray("item") ?: JSONArray()
-    return buildList {
+    val data = response.optJSONObject("data")
+    val items = data?.optJSONArray("item")
+        ?: throw PlaybackProviderException("推荐列表响应不完整，请重试")
+    val videos = buildList {
       for (index in 0 until items.length()) {
         mapRecommendationItem(items.optJSONObject(index) ?: continue)?.let(::add)
       }
-    }.ifEmpty { throw PlaybackProviderException("Bilibili returned no recommendations") }
+    }
+    val hasMore = items.length() > 0 && data.optBoolean("has_more", true)
+    return RecommendationBatch(videos, hasMore)
   }
 
   /**

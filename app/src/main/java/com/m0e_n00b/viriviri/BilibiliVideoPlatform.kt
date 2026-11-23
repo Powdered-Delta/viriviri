@@ -39,9 +39,9 @@ internal class BilibiliVideoPlatform(
   override fun loadRecommendations(request: VideoPageRequest): VideoPage {
     val scope = cursorScope(request.pageSize.toString())
     val freshIndex = readCursor(request.cursor, "recommendations", scope, first = 0)
-    val items = provider.loadRecommendations(freshIndex, request.pageSize)
-    return VideoPage(items,
-        if (items.size >= request.pageSize) cursor("recommendations", scope, increment(freshIndex, items.size)) else null)
+    val result = provider.loadRecommendations(freshIndex, request.pageSize)
+    return VideoPage(result.videos,
+        if (result.hasMore) cursor("recommendations", scope, increment(freshIndex, 1)) else null)
   }
 
   override fun searchVideos(query: String, filter: VideoListFilterState, request: VideoPageRequest): VideoPage {

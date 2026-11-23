@@ -44,23 +44,25 @@ internal fun ImmersiveTransportOptions(
     onVolume: (Float) -> Unit,
     onClose: () -> Unit,
 ) {
-  val surface = Color(0xFF1A2230)
-  val accent = Color(0xFF82AAFF)
-  MaterialTheme(colors = darkColors(primary = accent)) {
+  val tokens = com.m0e_n00b.spatialworkbench.compose.WorkbenchPanelStyle.fromPalette(
+      com.m0e_n00b.spatialworkbench.core.CinemaPalette.DARK)
+  val surface = tokens.surface.copy(alpha = 0.9f)
+  val accent = tokens.accent
+  MaterialTheme(colors = darkColors(primary = accent, surface = surface, onSurface = tokens.text)) {
     Box(Modifier.fillMaxSize().clickable(onClickLabel = "关闭播放选项", onClick = onClose), contentAlignment = Alignment.BottomCenter) {
       Surface(
-          Modifier.padding(bottom = 8.dp).width(if (menu == null) 116.dp else 248.dp).clickable {},
-          color = surface, contentColor = Color.White, shape = RoundedCornerShape(10.dp),
+          Modifier.padding(bottom = 8.dp).width(if (menu == null) 116.dp else 174.dp).clickable {},
+          color = surface, contentColor = tokens.text, shape = MaterialTheme.shapes.medium,
       ) {
         Column {
-          Row(Modifier.fillMaxWidth().height(42.dp).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(menu?.title ?: "音量", Modifier.weight(1f), style = MaterialTheme.typography.subtitle1)
-            IconButton(onClick = onClose, modifier = Modifier.size(42.dp)) { Icon(Icons.Default.Close, "关闭") }
+          Row(Modifier.fillMaxWidth().height(34.dp).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(menu?.title ?: "音量", Modifier.weight(1f), style = MaterialTheme.typography.subtitle2)
+            IconButton(onClick = onClose, modifier = Modifier.size(34.dp)) { Icon(Icons.Default.Close, "关闭") }
           }
           if (menu == null) {
             Column(Modifier.fillMaxWidth().padding(bottom = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
               Text(PlaybackVolumeControl.compactLabel(volume))
-              VerticalVolumeSlider(volume, accent, onVolume)
+              VerticalVolumeSlider(volume, accent, tokens.secondaryText, onVolume)
             }
           } else {
             val list = rememberLazyListState()
@@ -68,18 +70,18 @@ internal fun ImmersiveTransportOptions(
               val target = focusedOption ?: menu.selected.takeIf { it >= 0 }
               if (target != null && list.layoutInfo.visibleItemsInfo.none { it.index == target }) list.scrollToItem(target)
             }
-            LazyColumn(state = list, modifier = Modifier.heightIn(max = 250.dp), contentPadding = PaddingValues(4.dp)) {
+            LazyColumn(state = list, modifier = Modifier.heightIn(max = 200.dp), contentPadding = PaddingValues(4.dp)) {
               itemsIndexed(menu.labels) { index, label ->
                 val selected = index == menu.selected
                 val focused = index == focusedOption
-                Surface(color = if (focused) accent.copy(alpha = 0.22f) else surface, shape = RoundedCornerShape(6.dp)) {
+                Surface(color = if (focused) accent.copy(alpha = 0.22f) else Color.Transparent, shape = MaterialTheme.shapes.small) {
                   val click = { menu.choose(index) }
                   val itemModifier = if (menu.selected >= 0) {
                     Modifier.selectable(selected = selected, role = Role.RadioButton, onClick = click)
                   } else Modifier.clickable(role = Role.Button, onClick = click)
-                  Row(itemModifier.fillMaxWidth().heightIn(min = 40.dp).padding(horizontal = 12.dp),
+                  Row(itemModifier.fillMaxWidth().heightIn(min = 32.dp).padding(horizontal = 12.dp),
                       verticalAlignment = Alignment.CenterVertically) {
-                    Text(label, Modifier.weight(1f), color = if (selected) accent else Color.White)
+                    Text(label, Modifier.weight(1f), color = if (selected) accent else tokens.text, style = MaterialTheme.typography.body2)
                     if (selected) Icon(Icons.Default.Check, null, tint = accent, modifier = Modifier.size(20.dp))
                   }
                 }
@@ -93,7 +95,7 @@ internal fun ImmersiveTransportOptions(
 }
 
 @Composable
-private fun VerticalVolumeSlider(volume: Float, accent: Color, onVolume: (Float) -> Unit) {
+private fun VerticalVolumeSlider(volume: Float, accent: Color, track: Color, onVolume: (Float) -> Unit) {
   val value = volume.coerceIn(0f, 1f)
   val update by rememberUpdatedState(onVolume)
   Canvas(Modifier.size(width = 56.dp, height = 152.dp)
@@ -123,7 +125,7 @@ private fun VerticalVolumeSlider(volume: Float, accent: Color, onVolume: (Float)
     val start = Offset(center.x, 12.dp.toPx())
     val end = Offset(center.x, size.height - start.y)
     val thumb = Offset(center.x, end.y - (end.y - start.y) * value)
-    drawLine(Color(0xFF566274), start, end, strokeWidth = 4.dp.toPx(), cap = StrokeCap.Round)
+    drawLine(track, start, end, strokeWidth = 4.dp.toPx(), cap = StrokeCap.Round)
     drawLine(accent, end, thumb, strokeWidth = 4.dp.toPx(), cap = StrokeCap.Round)
     drawCircle(accent, radius = 9.dp.toPx(), center = thumb)
   }

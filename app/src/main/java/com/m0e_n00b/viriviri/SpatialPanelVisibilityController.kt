@@ -2,9 +2,6 @@ package com.m0e_n00b.viriviri
 
 import android.os.Handler
 import com.meta.spatial.core.Entity
-import com.meta.spatial.toolkit.Hittable
-import com.meta.spatial.toolkit.MeshCollision
-import com.meta.spatial.toolkit.Panel
 import com.meta.spatial.toolkit.Visible
 import com.m0e_n00b.spatialworkbench.core.PanelSlot
 
@@ -21,21 +18,11 @@ internal class SpatialPanelVisibilityController(
   private val pendingAnimations = mutableMapOf<Entity, Runnable>()
 
   private val visiblePanels = mutableMapOf<Entity, Boolean>()
-  private val inputDenied = mutableSetOf<Entity>()
   private val renderDenied = mutableSetOf<Entity>()
 
   fun setRenderAllowed(entity: Entity, allowed: Boolean) {
     if (allowed) renderDenied.remove(entity) else renderDenied.add(entity)
     entity.setComponent(Visible(allowed && visiblePanels[entity] == true))
-  }
-
-  fun setInputAllowed(entity: Entity, allowed: Boolean) {
-    val panel = entity.tryGetComponent<Panel>() ?: return
-    if (allowed) {
-      if (inputDenied.remove(entity)) entity.setComponent(Hittable(panel.hittable))
-    } else if (inputDenied.add(entity)) {
-      entity.setComponent(Hittable(MeshCollision.NoCollision))
-    }
   }
 
   fun setVisible(slot: PanelSlot, entity: Entity, visible: Boolean) {
@@ -82,7 +69,6 @@ internal class SpatialPanelVisibilityController(
     pendingAnimations.values.forEach(handler::removeCallbacks)
     pendingAnimations.clear()
     visiblePanels.clear()
-    inputDenied.clear()
     renderDenied.clear()
   }
 

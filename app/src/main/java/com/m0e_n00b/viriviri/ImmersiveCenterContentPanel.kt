@@ -1,6 +1,9 @@
 package com.m0e_n00b.viriviri
 
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
+import com.m0e_n00b.spatialworkbench.compose.WorkbenchPanelStyle
+import androidx.compose.material.MaterialTheme
+import androidx.compose.material.darkColors
 import com.m0e_n00b.spatialworkbench.core.CinemaPalette
 
 /**
@@ -19,13 +22,31 @@ internal fun ImmersiveCenterContentPanel(
     appState: ViriViriAppState,
     palette: CinemaPalette = CinemaPalette.DARK,
     onVideoSelected: () -> Unit = {},
+    onReturnToPlayback: () -> Unit,
     onDismissWorkbench: () -> Unit = {},
 ) {
+  var historyVisible by remember { mutableStateOf(false) }
+  var historyRefresh by remember { mutableIntStateOf(0) }
   RecommendationPanel(
       appState = appState,
       palette = palette,
       showViewerContent = false,
       onVideoSelected = onVideoSelected,
+      onReturnToPlayback = onReturnToPlayback,
       onDismissWorkbench = onDismissWorkbench,
+      onOpenHistory = { historyRefresh++; historyVisible = true },
   )
+  if (historyVisible) {
+    val style = WorkbenchPanelStyle.fromPalette(palette)
+    MaterialTheme(colors = darkColors(surface = style.surface, onSurface = style.text, primary = style.accent)) {
+      WatchHistoryScreen(appState, visible = true, refreshRequest = historyRefresh,
+          miniPlayerVisible = false, onBack = { historyVisible = false }, onImmersive = null,
+          onSelect = { record ->
+            if (appState.selectWatchRecord(record)) {
+              historyVisible = false
+              onVideoSelected()
+            }
+          })
+    }
+  }
 }
