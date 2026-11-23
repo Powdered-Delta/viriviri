@@ -2,10 +2,13 @@ package com.m0e_n00b.viriviri
 
 import android.os.Handler
 import com.meta.spatial.core.Entity
+import com.meta.spatial.toolkit.Hittable
+import com.meta.spatial.toolkit.MeshCollision
+import com.meta.spatial.toolkit.Panel
 import com.meta.spatial.toolkit.Visible
 import com.m0e_n00b.spatialworkbench.core.PanelSlot
 
-/** Fades existing Spatial panel layers, then removes their final Spatial hit target with Visible. */
+/** Owns Workbench visibility and ray admission independently of compositor alpha. */
 internal class SpatialPanelVisibilityController(
     private val handler: Handler,
     private val fadeDurationMs: Long = 200L,
@@ -17,15 +20,36 @@ internal class SpatialPanelVisibilityController(
   // UX: semantic slots can resolve to separate Detail and Center entities without sharing animation ownership.
   private val pendingAnimations = mutableMapOf<Entity, Runnable>()
 
+  private val visiblePanels = mutableMapOf<Entity, Boolean>()
+  private val inputDenied = mutableSetOf<Entity>()
+  private val renderDenied = mutableSetOf<Entity>()
+
+  fun setRenderAllowed(entity: Entity, allowed: Boolean) {
+    if (allowed) renderDenied.remove(entity) else renderDenied.add(entity)
+    entity.setComponent(Visible(allowed && visiblePanels[entity] == true))
+  }
+
+  fun setInputAllowed(entity: Entity, allowed: Boolean) {
+    val panel = entity.tryGetComponent<Panel>() ?: return
+    if (allowed) {
+      if (inputDenied.remove(entity)) entity.setComponent(Hittable(panel.hittable))
+    } else if (inputDenied.add(entity)) {
+      entity.setComponent(Hittable(MeshCollision.NoCollision))
+    }
+  }
+
   fun setVisible(slot: PanelSlot, entity: Entity, visible: Boolean) {
     pendingAnimations.remove(entity)?.let(handler::removeCallbacks)
+    visiblePanels[entity] = visible
+    // Let the registered Panel own its native ray target throughout its lifetime.
+    // Visible removes both rendering and hit testing on collapse.
+    entity.setComponent(Visible(visible && entity !in renderDenied))
     val startAlpha = entity.tryGetComponent<PanelLayerAlpha>()?.layerAlpha?.coerceIn(0f, 1f)
         ?: if (visible) 0f else 1f
     // UX: every Workbench panel uses one compositor alpha; Compose roots stay opaque to avoid dither.
     val targetAlpha = if (visible) visibleAlpha.coerceIn(0f, 1f) else 0f
     trace("setVisible slot=$slot visible=$visible startAlpha=$startAlpha targetAlpha=$targetAlpha")
 
-    if (visible) entity.setComponent(Visible(true))
     if (startAlpha == targetAlpha) {
       entity.setComponent(PanelLayerAlpha(targetAlpha))
       if (!visible) entity.setComponent(Visible(false))
@@ -57,6 +81,9 @@ internal class SpatialPanelVisibilityController(
   fun clear() {
     pendingAnimations.values.forEach(handler::removeCallbacks)
     pendingAnimations.clear()
+    visiblePanels.clear()
+    inputDenied.clear()
+    renderDenied.clear()
   }
 
   private companion object {

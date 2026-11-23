@@ -2,8 +2,9 @@ package com.m0e_n00b.viriviri
 
 import android.util.Log
 import com.meta.spatial.core.Entity
-import com.meta.spatial.core.Query
 import com.meta.spatial.core.SystemBase
+import com.meta.spatial.core.SystemDependencies
+import com.meta.spatial.core.SystemDependencyConfig
 import com.meta.spatial.core.Vector3
 import com.meta.spatial.runtime.ButtonBits
 import com.meta.spatial.toolkit.Controller
@@ -106,6 +107,7 @@ internal class AnalogMediaStageTuningSystem(
     /** The ray pointed at no object at all; RISING EDGE only. Closes the workbench. */
     private val onStageVoidTap: () -> Unit,
     private val onInteractionFinished: () -> Unit,
+    private val controllerInputConsumed: (Entity) -> Boolean = { false },
     private val stageQuickSeekEnabled: () -> Boolean = { false },
     private val onStageQuickSeek: (Int) -> Unit = {},
     private val onSeekStick: (Int, Int) -> Unit = { _, _ -> },
@@ -118,14 +120,15 @@ internal class AnalogMediaStageTuningSystem(
   private var lastGuardLogMs = 0L
   private var wasAdjusting = false
 
-  /**
-   * Previous HELD trigger state, per controller, for the rising-edge test.
-   *
-   * Two booleans rather than a map: the only controllers that reach this system are the two local ones,
-   * and the earlier `isRight` classification is already the key the geometric gate uses.
-   */
-  private var rightTriggerHeld = false
-  private var leftTriggerHeld = false
+  private val triggerEdges = StageTriggerEdges()
+
+  // SDK 0.13.2 lists prerequisites in mustRunBefore; read current targeting and consumption.
+  override fun getDependencies() = SystemDependencies(
+      mustRunBefore = mutableSetOf(
+          SystemDependencyConfig(SpatialManipulationSystem::class),
+          SystemDependencyConfig(PointerInfoSystem::class),
+      ),
+  )
 
   override fun execute() {
     val now = System.currentTimeMillis()
@@ -165,32 +168,18 @@ internal class AnalogMediaStageTuningSystem(
         rightTargets,
     )
 
+    fun triggerHeld(entity: Entity?): Boolean = entity?.getComponent<Controller>()?.let {
+      it.isDown(ButtonBits.ButtonTriggerR) || it.isDown(ButtonBits.ButtonTriggerL)
+    } ?: false
+    val left = pointerInfo.leftPointer
+    val right = pointerInfo.rightPointer
+    val edges = triggerEdges.sample(triggerHeld(left), triggerHeld(right))
+    if (right == null) onSeekStick(0, 0)
     var adjusted = false
-    Query.where { has(Controller.id) }.eval().filter { it.isLocal() }.forEach { entity ->
+    listOfNotNull(left, right).forEach { entity ->
       val controller = entity.getComponent<Controller>()
-      val isRight = PointerInfoSystem.isRightControllerOrRightHand(entity)
-      if (!controller.isActive) {
-        // An inactive controller cannot be holding a press. Drop its edge state so the next press is a
-        // real rising edge instead of one inherited from before the controller went away.
-        setTriggerHeld(isRight, false)
-        if (isRight) onSeekStick(0, 0)
-        return@forEach
-      }
-      // `isDown` is the HELD state, and it is deliberately the one used here:
-      //
-      // `Controller.isPressed` is NOT a held state — it is the SDK's own rising edge
-      // (`buttonState & changedButtons & bits`), so it is true only on the frame the button goes down and
-      // false for every frame of the hold. Driving the per-frame callback below from it would make that
-      // callback fire once per press, which is precisely the k82 hole this system must not reopen. Both
-      // the edge test and the hold callback are therefore derived from the same held-state signal, so the
-      // two can never disagree about what "held" means.
-      val triggerHeld =
-          controller.isDown(ButtonBits.ButtonTriggerR) ||
-              controller.isDown(ButtonBits.ButtonTriggerL)
-      val risingEdge = triggerHeld && !isTriggerHeld(isRight)
-      // Tracked every frame, before the targeting test: a press that starts off-stage and sweeps onto
-      // it must not read as a fresh press, and a release off-stage must still clear the state.
-      setTriggerHeld(isRight, triggerHeld)
+      val isRight = entity == right
+      val risingEdge = if (isRight) edges.right else edges.left
 
       val up = if (isRight) ButtonBits.ButtonThumbRU else ButtonBits.ButtonThumbLU
       val down = if (isRight) ButtonBits.ButtonThumbRD else ButtonBits.ButtonThumbLD
@@ -208,7 +197,7 @@ internal class AnalogMediaStageTuningSystem(
       if (direction != 0 || confirm) onMenuInput(direction, confirm)
 
       val targetsStage = if (isRight) rightTargets else leftTargets
-      if (risingEdge && actionEnabled) {
+      if (risingEdge && actionEnabled && !controllerInputConsumed(entity)) {
         val hitEntityPresent =
             (if (isRight) pointerInfo.rightEntity else pointerInfo.leftEntity) != null
         val occluded = occludedByInteractiveEntity(isRight)
@@ -355,25 +344,6 @@ internal class AnalogMediaStageTuningSystem(
     )
   }
 
-  private fun isTriggerHeld(isRight: Boolean): Boolean =
-      if (isRight) rightTriggerHeld else leftTriggerHeld
-
-  private fun setTriggerHeld(isRight: Boolean, held: Boolean) {
-    if (isRight) {
-      rightTriggerHeld = held
-    } else {
-      leftTriggerHeld = held
-    }
-  }
-
-  /**
-   * About one line a second describing why the stage is or is not targeted. Left in deliberately: the
-   * previous regression was a silently always-false gate, and this turns that class of failure into a
-   * single readable run.
-   *
-   * Both gates are reported because they can now disagree — with the workbench visible `analog=false`
-   * and `action=true` is the expected, healthy reading.
-   */
   private fun logTargeting(
       now: Long,
       targetingEnabled: Boolean,

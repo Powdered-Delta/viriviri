@@ -12,6 +12,19 @@ import org.junit.Test
  */
 class StageTapDecisionTest {
   @Test
+  fun heldRightTriggerProducesOnePressAcrossFrames() {
+    val edges = StageTriggerEdges()
+    assertEquals(StageTriggerEdges.Presses(false, true), edges.sample(left = false, right = true))
+    repeat(8) {
+      assertEquals(StageTriggerEdges.Presses(false, false), edges.sample(left = false, right = true))
+    }
+    assertEquals(StageTriggerEdges.Presses(true, false), edges.sample(left = true, right = true))
+    assertEquals(StageTriggerEdges.Presses(false, false), edges.sample(left = true, right = false))
+    assertEquals(StageTriggerEdges.Presses(false, true), edges.sample(left = true, right = true))
+  }
+
+
+  @Test
   fun voidWhileTheWorkbenchIsVisibleDismisses() {
     assertEquals(
         StageTapOutcome.VOID_DISMISS,

@@ -88,8 +88,8 @@ ViriViriApplication
 
 ### 2.1 实体父子关系
 
-实体在 `onVRReady()` 中按「先锚点、后子节点」的顺序创建，全部面板最终都挂在
-`spatialized_video_panel` 之下，从而整体跟随抓取锚点移动。
+舞台实体在 `onVRReady()` 中按「先锚点、后子节点」的顺序创建，舞台面板挂在
+`spatialized_video_panel` 之下。输入台由场景预置，运行时独立定位，不继承舞台姿态。
 
 ```mermaid
 graph TD
@@ -112,7 +112,9 @@ graph TD
     Stage --> Center["center_content_panel<br/>中心工作区"]
     Stage --> Backdrop["stage_backdrop_panel<br/>压暗层 · NoCollision"]
     Stage --> Danmaku["danmaku_overlay_panel<br/>弹幕层 · NoCollision"]
-    Stage --> Ime["input_method_panel<br/>近场输入台 · pitch 20°"]
+    Scene --> InputRoot["InputMethodAnchor<br/>独立输入台 · ImmersiveInputPanelHost<br/>外层行为 InputPanelDeformer"]
+    InputRoot --> Ime["InputMethodKeyboard / input_method_panel<br/>输入台 · 呼出/拖拽时更新倾角与尺寸"]
+    InputRoot --> InputGrab["InputMethodGrabBar / input_method_grab_bar_panel<br/>双圆形按钮 · 拖动/复位"]
 
     subgraph Wrist["调试（BuildConfig.DEBUG）"]
         WristPanel["wrist_debug_panel<br/>WristAttached 左手"]
@@ -171,7 +173,9 @@ UI 面板只 reshape，不重挂 Compose 或 resize Display；像素预算固定
 | `center_content_panel` | 中心工作区（scene 节点 `WorkbenchCenterContent`） | (0, `centerLocalY` = -0.03, -0.52) | 无 | MediaStage |
 | `stage_backdrop_panel` | 舞台压暗层 `StageBackdrop` | (0, 0, `entityLocalZForSurface(+0.01)`) | 无 | MediaStage |
 | `danmaku_overlay_panel` | 弹幕层 `DanmakuOverlay` | (0, 0, `entityLocalZForSurface(stageDanmakuBaseLocalZ)`) | 无 | MediaStage |
-| `input_method_panel` | 输入台（`CinemaInputConsole` 内容） | (0, -0.48, -0.78) | pitch `20°` | MediaStage |
+| `InputMethodAnchor` | [实现] 独立输入台根 | 默认当前水平前方 0.42m，头部下方 0.25m | 呼出/拖拽时 yaw 面向用户，pitch 按水平距离计算；松手冻结 | 世界空间 |
+| `input_method_panel` | [实现] 输入台（`CinemaInputConsole` 内容） | (0, 0, 0) | 继承根节点 | `InputMethodAnchor` |
+| `input_method_grab_bar_panel` | [实现] 拖动／恢复默认条 | (0, -0.125 × 距离倍率, 0) | 继承根节点 | `InputMethodAnchor` |
 | `wrist_debug_panel` | 手腕调试面板（DEBUG） | 手部局部偏移 | — | 左手（`WristAttached`） |
 
 派生几何：
@@ -205,7 +209,10 @@ app/scenes/Composition/Main.scene
 ├── MediaRoom              -> projref:MediaRoom/Main.metaspatialobj     环境模型
 ├── WorkbenchCenterContent -> panel '@id/center_content_panel'          中心面板占位
 ├── CommentImageViewer     -> panel '@id/image_viewer_panel'           独立图片查看器（默认隐藏）
-└── WorkbenchOuterDismiss  -> projref:WorkbenchOuterDismiss/...         惰性节点（运行时不可命中 + 隐藏）
+├── WorkbenchOuterDismiss  -> projref:WorkbenchOuterDismiss/...         惰性节点（运行时不可命中 + 隐藏）
+├── InputMethodAnchor     -> 独立输入台根（运行时定位）
+├── InputMethodKeyboard   -> 输入面板（运行时绑定到 InputMethodAnchor）
+└── InputMethodGrabBar    -> 拖动／复位条（运行时绑定到 InputMethodAnchor）
 ```
 
 > **2026-10-07 反转（任务 `10-07-stage-tap-cannot-close-workbench`，R3）**
@@ -264,7 +271,8 @@ app/scenes/Composition/Main.scene
 | `mr_panel` | System toolbar / Global nav | `IntentPanelRegistration`(`MRPanel`) | `GlobalNavigation` | 1.24 × 0.30 | 520 × 128 @600 |
 | `center_content_panel` | Center workspace | `ComposeViewPanelRegistration` | `ImmersiveCenterContentPanel` | `centerWidth` × `centerHeight` | 768 × 615 @512 |
 | `image_viewer_panel` | [实现] Image viewer | `ComposeViewPanelRegistration` | `ImageViewerPanel` | 0.95 × 1.10 | 486 × 563 @512 |
-| `input_method_panel` | Input console | `ComposeViewPanelRegistration` | `ImmersiveInputMethodPanel` | 1.62 × 0.68 | 832 × 348 @512 |
+| `input_method_panel` | [实现] Input console | `ComposeViewPanelRegistration` | `ImmersiveInputMethodPanel` | 基础 0.44 × 0.18469，最远整体放大至宽 0.68 | 832 × 348 @512 |
+| `input_method_grab_bar_panel` | [实现] Input grab/reset | `ComposeViewPanelRegistration` | `ImmersiveInputGrabBar` | 基础 0.10 × 0.036，双圆形按钮随输入台同比例放大 | 178 × 64 @160 |
 | `stage_backdrop_panel` | Stage backdrop | `ComposeViewPanelRegistration` | `StageBackdrop` | `PlaybackStageGeometry.viewport`，完整舞台宽高 × 共享 scale | 固定 1280×720 dp @160，与物理 16:9 匹配 |
 | `danmaku_overlay_panel` | Danmaku overlay | `ComposeViewPanelRegistration` | `DanmakuOverlay` | `PlaybackStageGeometry.viewport`，完整 viewport，不跟视频比例变化 | 固定 1280×720 dp @160，保留 UI 资源 |
 | `grab_bar_panel` | Grab bar | `LayoutXMLPanelRegistration`(`layout/grab_bar.xml`) | 图标 + 文案 | `GRAB_BAR_WIDTH_METERS` × `GRAB_BAR_HEIGHT_METERS` | 512 × 56 @600 |
@@ -402,7 +410,7 @@ stateDiagram-v2
 ```
 
 按**上升沿**触发（`AnalogMediaStageTuningSystem` 按控制器分别记录上一帧的按下状态），否则按住扳机会
-逐帧翻转。边沿与"按住"状态取自**同一个** `Controller.isDown` 信号，因此二者不可能互相矛盾。
+逐帧翻转。每侧优先选择一个活动物理手柄，平时由设备选择的活动手部接替。射线与按键使用同一来源，`StageTriggerEdges` 每帧只读取一次两侧按住状态。
 
 > **k82 的旧守卫 suppressOuterDismissUntilMs 已随 R3 一并移除**（连同
 > 旧常量 OUTER_DISMISS_SUPPRESSION_MS、旧回调 onStageTriggerHeld 与 `openSearchCanvas` 处的布防）。
@@ -910,11 +918,26 @@ id 与触发位置均不变。同一时刻只允许一个设置浮层。
 
 ### 5.6 `input_method_panel` — 近场输入台
 
-[实现] 由 SpatialVideoSampleActivity 拥有面板生命周期，父节点为 MediaStage；
-布局尺寸、相对深度、位置和 pitch 维持第 2 节。面板没有视频 Surface 所有权。
-AppInputController 管理唯一活动编辑目标及 INTERNAL / SYSTEM 输入模式，
-仅当 InputUiState 有活动目标、visible 为真且模式为 INTERNAL 时显示；不依赖搜索路由。
-Compose 按键不请求编辑焦点，字段卸载时释放连接。2D 宿主复用同一内容。
+[实现] `ImmersiveInputPanelHost` 是独立输入组的定位策略和显示唯一拥有者，
+由 SpatialVideoSampleActivity 绑定场景预置节点及前后台生命周期。父节点为
+`InputMethodAnchor`，不继承 MediaStage 的位置、缩放、曲率或显示状态；不拥有视频 Surface。
+AppInputController 管理唯一活动编辑目标及 INTERNAL / SYSTEM 输入模式。
+仅前台宿主存在有效活动目标、visible 为真且模式为 INTERNAL 时显示；不依赖搜索路由。
+每次打开按当前头部水平朝向重算 X/Z/yaw；默认前方 0.42m、头部下方 0.25m。
+缺失有效头部朝向时继续隐藏。`InputPanelPlacementSession` 仅在进程内保留手动高度，
+距当前头部推导的默认高度不超过 0.40m 才复用，否则丢弃。
+`InputPanelDistanceProfile` 按键盘中心到头部投影的水平距离计算倾角和尺寸（0 不指眼前）：
+0–0.24m 水平；0.24–0.36m 平滑立起至相对水平 70°；0.36–0.50m 保持；
+0.50–0.75m 平滑立起至 90°，整台宽 0.44m 增至 0.68m（字母区约 0.26m 至 0.41m）。
+抓取时中心半径限制在 0–0.75m；松手后位置、yaw、倾角及尺寸全部冻结。
+仅呼出、拖拽及松手收尾时采样头部并更新 yaw、倾角及尺寸；零距离保留最后有效 yaw，roll 恒为零。
+SDK 手势约束及通用轴配置锁定用户旋转和缩放；`InputPanelDeformer` 计算朝向、倾角、子面板 Scale、抓取条偏移及 collider，`SpatialManipulationSystem` 校验后统一提交。宿主只管理显示、呼出请求和代次。
+拖动面板改为两个半透明圆形图标：左抓手、右复位。仅左圆形有独立抓取 collider，右侧复位按当前朝向重摆；隐藏和暂停禁用抓取及面板命中。
+`SpatialManipulationSystem` 对输入组及主幕布抓手统一处理 trigger／握柄，任一新按下开始、配置按键全松开结束。控制器模式只认自定义会话，不以原生 Grabbed 状态否决移动或触发变形；手势模式才将 SDK 位移作为同一流水线的输入。`SpatialManipulationBinding` 配置目标根与命中抓手，`ManipulationConfig` 配置输入、操作、轴、参考系及范围。详见[组件说明书](spatial-interaction-components.md)。
+搜索显式进入通过 `SearchWorkspaceState.inputRequestId` 请求一次初始化；RESUMED 字段经 `claimSearchInputRequest` 消费后调用 `InputFieldHandle.initializeInternal`，清除临时组词和候选，保留搜索文字和选区，并请求按当前朝向重摆。重组、结果刷新及手动切换输入法不重新消费。
+输入回调及排队命令校验当前显示代次，旧宿主或收起前的回调不能向重新打开的面板提交输入。
+Compose 按键不请求编辑焦点，字段卸载时释放连接。空间键盘和抓手两个纯工具窗口由 `NonFocusableToolPanelWindow` 设置为不可取得窗口焦点，但保留触摸；注册回调及新根视图 attach 生命周期应用策略，旧根回调不能修改新窗口。字段窗口保持可取得焦点。2D 宿主复用同一内容；键盘头部常驻系统键盘按钮，通过 `AppInputController.requestSystem` 转发至活动字段的 `InputFieldHandle.system`。字段在模式重组后恢复 Android View／Compose 焦点，由平台输入会话打开系统输入法；按钮只在转发前检查显示代次及宿主准入，后续交接由字段自身的准入和请求身份约束。隐藏的内置键盘不拥有焦点恢复。系统请求在新拦截器重组前不恢复焦点；`AppInputController.connect` 拒绝系统模式下的旧内置会话接线，避免改变代次并取消本次交接。
+[实现] `AppInputField` 在原字段旁显示系统请求进度；3 秒后转手动重试／内置入口，不延迟平台启动，不以连接创建推断系统键盘已显示。反馈绑定本次请求、活动目标、准入及前台生命周期，恢复操作不经过编辑器的点击切回内置逻辑。
 [实现] `AppInputField.readoutLabel` 仅对评论 TEXT 字段启用；字段向 `AppInputController` 提供
 有界只读 `InputReadout`（最多1000 UTF-16单位、标签80，截断不拆代理对），通过独立 flow 交给
 `AppInputConsole`，不进入 `InputUiState`／全局状态。`InputTextReadout` 显示可横向浏览、自动跟随光标的文字预览，
@@ -925,6 +948,8 @@ Compose 按键不请求编辑焦点，字段卸载时释放连接。2D 宿主复
 ```text
 AppInputField（字段拥有 TextFieldValue / 光标 / 选区）
     ↓ 生命周期绑定的 InputConnection
+ImmersiveInputPanelHost（显示/呼出请求）→ SpatialManipulationSystem（输入/约束/唯一提交）→ InputMethodAnchor
+                                               ↑ InputPanelDeformer（朝向/倾角/尺寸/碰撞范围）
 AppInputController ← AppInputConsole ← ImmersiveInputMethodPanel / PancakeActivity
     ├── InputReadout（字段只读投影）→ InputTextReadout → CinemaInputConsole.header
     ├── InputUiState（连接／组词／可见性，不含文档）
@@ -933,9 +958,13 @@ AppInputController ← AppInputConsole ← ImmersiveInputMethodPanel / PancakeAc
     ├── 英文：直接输入
     └── 日语：Romaji → OpenWnn 假名及候选（离线）
 
+NonFocusableToolPanelWindow → input_method_panel / input_method_grab_bar_panel（保留触摸、不取得窗口焦点）
+系统键盘按钮 → AppInputController.requestSystem（当前 epoch / 宿主准入）
+    → InputFieldHandle.system → AppInputField（字段焦点 / 平台输入会话）→ 系统输入法
+
 AppInputConsole → CinemaInputConsole（showQueryField = false）
 └── SpatialPanelShell
-    ├── header：InputTextReadout（仅评论显式启用；只读文字预览／光标／选区／组词下划线）
+    ├── header：InputTextReadout（仅评论只读预览） + 系统键盘按钮
     ├── mainArea
     │   ├── 合成区（中列；资源错误时提供重试及系统输入法）
     │   ├── SearchCandidateStrip / 展开候选覆盖层
@@ -1076,14 +1105,16 @@ grab_bar.xml（非交互、不可抓取，仅指示）
 ```
 
 真正的抓取能力在 `workbenchRootEntity` 上（`IsdkBoxCollider` + `IsdkGrabbable`，
-整条横条可抓）；抓手条只是视觉子节点，让用户知道在哪里抓。
+整条横条可抓）；抓手条是视觉子节点。控制器 trigger／握柄和原生手势提案经 `SpatialManipulationSystem` 统一提交；主幕布配置全轴移动，释放回调保存高度。
 
 相关系统（都在 `onSceneReady()` 注册，位于 `grab_bar_panel` 之外）：
 
 | 系统 | 职责 |
 | --- | --- |
 | `GrabBarHoverSystem` | 抓手条悬停高亮；仅播放中且 Workbench 收起时淡出 |
-| `VideoStageGrabPersistenceSystem` | 监听锚点抓取结束，持久化舞台世界高度（仅 Y） |
+| `SpatialManipulationSystem` | 输入源、会话、轴过滤、范围和最终提交；控制器按最近命中及根 collider 获取，不改全局按钮状态 |
+| `InputPanelDeformer` | 输入组外层行为；仅呼出、拖拽、释放时计算朝向、距离形态和碰撞范围；没有新增场景实体 |
+| `persistWorkbenchHeightAfterManipulation` | 主幕布统一会话正常释放后持久化舞台世界高度（仅 Y） |
 | `AnalogMediaStageTuningSystem` | 右摇杆：上/下缩放全部层，左/右弯曲**全部层共用的那一个曲率**（无目标层）；**双扳机（任意手）** = 舞台主操作。判定用几何 `StageRayTargeting`（取不到姿态时回退 `rightEntity`）；**workbench 可见时模拟量整体不生效**；`ViriViriTarget` 每秒一行诊断 |
 | `StageRayTargeting` | 纯数学：控制器射线与舞台平面/矩形的求交，使输入不受曲率位移影响（有 JVM 单测） |
 | `PlaybackStageGeometrySystem` | 等待全部舞台 `PanelSceneObject` 就绪，整组提交控制器的最新布局 |
@@ -1152,8 +1183,12 @@ PancakeActivity → PancakeScreen（MaterialTheme）
 | --- | --- | --- |
 | 工作台锚点 | `workbenchRootEntity`（`Entity.create`，运行时持有；`R.id.workbench_root` 已声明但未被引用） | 实现 |
 | 媒体舞台 / MediaStage | `R.id.spatialized_video_panel` | 实现 |
-| 视频表面 / video surface | `videoSurfaceEntity`（运行时轴载体；带 `Transform` 和 `Hittable(MeshCollision.NoCollision)`，关联直接创建的视频 `PanelSceneObject`；点击使用几何判定） | 实现 |
+| 视频表面 / video surface | `videoSurfaceEntity`（运行时轴载体；带 `Transform` 和 `Hittable`，Workbench 收起时使用 `MeshCollision.LineTest` 接收射线，展开时让出命中，关联直接创建的视频 `PanelSceneObject`；点击使用几何判定） | 实现 |
 | 抓手条 / Grab bar | `R.id.grab_bar_panel` | 实现 |
+| 独立输入台根 | 场景节点 `InputMethodAnchor` + `ImmersiveInputPanelHost` | [实现] 世界空间定位策略和显示；移动由 `SpatialManipulationSystem` 提交，外层 `InputPanelDeformer` 决定形态 |
+| 输入台高度记忆 | `InputPanelPlacementSession` | [实现] 进程内仅保留手动高度，无完整姿态持久化 |
+| 输入台距离曲线 | `InputPanelDistanceProfile` | [实现] 水平距离到倾角／尺寸倍率，抓取范围上限 0.75m |
+| 输入台拖动／复位条 | `InputMethodGrabBar` + `R.id.input_method_grab_bar_panel` | [实现] 不属于舞台，无视频 Surface |
 | 舞台压暗层 / Stage backdrop | `R.id.stage_backdrop_panel` + `StageBackdrop()` | 实现 |
 | 弹幕层 | `R.id.danmaku_overlay_panel` + `DanmakuOverlay()` | 实现 |
 | 外部收起命中层 | scene 节点 `WorkbenchOuterDismiss` | **已退役**：运行时设 `Visible(false)` 且不可命中（`hideOuterDismissHitLayer()`）；"点外部收起"改由虚空点击接管 |
@@ -1190,7 +1225,7 @@ TRANSPORT        <- controls_id
 SYSTEM_TOOLBAR   <- mr_panel（NAVIGATION）、PLAYBACK_CONFIG [未接线]
 BROWSE           <- center_content_panel（列表 / 搜索）
 CONTEXT          <- video_selector_panel（左）与 mode_panel（右）
-ACTION_SHEET     <- input_method_panel（输入台）
+ACTION_SHEET     <- input_method_panel（仅主题语义映射；显示由独立输入宿主管理）
 FOCUS            [契约]
 SHORTS_DETAILS   [契约]
 SHORTS_COMMENTS  [契约]
@@ -1308,7 +1343,8 @@ SHORTS_COMMENTS  [契约]
    `WorkbenchContent`（app，中心内容路径）语义相近但互不继承，容易误读。
 2. **`PanelSlot` 成员与实体并非一一对应**
    `CONTEXT` 同时被左 Detail rail 与右 Context rail 复用；`BROWSE` 实际承载
-   中心列表/搜索（而非左侧浏览）；`ACTION_SHEET` 实际承载输入台。
+   中心列表/搜索（而非左侧浏览）；`ACTION_SHEET` 仍有输入台主题语义，
+   但输入台运行时显示及姿态由独立宿主管理，不消费该槽位的舞台显示控制。
 3. **左右 rail 高度常量与实参不一致**
    `WorkbenchLayoutConfig` 有 `rightRailHeight = 0.58f`，但 `modePanelRegistration()`
    使用 `layout.leftRailHeight`（0.90 m）。该常量当前未被消费。

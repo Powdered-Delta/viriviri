@@ -17,6 +17,7 @@ import com.m0e_n00b.spatialworkbench.core.CinemaPalette
 internal fun ImmersiveInputMethodPanel(
     // Required, not defaulted: see ImmersiveCenterContentPanel.
     appState: ViriViriAppState,
+    captureInputAdmission: () -> (() -> Boolean),
     palette: CinemaPalette = CinemaPalette.DARK,
 ) {
   val state by appState.state.collectAsState()
@@ -27,6 +28,7 @@ internal fun ImmersiveInputMethodPanel(
         controller = appState.inputController,
         style = InputConsoleStyle.fromPalette(palette),
         transparentRoot = true,
+        captureInputAdmission = captureInputAdmission,
     )
   }
 }

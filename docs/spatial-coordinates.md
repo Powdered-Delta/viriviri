@@ -118,3 +118,30 @@ Cylinder: carrierLocalZ = baseLocalZ - radius
   检查表面原点的实际生成顶点，覆盖旋转父节点、倍率、比例及平面切换。
 - apertureLocalBounds 是原生 mesh 局部边界；submittedWorldZ 仅为提交值，不能直接相加。
 - Inspector 读数为操作后的 ECS 组件，不是 GPU／compositor readback。
+
+
+## 7. 独立输入台（2026-10-28）
+
+`InputMethodAnchor` 不属于舞台父链。`ImmersiveInputPanelHost` 打开时取头部世界姿态，
+将头部局部 +Z 投影到水平面得到单位方向 f；输入台中心为
+(head.x + 0.42*f.x, H, head.z + 0.42*f.z)。缺失有效头部姿态或水平朝向时保持隐藏。
+H 默认为 head.y - 0.25m（胸前默认位置，较首轮近场版上移 0.20m）；进程内仅保留手动高度，距当前默认不超过 0.40m 才复用。
+重开不复用 X/Z/yaw；恢复默认清除高度并按当前朝向重摆。
+
+距离 d 是键盘中心到头部投影的水平距离；0 表示身体近侧、低于眼睛的位置。
+抓取过程中 d 限制在 0..0.75m，松手后位置、朝向、倾角与尺寸全部冻结，不随头部移动或左右查看键位而变化。
+`InputPanelDistanceProfile` 用 smoothstep 连接各段：0..0.24m 水平；0.24..0.36m
+从水平立起到 70°；0.36..0.50m 保持；0.50..0.75m 立起到 90° 并放大。
+SDK pitch = 90° - 相对水平的倾角；yaw = atan2(panel.x-head.x, panel.z-head.z)，roll = 0。
+仅呼出、拖拽及松手收尾时采样头部并更新朝向、倾角和尺寸；零水平距离保留最后有效 yaw。
+
+场景键盘基础尺寸为 0.44 × 0.18469136m，保留原 UI 比例和栅格；最远宽度为 0.68m。
+键盘局部偏移为零；双圆形按钮面板基础 0.10 × 0.036m、局部偏移 (0, -0.125, 0)。
+根保持单位缩放；面板 Scale、条偏移和独立抓取 collider 同倍率更新，避免只缩视觉。
+左圆形抓手中心 x=-0.032m，独立 collider 为 0.036 × 0.036 × 0.018m；右圆形复位不参与抓取。
+控制器 trigger／握柄及原生手势位移提案由 `SpatialManipulationSystem` 统一经过轴、范围和最终校验。`InputPanelDeformer` 在呼出、拖拽及释放时计算朝向、倾角、子面板缩放和 collider；宿主管理显示及呼出请求。松手后不再采样头部驱动形态。静态尺寸和偏移由 MSE 场景提供。详见[组件说明书](spatial-interaction-components.md)。
+输入台不拥有视频 Surface；键盘头部提供系统键盘入口，评论只读预览仍不接管编辑。搜索显式进入时初始化并重摆一次，保留搜索文字和有效手动高度。
+
+实体、注册和命中归属见 [UI 结构与术语](ui-structure-and-terminology.md#56-input_method_panel--近场输入台)。
+目标架构见 [沉浸式 UI 架构](immersive-ui-low-code-architecture.md)，
+原型边界见 [Workbench 原型](prototypes/workbench/README.md)。首版用户实机反馈过远；本轮近场联动尚待实机验收。

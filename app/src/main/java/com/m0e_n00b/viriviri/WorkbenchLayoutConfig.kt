@@ -7,7 +7,7 @@ import kotlin.math.sin
  * Tunable spatial layout for the immersive Workbench.
  *
  * Units are meters. Panels attached to the MediaStage (center / nav / transport /
- * keyboard) use the MediaStage LOCAL frame, where -Z faces the user and -Y is down;
+ * controls) use the MediaStage LOCAL frame, where -Z faces the user and -Y is down;
  * their values are local offsets from the video surface. The left/right rails are
  * authored in WORLD coordinates (they are not parented to the stage) and use
  * [STAGE_WORLD_Z] as the depth anchor.
@@ -16,7 +16,8 @@ import kotlin.math.sin
  * presets (same pattern as PlaybackCanvasSize / AppPreferences). The defaults match
  * the current on-device layout. UI panels stay flat; only placement and yaw follow
  * the arc. Depth order from the video outward is: video (0) -> nav/center ->
- * transport -> keyboard, each more negative in local Z (closer to the user).
+ * transport, each more negative in local Z (closer to the user). The independent
+ * input group uses InputPanelPlacementSession instead of this layout.
  */
 data class WorkbenchLayoutConfig(
     // ---- Center workspace panel (Search empty / results / video list) ----
@@ -82,14 +83,6 @@ data class WorkbenchLayoutConfig(
      * [navPitchDegrees] — the correct sign depends on whether the panel is above or below the eyes.
      */
     val transportPitchDegrees: Float = 20f,
-
-    // ---- Application keyboard / input-method panel (local frame) ----
-    /** Keyboard vertical offset (local Y). */
-    val keyboardLocalY: Float = -0.48f,
-    /** Keyboard forward offset (local Z); nearest layer for near-field typing. */
-    val keyboardLocalZ: Float = -0.78f,
-    /** Keyboard downward tilt in degrees (pitch). */
-    val keyboardPitchDegrees: Float = 20f,
 
     // ---- MediaStage dimming while any Workbench surface is present ----
     /** Black scrim alpha over the video (0 = transparent, 1 = opaque). */

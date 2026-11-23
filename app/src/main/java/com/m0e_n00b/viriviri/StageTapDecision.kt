@@ -9,6 +9,21 @@ package com.m0e_n00b.viriviri
  */
 internal const val STAGE_TAP_TAG = "ViriViriStageTap"
 
+internal class StageTriggerEdges {
+  data class Presses(val left: Boolean, val right: Boolean)
+
+  private var leftHeld = false
+  private var rightHeld = false
+
+  /** Advance once per frame after routing each side to a single active input source. */
+  fun sample(left: Boolean, right: Boolean): Presses {
+    val presses = Presses(left && !leftHeld, right && !rightHeld)
+    leftHeld = left
+    rightHeld = right
+    return presses
+  }
+}
+
 /**
  * What a single trigger press on the media stage should do.
  *

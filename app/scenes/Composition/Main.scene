@@ -8,6 +8,9 @@ entities:
         - ref:WorkbenchCenterContent
         - ref:WorkbenchOuterDismiss
         - ref:CommentImageViewer
+        - ref:InputMethodAnchor
+        - ref:InputMethodKeyboard
+        - ref:InputMethodGrabBar
     tag: Scene
   com.meta.models.SceneNode:
   - components:
@@ -93,5 +96,57 @@ entities:
         panel: '@id/image_viewer_panel'
       com.meta.spatial.toolkit.PanelDimensions: {}
     tag: CommentImageViewer
+  - components:
+      com.meta.components.Animatable: {}
+      com.meta.components.Name:
+        name: InputMethodAnchor
+      com.meta.components.PointerNodeInverseComponent: {}
+      com.meta.components.SceneNode:
+        rotation.format: Euler
+        scale:
+        - 1
+        - 1
+        - 1
+        componentVersion: 1
+      com.meta.components.Visibility: {}
+    tag: InputMethodAnchor
+  - components:
+      com.meta.components.Animatable: {}
+      com.meta.components.Name:
+        name: InputMethodKeyboard
+      com.meta.components.PointerNodeInverseComponent: {}
+      com.meta.components.SceneNode:
+        rotation.format: Euler
+        scale:
+        - 0.43999999761581421
+        - 0.18469135463237762
+        - 1
+        componentVersion: 1
+      com.meta.components.Visibility: {}
+      com.meta.spatial.toolkit.Panel:
+        panel: '@id/input_method_panel'
+      com.meta.spatial.toolkit.PanelDimensions: {}
+    tag: InputMethodKeyboard
+  - components:
+      com.meta.components.Animatable: {}
+      com.meta.components.Name:
+        name: InputMethodGrabBar
+      com.meta.components.PointerNodeInverseComponent: {}
+      com.meta.components.SceneNode:
+        rotation.format: Euler
+        scale:
+        - 0.10000000149011612
+        - 0.035999998450279236
+        - 1
+        translation:
+        - 0
+        - -0.125
+        - 0
+        componentVersion: 1
+      com.meta.components.Visibility: {}
+      com.meta.spatial.toolkit.Panel:
+        panel: '@id/input_method_grab_bar_panel'
+      com.meta.spatial.toolkit.PanelDimensions: {}
+    tag: InputMethodGrabBar
 metadata:
   version: 1.35

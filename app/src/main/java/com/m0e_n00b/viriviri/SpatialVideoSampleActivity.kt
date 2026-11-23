@@ -95,6 +95,7 @@ import com.meta.spatial.runtime.StereoMode
 import com.meta.spatial.toolkit.ActivityPanelRegistration
 import com.meta.spatial.toolkit.AppSystemActivity
 import com.meta.spatial.toolkit.AvatarSystem
+import com.meta.spatial.toolkit.AvatarBody
 import com.meta.spatial.toolkit.CylinderShapeOptions
 import com.meta.spatial.toolkit.DpDisplayOptions
 import com.meta.spatial.toolkit.GLXFInfo
@@ -146,14 +147,13 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
   private var playbackOptions by mutableStateOf<ImmersiveOptionMenu?>(null)
   private var playbackOptionIndex by mutableStateOf<Int?>(null)
   private var volumeSliderValue by mutableStateOf(1f)
-  private var transportHostForeground = false
   private var transportTouchHeld = false
   private val hideIdleTransport = Runnable {
     if (canFadeTransport()) animateControllerVisibility(false)
   }
 
   private fun canFadeTransport(): Boolean =
-      transportHostForeground && transportOverlayState.visible &&
+      manipulationForeground && transportOverlayState.visible &&
           ImmersiveTransportOverlayPolicy.shouldScheduleIdleFade(player.isPlaying,
               menuOpen = playbackTool != null, dragging = isSeeking || transportTouchHeld)
 
@@ -251,7 +251,7 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
    * Entity that carries the curved video surface.
    *
    * The media panel used to be bound straight to `R.id.spatialized_video_panel`, but that entity is
-   * the stage ROOT: it parents both rails, transport, navigation, centre content, keyboard and both
+   * the stage ROOT: it parents both rails, transport, navigation, centre content and both
    * overlays. A curved layer has to move by one radius (see
    * [PlaybackStageCurvature.surfaceAnchorOffsetMeters]), so binding the surface to the root would
    * drag every one of those with it. The surface therefore gets its own child entity and only that
@@ -267,6 +267,39 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
   private var imageViewerAuthoredPose: Pose? = null
   private var imageViewerObserver: Job? = null
   private var inputMethodPanelEntity: Entity? = null
+  private var inputMethodGrabBarEntity: Entity? = null
+  @Volatile private var manipulationForeground = false
+  private val spatialManipulationSystem: SpatialManipulationSystem by lazy {
+    SpatialManipulationSystem(
+        bindings = {
+          if (!manipulationForeground || stageClosed || isFinishing || isDestroyed) emptyList()
+          else buildList {
+            val root = workbenchRootEntity
+            val handle = grabBarEntity
+            if (root != null && handle != null) add(SpatialManipulationBinding(
+                root = root,
+                handle = handle,
+                onEnded = { cancelled -> if (!cancelled) persistWorkbenchHeightAfterManipulation(root) },
+            ))
+            inputPanelHost.manipulationBinding()?.let(::add)
+          }
+        },
+        worldPoseOf = ::worldPoseOf,
+    )
+  }
+  private val inputPanelHost: ImmersiveInputPanelHost by lazy {
+    ImmersiveInputPanelHost(
+        placement = ViriViriApplication.appState.inputPanelPlacement,
+        inputEligible = { !stageClosed && !isFinishing && !isDestroyed &&
+            ViriViriApplication.appState.inputController.hasActiveInternalTarget() },
+        headWorldPose = {
+          com.meta.spatial.core.Query.where { has(AvatarBody.id) }
+              .eval().firstOrNull { it.isLocal() && it.getComponent<AvatarBody>().isPlayerControlled }
+              ?.getComponent<AvatarBody>()?.head?.let(::worldPoseOf)
+        },
+        manipulationGrabbed = spatialManipulationSystem::isGrabbed,
+    )
+  }
   private var grabBarEntity: Entity? = null
   /** Grouping anchor: stage + all workbench panels hang off it (Scheme A root). */
   private var workbenchRootEntity: Entity? = null
@@ -477,7 +510,6 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
               // only have come from a persisted value, never from the thumbstick.
               Log.i("ViriViriCurve", "restored curvature ${curvatureLabel(appState.playbackCurvature)}")
             }
-            syncInputMethodPanelVisibility(appState)
             val previousDestination = previousBrowseDestination
             val transition =
                 ImmersiveBrowseSessionReducer.onAppState(
@@ -527,6 +559,13 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
       centerContentEntity = composition.getNodeByName("WorkbenchCenterContent").entity
       imageViewerEntity = composition.getNodeByName("CommentImageViewer").entity
       imageViewerAuthoredPose = imageViewerEntity?.getComponent<Transform>()?.transform
+      inputMethodPanelEntity = composition.getNodeByName("InputMethodKeyboard").entity
+      inputMethodGrabBarEntity = composition.getNodeByName("InputMethodGrabBar").entity
+      inputPanelHost.bind(
+          composition.getNodeByName("InputMethodAnchor").entity,
+          checkNotNull(inputMethodPanelEntity),
+          checkNotNull(inputMethodGrabBarEntity),
+      )
       outerDismissEntity = composition.getNodeByName("WorkbenchOuterDismiss").entity
       environmentGLXF?.let {
         val environmentMesh = it.getComponent<Mesh>()
@@ -555,6 +594,7 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
         centerContentPanelRegistration(),
         imageViewerPanelRegistration(),
         inputMethodPanelRegistration(),
+        inputMethodGrabBarRegistration(),
         stageBackdropPanelRegistration(),
         danmakuOverlayPanelRegistration(),
         grabBarPanelRegistration(),
@@ -606,6 +646,8 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
     componentManager.registerComponent<WristAttached>(WristAttached.Companion)
     systemManager.registerSystem(PanelLayerAlphaSystem(systemManager.findSystem()))
     systemManager.registerSystem(WristAttachedSystem())
+    systemManager.registerSystem(inputPanelHost)
+    systemManager.registerSystem(spatialManipulationSystem)
     val pointerInfoSystem = PointerInfoSystem()
     systemManager.registerSystem(pointerInfoSystem)
     systemManager.registerSystem(
@@ -633,6 +675,7 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
             // TRIGGER half: a separate gate that deliberately stays OPEN while the panels are up,
             // because the stage is now the workbench's toggle (see AnalogMediaStageTuningSystem).
             stagePrimaryActionEnabled = ::isStagePrimaryActionEnabled,
+            controllerInputConsumed = spatialManipulationSystem::isConsumed,
             // DEBUG switch for the panel-occlusion guard; see the class KDoc on the tuning system.
             stagePrimaryActionOcclusionGuardEnabled = { stagePrimaryActionOcclusionGuardEnabled },
             // Only used if the stage pose cannot be read; keeps the stage controllable either way.
@@ -647,7 +690,7 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
             onStageVoidTap = ::onStageVoidTap,
             onInteractionFinished = ::flushProductionStageFrame,
             onMenuInput = ::handlePlaybackMenuInput,
-            stageQuickSeekEnabled = { transportHostForeground && playbackTool == null && canQuickSeek() },
+            stageQuickSeekEnabled = { manipulationForeground && playbackTool == null && canQuickSeek() },
             onStageQuickSeek = ::quickSeek,
             onSeekStick = { horizontal, vertical -> immersiveSeekStick?.invoke(horizontal, vertical) },
         )
@@ -663,22 +706,6 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
     systemManager.registerSystem(PlaybackStageGeometrySystem {
       requestProductionStageFrame()
     })
-
-    // Scheme A: the ANCHOR is the grabbable entity; the stage hangs under it, so the SDK moves
-    // everything when the anchor is dragged — no mirroring system needed. Watch the anchor's
-    // grab state to persist the stage's world height on release.
-    systemManager.registerSystem(
-        VideoStageGrabPersistenceSystem(
-            anchorProvider = { workbenchRootEntity },
-            onGrabFinished = { anchorY ->
-              // Stage world centre Y = anchor world Y + local stage offset.
-              val stageY = anchorY + currentStageAnchorOffsetY()
-              if (stageY.isFinite() && stageY > 0f) {
-                ViriViriApplication.appState.persistWorkbenchStageY(stageY)
-              }
-            },
-        )
-    )
 
     scene.isSystemPassthroughEnabled().let { isMrMode ->
       scene.enablePassthrough(isMrMode)
@@ -746,12 +773,9 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
     imageViewerPanelVisible = visible
     if (!visible) ViriViriApplication.appState.imageViewer.pauseHost(this)
     entity.setComponent(Visible(visible))
-    val rail = Entity(R.id.video_selector_panel)
-    val current = rail.tryGetComponent<Panel>()
-    val hit = if (visible) MeshCollision.NoCollision else Panel(R.id.video_selector_panel).hittable
-    if (current != null && current.hittable != hit) {
-      rail.setComponent(Panel(R.id.video_selector_panel, hit))
-      rail.setComponent(Hittable(hit))
+    if (::spatialPanelVisibilityController.isInitialized) {
+      spatialPanelVisibilityController.setInputAllowed(entity, visible)
+      spatialPanelVisibilityController.setInputAllowed(Entity(R.id.video_selector_panel), !visible)
     }
   }
 
@@ -808,7 +832,7 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
                         ),
                     offset = Vector3(0f, 0f, GRAB_BAR_HIT_FORWARD_OFFSET),
                 ),
-                IsdkGrabbable(),
+                IsdkGrabbable(enabled = !spatialManipulationSystem.hasActiveControllers()),
             )
         )
     workbenchRootEntity = anchor
@@ -1050,6 +1074,7 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
         )
         add(BackdropOrderPanelTarget("image_viewer_panel", { imageViewerEntity }, ::imageViewerPanelSettings))
         add(BackdropOrderPanelTarget("grab_bar_panel", { grabBarEntity }, ::grabBarPanelSettings))
+        add(BackdropOrderPanelTarget("input_method_grab_bar_panel", { inputMethodGrabBarEntity }, ::inputMethodGrabBarSettings))
         if (BuildConfig.DEBUG) {
           add(
               BackdropOrderPanelTarget(
@@ -1276,7 +1301,6 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
           .getComponent<Transform>().transform
       Log.i("ViriViriSpatial", "vrReady videoPanelPose=$mrPanelPose")
       createVideoPanel()
-      createInputMethodPanel()
       createStageBackdropPanel()
       createDanmakuOverlayPanel()
       canvasHandler.post { traceStageInputTargets() }
@@ -1381,7 +1405,7 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
     spatialVideoPanelSceneObject = next
     objects.addSceneObject(entity, CompletableFuture.completedFuture<SceneObject>(next))
     productionVideoRegistered = true
-    entity.setComponent(Hittable(MeshCollision.NoCollision))
+    syncVideoRayTarget()
     check(next.surface.isValid) { "Invalid production video Surface" }
     attachImmersiveOutput(next)
     productionVideoGeometry = geometry
@@ -1519,7 +1543,7 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
       it.setComponent(Hittable(MeshCollision.NoCollision))
       it.setComponent(Visible(false))
     }
-    if (tool != ImmersiveTool.PREVIEW && transportHostForeground &&
+    if (tool != ImmersiveTool.PREVIEW && manipulationForeground &&
         ::immersivePlaybackCanvasHost.isInitialized && immersivePlaybackCanvasHost.state.canvas != PlaybackCanvas.QUIET_WATCH) {
       showTransportOverlay()
     }
@@ -1750,22 +1774,55 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
 
   private fun inputMethodPanelSettings(): PanelSettings =
       UIPanelSettings(
-          shape = QuadShapeOptions(width = 1.62f, height = 0.68f),
+          shape = QuadShapeOptions(width = 0.44f, height = 0.18469136f),
           display = DpDisplayOptions(width = 832f, height = 348f, dpi = 512),
           rendering = uiPanelRenderOptions(),
           style = PanelStyleOptions(themeResourceId = R.style.PanelAppThemeTransparent),
       ).withLayerOrder(BackdropOrderLayer.UI_PANEL)
 
-  private fun inputMethodPanelRegistration(): PanelRegistration =
-      ComposeViewPanelRegistration(
+  private fun inputMethodPanelRegistration(): PanelRegistration {
+    val windowPolicy = NonFocusableToolPanelWindow()
+    return ComposeViewPanelRegistration(
           R.id.input_method_panel,
           composeViewCreator = { _, context ->
             ComposeView(context).apply {
-              setContent { ImmersiveInputMethodPanel(appState = ViriViriApplication.appState) }
+              windowPolicy.observeRoot(this)
+              setContent { ImmersiveInputMethodPanel(
+                  appState = ViriViriApplication.appState,
+                  captureInputAdmission = inputPanelHost::captureInputAdmission,
+              ) }
             }
           },
           settingsCreator = { inputMethodPanelSettings() },
+          panelSetupWithComposeView = windowPolicy::bind,
       )
+  }
+
+  private fun inputMethodGrabBarSettings(): PanelSettings =
+      UIPanelSettings(
+          shape = QuadShapeOptions(width = 0.10f, height = 0.036f),
+          display = DpDisplayOptions(width = 178f, height = 64f, dpi = 160),
+          rendering = uiPanelRenderOptions(),
+          style = PanelStyleOptions(themeResourceId = R.style.PanelAppThemeTransparent),
+      ).withLayerOrder(BackdropOrderLayer.UI_PANEL)
+
+  private fun inputMethodGrabBarRegistration(): PanelRegistration {
+    val windowPolicy = NonFocusableToolPanelWindow()
+    return ComposeViewPanelRegistration(
+          R.id.input_method_grab_bar_panel,
+          composeViewCreator = { _, context ->
+            ComposeView(context).apply {
+              windowPolicy.observeRoot(this)
+              setContent { ImmersiveInputGrabBar(
+                  onReset = inputPanelHost::resetToDefault,
+                  captureInputAdmission = inputPanelHost::captureInputAdmission,
+              ) }
+            }
+          },
+          settingsCreator = { inputMethodGrabBarSettings() },
+          panelSetupWithComposeView = windowPolicy::bind,
+      )
+  }
 
   private fun stageBackdropPanelRegistration(): PanelRegistration =
       ComposeViewPanelRegistration(
@@ -1887,32 +1944,6 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
           input = PanelInputOptions(0),
           style = PanelStyleOptions(themeResourceId = R.style.PanelAppThemeTransparent),
       ).withLayerOrder(if (isBackdrop) BackdropOrderLayer.BACKDROP else BackdropOrderLayer.DANMAKU)
-  }
-
-  private fun createInputMethodPanel() {
-    if (inputMethodPanelEntity != null) return
-    inputMethodPanelEntity =
-        Entity.createPanelEntity(
-                R.id.input_method_panel,
-                // Below the center content and farther forward than Transport for near-field typing.
-                Transform(Pose(Vector3(0f, layout.keyboardLocalY, layout.keyboardLocalZ), Quaternion(layout.keyboardPitchDegrees, 0f, 0f))),
-                TransformParent(Entity(R.id.spatialized_video_panel)),
-                Visible(false),
-            )
-            .also { it.setComponent(Panel(R.id.input_method_panel)) }
-    syncInputMethodPanelVisibility(ViriViriApplication.appState.state.value)
-  }
-
-  private fun syncInputMethodPanelVisibility(appState: ViriViriUiState) {
-    val entity = inputMethodPanelEntity ?: return
-    val visible =
-        appState.inputUi.targetId != null && appState.inputUi.visible &&
-            appState.inputUi.mode == com.m0e_n00b.spatialworkbench.core.InputMode.INTERNAL
-    if (::spatialPanelVisibilityController.isInitialized) {
-      spatialPanelVisibilityController.setVisible(PanelSlot.ACTION_SHEET, entity, visible)
-    } else {
-      entity.setComponent(Visible(visible))
-    }
   }
 
   private fun createStageBackdropPanel() {
@@ -2050,7 +2081,8 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
 
   override fun onResume() {
     super.onResume()
-    transportHostForeground = !stageClosed
+    manipulationForeground = !stageClosed
+    inputPanelHost.setForeground(!stageClosed)
     engagementHostResumed = !stageClosed
     imageViewerHostResumed = !stageClosed
     if (stageClosed) return
@@ -2069,12 +2101,14 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
 
   override fun onPause() {
     ViriViriApplication.appState.localWatchHistory.save()
-    transportHostForeground = false
+    manipulationForeground = false
     isSeeking = false
     seekDragPositionMs = null
     if (!inFrameMode) closePlaybackTool()
     transportTouchHeld = false
     canvasHandler.removeCallbacks(hideIdleTransport)
+    inputPanelHost.setForeground(false)
+    spatialManipulationSystem.cancel()
     engagementHostResumed = false
     imageViewerHostResumed = false
     ViriViriApplication.appState.imageViewer.pauseHost(this)
@@ -2082,7 +2116,9 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
   }
 
   override fun onDestroy() {
-    transportHostForeground = false
+    manipulationForeground = false
+    inputPanelHost.close()
+    spatialManipulationSystem.cancel()
     engagementHostResumed = false
     imageViewerHostResumed = false
     ViriViriApplication.appState.imageViewer.pauseHost(this)
@@ -2170,9 +2206,14 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
   }
 
   fun animateControllerVisibility(visible: Boolean) {
+    syncTransportHitTarget(visible)
+    if (visible) syncTransportSpatialVisibility(true)
     if (!this::controllerView.isInitialized) return
     if (!visible) canvasHandler.removeCallbacks(hideIdleTransport)
-    if (transportOverlayState.visible == visible && controllerView.alpha == (if (visible) 1f else 0f)) return
+    if (transportOverlayState.visible == visible && controllerView.alpha == (if (visible) 1f else 0f)) {
+      if (!visible) syncTransportSpatialVisibility(false)
+      return
+    }
     alphaAnimator?.cancel()
     transportOverlayState = transportOverlayState.copy(visible = visible)
     if (visible) controllerView.visibility = View.VISIBLE
@@ -2188,6 +2229,7 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
                       override fun onAnimationEnd(animation: Animator) {
                         if (!transportOverlayState.visible) {
                           controllerView.visibility = View.INVISIBLE
+                          syncTransportSpatialVisibility(false)
                         }
                       }
                     }
@@ -2197,7 +2239,21 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
             }
   }
 
+  private fun syncTransportHitTarget(visible: Boolean) {
+    if (::spatialPanelVisibilityController.isInitialized) {
+      spatialPanelVisibilityController.setInputAllowed(Entity(R.id.controls_id), visible)
+    }
+  }
+
+  private fun syncTransportSpatialVisibility(visible: Boolean) {
+    if (::spatialPanelVisibilityController.isInitialized) {
+      spatialPanelVisibilityController.setRenderAllowed(Entity(R.id.controls_id), visible)
+    }
+  }
+
   private fun applyTransportOverlayVisibility(visible: Boolean) {
+    syncTransportHitTarget(visible)
+    syncTransportSpatialVisibility(visible)
     transportOverlayState = transportOverlayState.copy(visible = visible)
     controllerView.visibility = if (visible) View.VISIBLE else View.INVISIBLE
     controllerView.alpha = if (visible) 1.0f else 0.0f
@@ -2235,11 +2291,21 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
    * why a second stage tap could neither reach [onStagePrimaryAction] nor close anything: the workbench
    * was openable from the stage and never closable from it.
    *
-   * The value is unconditionally true rather than "true when visible": the stage action is meaningful in
-   * every canvas state, and the reducer — not this predicate — owns what it does.
+   * A trigger added to an ongoing grip drag must not also toggle the stage. Outside an owned
+   * controller drag, the canvas reducer decides the stage action in every canvas state.
+   * Consumption is checked per controller by AnalogMediaStageTuningSystem.
    */
   private fun isStagePrimaryActionEnabled(): Boolean = !isSeeking &&
       (playbackTool == null || playbackTool == ImmersiveTool.FRAME_HIDDEN || playbackTool == ImmersiveTool.TRANSPORT_OPTIONS)
+
+  private fun persistWorkbenchHeightAfterManipulation(root: Entity) {
+    val anchorY = worldPoseOf(root)?.t?.y ?: return
+    val stageY = anchorY + currentStageAnchorOffsetY()
+    if (stageY.isFinite() && stageY > 0f) {
+      ViriViriApplication.appState.persistWorkbenchStageY(stageY)
+    }
+  }
+
 
   /**
    * The stage tap's void outcome: the trigger was pressed while the ray pointed at NO object at all.
@@ -2506,7 +2572,15 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
     }
   }
 
+  private fun syncVideoRayTarget() {
+    val entity = videoSurfaceEntity ?: return
+    val panelsOpen = ::immersiveWorkbenchHost.isInitialized && immersiveWorkbenchHost.state.visible
+    val collision = if (panelsOpen) MeshCollision.NoCollision else MeshCollision.LineTest
+    entity.setComponent(Hittable(collision))
+  }
+
   private fun applyWorkbenchModules(visibleModules: Set<WorkbenchModule>) {
+    syncVideoRayTarget()
     Log.d(WORKBENCH_TRACE_TAG, "applyWorkbenchModules modules=$visibleModules")
     if (!::spatialPanelVisibilityController.isInitialized) return
     if (WorkbenchModule.DETAIL_RAIL !in visibleModules) ViriViriApplication.appState.hideEngagement()

@@ -3,14 +3,21 @@ package com.m0e_n00b.viriviri
 import com.meta.spatial.core.Entity
 import com.meta.spatial.core.Query
 import com.meta.spatial.core.SystemBase
+import com.meta.spatial.core.SystemDependencies
+import com.meta.spatial.core.SystemDependencyConfig
 import com.meta.spatial.core.Vector3
 import com.meta.spatial.toolkit.AvatarAttachment
 import com.meta.spatial.toolkit.Controller
+import com.meta.spatial.toolkit.ControllerType
 import com.meta.spatial.toolkit.Transform
 import kotlin.math.sqrt
 
 /** Tracks the local left/right controller ray hit without owning panel visibility or routing. */
 internal class PointerInfoSystem : SystemBase() {
+  var leftPointer: Entity? = null
+    private set
+  var rightPointer: Entity? = null
+    private set
   var leftEntity: Entity? = null
     private set
   var rightEntity: Entity? = null
@@ -26,11 +33,33 @@ internal class PointerInfoSystem : SystemBase() {
   var rightRayTarget: Vector3? = null
     private set
 
+  // SDK 0.13.2 lists prerequisites in mustRunBefore; target the committed group pose.
+  override fun getDependencies() = SystemDependencies(
+      mustRunBefore = mutableSetOf(SystemDependencyConfig(SpatialManipulationSystem::class)),
+  )
+
   override fun execute() {
-    val controllers = Query.where { has(Controller.id, Transform.id) }.eval().filter { it.isLocal() }
-    for (controller in controllers) {
-      val data = controller.getComponent<Controller>()
-      if (!data.isActive) continue
+    val pointers = Query.where { has(Controller.id, Transform.id, AvatarAttachment.id) }.eval()
+        .filter { entity ->
+          if (!entity.isLocal()) return@filter false
+          val controller = entity.getComponent<Controller>()
+          controller.isActive && (controller.type == ControllerType.CONTROLLER || controller.type == ControllerType.HAND)
+        }
+        .groupBy(::isRightControllerOrRightHand)
+    fun choose(side: Boolean): Entity? {
+      val candidates = pointers[side].orEmpty()
+      return candidates.firstOrNull { it.getComponent<Controller>().type == ControllerType.CONTROLLER }
+          ?: candidates.firstOrNull()
+    }
+    leftPointer = choose(false)
+    rightPointer = choose(true)
+    leftEntity = null
+    rightEntity = null
+    leftRayOrigin = null
+    leftRayTarget = null
+    rightRayOrigin = null
+    rightRayTarget = null
+    for (controller in listOfNotNull(leftPointer, rightPointer)) {
       val transform = controller.getComponent<Transform>().transform
       val origin = transform.t
       val target = transform * Vector3(0f, 0f, POINTER_DISTANCE_METERS)

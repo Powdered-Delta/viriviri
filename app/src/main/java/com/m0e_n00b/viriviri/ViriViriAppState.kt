@@ -294,6 +294,7 @@ class ViriViriAppState internal constructor(
               ),
       )
   )
+  internal val inputPanelPlacement = InputPanelPlacementSession()
   private var consumedSearchInputRequest = 0L
 
   val inputController: AppInputController by lazy {
@@ -647,6 +648,7 @@ class ViriViriAppState internal constructor(
         current.searchWorkspace.route != SearchWorkspaceRoute.SEARCH_EMPTY ||
         current.searchWorkspace.inputRequestId != requestId || consumedSearchInputRequest == requestId) return false
     consumedSearchInputRequest = requestId
+    inputPanelPlacement.requestReopen()
     return true
   }
 
