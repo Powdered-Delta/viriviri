@@ -90,7 +90,7 @@ data class SearchWorkspaceState(
 
 internal fun SearchWorkspaceState.forPancakeHost(): SearchWorkspaceState =
     if (route == SearchWorkspaceRoute.WORKBENCH_EMPTY) {
-      copy(route = playbackReturnRoute(workbenchReturnTarget))
+      copy(route = SearchWorkspaceRoute.RECOMMENDATIONS)
     } else {
       this
     }
@@ -604,7 +604,10 @@ class ViriViriAppState internal constructor(
     val current = mutableState.value
     val workspace = current.searchWorkspace.forPancakeHost()
     if (workspace !== current.searchWorkspace) {
-      mutableState.value = current.copy(searchWorkspace = workspace)
+      mutableState.value = current.copy(
+          searchWorkspace = workspace,
+          destination = if (current.selected != null) ViriViriDestination.VIEWER else ViriViriDestination.RECOMMENDATIONS,
+      )
     }
   }
 

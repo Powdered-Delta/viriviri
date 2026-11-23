@@ -24,7 +24,7 @@ class ImmersiveWorkbenchStateTest {
         emptyWorkspace.forPancakeHost(),
     )
     val fromSearch = emptyWorkspace.copy(workbenchReturnTarget = WorkbenchReturnTarget.SEARCH_RESULTS)
-    assertEquals(fromSearch.copy(route = SearchWorkspaceRoute.SEARCH_RESULTS), fromSearch.forPancakeHost())
+    assertEquals(fromSearch.copy(route = SearchWorkspaceRoute.RECOMMENDATIONS), fromSearch.forPancakeHost())
 
     for (route in SearchWorkspaceRoute.entries - SearchWorkspaceRoute.WORKBENCH_EMPTY) {
       val workspace = fromSearch.copy(route = route)

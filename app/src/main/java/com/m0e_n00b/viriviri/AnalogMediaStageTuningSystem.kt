@@ -108,8 +108,6 @@ internal class AnalogMediaStageTuningSystem(
     private val onStageVoidTap: () -> Unit,
     private val onInteractionFinished: () -> Unit,
     private val controllerInputConsumed: (Entity) -> Boolean = { false },
-    private val stageQuickSeekEnabled: () -> Boolean = { false },
-    private val onStageQuickSeek: (Int) -> Unit = {},
     private val onSeekStick: (Int, Int) -> Unit = { _, _ -> },
     private val onMenuInput: (direction: Int, confirm: Boolean) -> Unit = { _, _ -> },
     private val scaleSpeed: Float = 0.42f,
@@ -139,8 +137,7 @@ internal class AnalogMediaStageTuningSystem(
     val actionEnabled = stagePrimaryActionEnabled()
     // Targeting is resolved while EITHER half is live: with the workbench up the analog gate is closed
     // but the trigger still has to know whether the ray is on the stage.
-    val quickSeekEnabled = stageQuickSeekEnabled()
-    val targetingEnabled = analogEnabled || actionEnabled || quickSeekEnabled
+    val targetingEnabled = analogEnabled || actionEnabled
     val frame = if (targetingEnabled) stageFrame() else null
     val rightGeometry =
         if (targetingEnabled) {
@@ -223,10 +220,6 @@ internal class AnalogMediaStageTuningSystem(
       }
 
       if (!targetsStage) return@forEach
-      if (isRight && quickSeekEnabled && !occludedByInteractiveEntity(isRight)) {
-        if (controller.isPressed(ButtonBits.ButtonThumbRL)) onStageQuickSeek(-1)
-        if (controller.isPressed(ButtonBits.ButtonThumbRR)) onStageQuickSeek(1)
-      }
       // The thumbstick stays on the right controller; the left one only contributes taps. It is also the
       // half that stays OFF while the workbench is visible.
       if (!isRight || !analogEnabled) return@forEach
@@ -243,7 +236,6 @@ internal class AnalogMediaStageTuningSystem(
       }
       val curvatureDelta =
           when {
-            quickSeekEnabled -> 0f
             controller.isDown(ButtonBits.ButtonThumbRR) -> deltaSeconds * curvatureSpeed
             controller.isDown(ButtonBits.ButtonThumbRL) -> -deltaSeconds * curvatureSpeed
             else -> 0f

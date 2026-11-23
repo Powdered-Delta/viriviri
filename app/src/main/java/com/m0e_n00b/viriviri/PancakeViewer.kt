@@ -177,6 +177,22 @@ internal fun PancakeViewer(
   fun seekTo(value: Long) {
     if (canSeek && app.state.value.selected?.identity == identity) player.seekTo(value.coerceIn(0, duration))
   }
+  var pointerOverVideo by remember { mutableStateOf(false) }
+  val activity = remember(context) {
+    generateSequence(context) { (it as? ContextWrapper)?.baseContext }.filterIsInstance<PancakeActivity>().firstOrNull()
+  }
+  val seekByStick by rememberUpdatedState<(Int) -> Unit> { direction ->
+    seekTo(player.currentPosition + direction * 10_000L)
+  }
+  DisposableEffect(activity, pointerOverVideo, overlay, canSeek) {
+    var held = 0
+    val input: (Int, Int) -> Unit = { horizontal, vertical ->
+      if (horizontal != 0 && horizontal != held && vertical == 0) seekByStick(horizontal)
+      held = horizontal
+    }
+    if (pointerOverVideo && overlay == PancakeOverlay.NONE && canSeek) activity?.seekStickInput = input
+    onDispose { if (activity?.seekStickInput === input) activity.seekStickInput = null }
+  }
   fun seekPrecisely(value: Long) {
     val previousSeek = player.seekParameters
     player.setSeekParameters(SeekParameters.EXACT)
@@ -413,6 +429,7 @@ internal fun PancakeViewer(
           awaitPointerEventScope {
             while (true) {
               val event = awaitPointerEvent(PointerEventPass.Initial)
+              pointerOverVideo = event.type != PointerEventType.Exit
               interacting = event.changes.any { it.pressed }
               if (event.type == PointerEventType.Press || event.type == PointerEventType.Release ||
                   event.type == PointerEventType.Scroll) interactionTick++

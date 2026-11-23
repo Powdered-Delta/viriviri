@@ -454,9 +454,11 @@ stateDiagram-v2
     SEARCH_EMPTY --> RECOMMENDATIONS: closeSearchWorkspace
     SEARCH_RESULTS --> RECOMMENDATIONS: closeSearchWorkspace
     RECOMMENDATIONS --> WORKBENCH_EMPTY: 沉浸式 WorkbenchEvent.RevealTransport
-    WORKBENCH_EMPTY --> RECOMMENDATIONS: 启动 PancakeActivity，来源为推荐
-    WORKBENCH_EMPTY --> SEARCH_RESULTS: 启动 PancakeActivity，来源为搜索
+    BROWSE --> WORKBENCH_EMPTY: 沉浸式选片后收起，在后台切换中心内容
+    WORKBENCH_EMPTY --> RECOMMENDATIONS: 切到 2D 后作为详情页的返回列表
 ```
+
+沉浸式收起 Workbench 后，左右摇杆调曲率。2D 射线悬停视频时，左右摇杆每次拨动跳转 10 秒。用户主动重定位时，水平方向与幕布中心相差 10° 以内、视线高度偏差达到 25 cm，宿主沿世界 Y 轴移动幕布中心，保留俯仰角。
 
 辅助枚举：
 

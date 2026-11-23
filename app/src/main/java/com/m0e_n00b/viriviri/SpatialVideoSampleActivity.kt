@@ -520,7 +520,7 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
                 )
             previousBrowseDestination = appState.destination
             immersiveBrowseSession = transition.session
-            if (transition.returnToPlayback) dispatchPlaybackCanvas(PlaybackCanvasEvent.OpenPlayback)
+            if (transition.returnToPlayback) dismissWorkbenchFromCenterContent("videoSelected")
           }
         }
     imageViewerObserver = activityScope.launch {
@@ -630,6 +630,28 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
     }
   }
 
+  override fun onRecenter(isUserInitiated: Boolean) {
+    super.onRecenter(isUserInitiated)
+    if (!isUserInitiated) return
+    val anchor = workbenchRootEntity ?: return
+    val centre = worldPoseOf(Entity(R.id.spatialized_video_panel))?.t ?: return
+    val head = scene.getViewerPose()
+    val gaze = head.q * Vector3(0f, 0f, 1f)
+    val dx = centre.x - head.t.x
+    val dz = centre.z - head.t.z
+    val horizontalSquared = gaze.x * gaze.x + gaze.z * gaze.z
+    if (horizontalSquared < 0.01f) return
+    val along = dx * gaze.x + dz * gaze.z
+    val across = dx * gaze.z - dz * gaze.x
+    if (along <= 0f || kotlin.math.abs(kotlin.math.atan2(across, along)) > Math.toRadians(10.0)) return
+    val targetY = head.t.y + gaze.y * along / horizontalSquared
+    val delta = targetY - centre.y
+    if (!delta.isFinite() || kotlin.math.abs(delta) < 0.25f) return
+    val pose = anchor.getComponent<Transform>().transform
+    anchor.setComponent(Transform(Pose(Vector3(pose.t.x, pose.t.y + delta, pose.t.z), pose.q)))
+    ViriViriApplication.appState.persistWorkbenchStageY(targetY)
+  }
+
   override fun onSceneReady() {
     super.onSceneReady()
 
@@ -690,8 +712,6 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
             onStageVoidTap = ::onStageVoidTap,
             onInteractionFinished = ::flushProductionStageFrame,
             onMenuInput = ::handlePlaybackMenuInput,
-            stageQuickSeekEnabled = { manipulationForeground && playbackTool == null && canQuickSeek() },
-            onStageQuickSeek = ::quickSeek,
             onSeekStick = { horizontal, vertical -> immersiveSeekStick?.invoke(horizontal, vertical) },
         )
     )
@@ -1448,6 +1468,7 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
       UIPanelSettings(
           shape = QuadShapeOptions(width = 1.32f, height = 0.38f),
           display = DpDisplayOptions(width = 460f, height = 132f, dpi = 600),
+          input = PanelInputOptions(ButtonBits.ButtonA or ButtonBits.ButtonTriggerL or ButtonBits.ButtonTriggerR),
           rendering = uiPanelRenderOptions(),
           style = PanelStyleOptions(themeResourceId = R.style.PanelAppThemeTransparent),
       ).withLayerOrder(BackdropOrderLayer.UI_PANEL)
@@ -1736,7 +1757,7 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
                 // WorkbenchOuterDismiss still owns dismissal.
                 ImmersiveCenterContentPanel(
                     appState = ViriViriApplication.appState,
-                    onVideoSelected = ::returnToPlaybackFromCenterContent,
+                    onVideoSelected = { dismissWorkbenchFromCenterContent("videoSelected") },
                     onDismissWorkbench = { dismissWorkbenchFromCenterContent("centerPanelBlank") },
                 )
               }
@@ -2206,7 +2227,6 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
   }
 
   fun animateControllerVisibility(visible: Boolean) {
-    syncTransportHitTarget(visible)
     if (visible) syncTransportSpatialVisibility(true)
     if (!this::controllerView.isInitialized) return
     if (!visible) canvasHandler.removeCallbacks(hideIdleTransport)
@@ -2239,11 +2259,6 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
             }
   }
 
-  private fun syncTransportHitTarget(visible: Boolean) {
-    if (::spatialPanelVisibilityController.isInitialized) {
-      spatialPanelVisibilityController.setInputAllowed(Entity(R.id.controls_id), visible)
-    }
-  }
 
   private fun syncTransportSpatialVisibility(visible: Boolean) {
     if (::spatialPanelVisibilityController.isInitialized) {
@@ -2252,7 +2267,6 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
   }
 
   private fun applyTransportOverlayVisibility(visible: Boolean) {
-    syncTransportHitTarget(visible)
     syncTransportSpatialVisibility(visible)
     transportOverlayState = transportOverlayState.copy(visible = visible)
     controllerView.visibility = if (visible) View.VISIBLE else View.INVISIBLE
