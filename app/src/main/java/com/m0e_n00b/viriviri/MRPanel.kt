@@ -1,6 +1,7 @@
 package com.m0e_n00b.viriviri
 
 import android.os.Bundle
+import com.m0e_n00b.spatialworkbench.compose.WorkbenchIconHint
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.Image
@@ -79,17 +80,15 @@ fun GlobalNavigation(isMrModeDefault: Boolean) {
         }
       }
       if (appState.supports(PlatformFeature.LEGACY_ACCOUNT) && appState.accountController != null) {
-        PanelIconHint("我的主页", navigationStyle) {
-          AccountAvatarButton(appState, navigationStyle.text) {
-            SpatialActivityManager.executeOnVrActivity<SpatialVideoSampleActivity> { it.openOwnProfileCanvas() }
-          }
+        AccountAvatarButton(appState, navigationStyle.text) {
+          SpatialActivityManager.executeOnVrActivity<SpatialVideoSampleActivity> { it.openOwnProfileCanvas() }
         }
       }
       PanelIconButton(Icons.Default.DesktopWindows, stringResource(R.string.open_2d), navigationStyle) {
         SpatialActivityManager.executeOnVrActivity<SpatialVideoSampleActivity> { it.launchPanelModeInHome() }
       }
       val sceneLabel = if (isMrMode) "切换到虚拟场景" else "切换到混合现实"
-      PanelIconHint(sceneLabel, navigationStyle) {
+      WorkbenchIconHint(sceneLabel) {
         Switch(checked = isMrMode, modifier = Modifier.semantics { contentDescription = sceneLabel },
             onCheckedChange = { enabled ->
               setMrMode(enabled)

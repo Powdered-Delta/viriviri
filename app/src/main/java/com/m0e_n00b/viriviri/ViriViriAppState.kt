@@ -1130,6 +1130,13 @@ class ViriViriAppState internal constructor(
     legacy.deleteWatchHistory(key, session)
   }
 
+  internal suspend fun clearCloudWatchHistory(uid: Long, revision: Long) {
+    val legacy = requireNotNull(legacyServices)
+    val session = legacy.account.engagementSession()?.takeIf { it.uid == uid && it.revision == revision }
+        ?: throw EngagementFailure("登录已变化")
+    legacy.clearWatchHistory(session)
+  }
+
   internal suspend fun loadCloudWatchHistory(uid: Long, revision: Long, cursor: WatchCursor?): WatchPage {
     val legacy = requireNotNull(legacyServices)
     val session = legacy.account.engagementSession()?.takeIf { it.uid == uid && it.revision == revision }

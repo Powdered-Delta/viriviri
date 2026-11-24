@@ -16,6 +16,7 @@ internal class BilibiliLegacyServices(
     val engagement: EngagementController,
     val loadWatchHistory: (EngagementSession, WatchCursor?) -> WatchPage,
     val deleteWatchHistory: suspend (String, EngagementSession) -> Unit,
+    val clearWatchHistory: suspend (EngagementSession) -> Unit,
 ) {
   fun creatorIdentity(uid: Long): CreatorIdentity? =
       uid.takeIf { it > 0 }?.let { CreatorIdentity("bilibili", it.toString()) }
@@ -46,13 +47,15 @@ internal class PlatformAppServices(
             loadSeekStoryboard = provider::loadSeekStoryboard) { context, scope, callbacks ->
           val account = BilibiliAccountController(context, callbacks.onSessionChanged)
           provider.sessionCookieHeader = account::cookieHeader
+          val historyApi = BilibiliEngagementApi()
           BilibiliLegacyServices(
               account,
               FollowController(scope, account::engagementSession),
               EngagementController(scope, account::engagementSession, callbacks.onLoginRequested,
                   onAccepted = callbacks.onAccepted),
               provider::loadWatchHistory,
-              BilibiliEngagementApi()::deleteWatchHistory,
+              historyApi::deleteWatchHistory,
+              historyApi::clearWatchHistory,
           )
         }
   }

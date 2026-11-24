@@ -124,7 +124,7 @@ internal fun EngagementScreen(app: ViriViriAppState, palette: CinemaPalette, inl
     Surface(color = style.surface, modifier = Modifier.fillMaxSize()) {
       Column(Modifier.fillMaxSize().padding(12.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-          if (!inline || s.root != null) PanelIconButton(Icons.AutoMirrored.Filled.ArrowBack, if (s.root != null) "返回全部评论" else "返回详情", style, showTooltip = false, onClick = close)
+          if (!inline || s.root != null) PanelIconButton(Icons.AutoMirrored.Filled.ArrowBack, if (s.root != null) "返回全部评论" else "返回详情", style, onClick = close)
           Text(if (s.root != null) "楼中楼" else "评论", color = style.text, modifier = Modifier.weight(1f))
           PanelIconButton(Icons.Filled.Refresh, "刷新评论", style, enabled = active != null && s.busy.isEmpty(),
               onClick = { action { handle.dismiss(); composerExpanded = false; controller.refresh(it) } })
@@ -281,9 +281,8 @@ private fun CommentActions(comment: VideoComment, state: EngagementState, active
         Spacer(Modifier.width(6.dp))
         Text(count, color = if (vote.liked == true) style.accent else style.secondaryText)
       }
-      IconButton(enabled = active && !state.inputDisabled, onClick = onReply) {
-        Icon(Icons.AutoMirrored.Outlined.Reply, "回复 ${comment.name}", tint = style.secondaryText)
-      }
+      PanelIconButton(Icons.AutoMirrored.Outlined.Reply, "回复 ${comment.name}", style,
+          enabled = active && !state.inputDisabled, onClick = onReply)
       if (!anonymous && vote.liked == null && !vote.uncertain) Text("点赞状态暂不可用", color = style.secondaryText,
           style = MaterialTheme.typography.caption)
     }

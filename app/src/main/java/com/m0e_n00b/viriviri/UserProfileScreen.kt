@@ -69,13 +69,15 @@ private fun avatarImage(app: ViriViriAppState, normalizedUrl: String?, retryAtte
 internal fun AccountAvatarButton(app: ViriViriAppState, tint: Color, onClick: () -> Unit) {
   val account = app.accountController?.state?.collectAsState()?.value?.account
   val image = avatarImage(app, normalizedThumbnailUrl(account?.avatarUrl))
-  IconButton(onClick = onClick, modifier = Modifier.size(48.dp).semantics { contentDescription = "我的主页" }) {
-    if (account != null && image is ThumbnailState.Ready) {
-      Image(image.bitmap.asImageBitmap(), null,
-          Modifier.size(30.dp).clip(CircleShape).border(1.dp, tint.copy(alpha = 0.85f), CircleShape),
-          contentScale = ContentScale.Crop)
-    } else {
-      Icon(Icons.Default.Person, null, tint = tint, modifier = Modifier.size(24.dp))
+  com.m0e_n00b.spatialworkbench.compose.WorkbenchIconHint("我的主页") {
+    IconButton(onClick = onClick, modifier = Modifier.size(48.dp).semantics { contentDescription = "我的主页" }) {
+      if (account != null && image is ThumbnailState.Ready) {
+        Image(image.bitmap.asImageBitmap(), null,
+            Modifier.size(30.dp).clip(CircleShape).border(1.dp, tint.copy(alpha = 0.85f), CircleShape),
+            contentScale = ContentScale.Crop)
+      } else {
+        Icon(Icons.Default.Person, null, tint = tint, modifier = Modifier.size(24.dp))
+      }
     }
   }
 }
@@ -225,10 +227,10 @@ internal fun UserProfileScreen(appState: ViriViriAppState, palette: CinemaPalett
     Surface(color = style.surface, modifier = Modifier.fillMaxSize()) {
       Column(Modifier.fillMaxSize().padding(if (nativeActions == null) 16.dp else 0.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-          PanelIconButton(Icons.AutoMirrored.Filled.ArrowBack, "返回", style, showTooltip = false, onClick = close)
+          PanelIconButton(Icons.AutoMirrored.Filled.ArrowBack, "返回", style, onClick = close)
           Text(if (nativeActions == null) "用户主页" else if (ownerAccount != null) "我的主页" else "UP 主资料", modifier = Modifier.weight(1f), color = style.text, fontWeight = FontWeight.Bold)
           if (ownerAccount != null && onOpenHistory != null) {
-            PancakeIcon(Icons.Default.History, "观看历史", onClick = onOpenHistory)
+            PanelIconButton(Icons.Default.History, "观看历史", style, onClick = onOpenHistory)
           }
           if (ownerAccount != null) TextButton(onClick = {
             if (currentView != null && appState.userProfiles.isCurrentView(currentView)) {

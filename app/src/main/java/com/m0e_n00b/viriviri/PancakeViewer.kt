@@ -917,30 +917,11 @@ internal fun PancakeIcon(
     interactionSource: MutableInteractionSource? = null,
     onClick: () -> Unit,
 ) {
-  val colors = MaterialTheme.colors
-  val color = if (selected && enabled) colors.primary else colors.onSurface
-  val modifier = Modifier.size(PANCAKE_ACTION_SIZE)
-  val interactions = interactionSource ?: remember { MutableInteractionSource() }
-  val hovered by interactions.collectIsHoveredAsState()
-  val focused by interactions.collectIsFocusedAsState()
-  Box {
-  IconButton(
-      onClick = onClick,
-      enabled = enabled,
-      interactionSource = interactions,
-      modifier = if (overVideo) modifier.background(Color.Black.copy(alpha = 0.72f), CircleShape) else modifier,
-  ) {
-    Icon(icon, contentDescription = label, tint = color.copy(alpha = if (enabled) 1f else 0.55f))
-  }
-  if ((hovered || focused) && enabled) androidx.compose.ui.window.Popup(
-      alignment = Alignment.BottomCenter, offset = androidx.compose.ui.unit.IntOffset(0, 24),
-      properties = androidx.compose.ui.window.PopupProperties(focusable = false),
-  ) {
-    Surface(color = colors.surface, elevation = 4.dp) {
-      Text(label, Modifier.padding(horizontal = 8.dp, vertical = 4.dp), color = colors.onSurface)
-    }
-  }
-  }
+  val modifier = if (overVideo) Modifier.background(Color.Black.copy(alpha = 0.72f), CircleShape) else Modifier
+  com.m0e_n00b.spatialworkbench.compose.WorkbenchIconButton(
+      icon, label, onClick, modifier = modifier, enabled = enabled, selected = selected,
+      size = PANCAKE_ACTION_SIZE, interactionSource = interactionSource,
+  )
 }
 
 @Composable

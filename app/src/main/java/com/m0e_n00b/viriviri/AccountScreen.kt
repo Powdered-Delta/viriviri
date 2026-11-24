@@ -78,7 +78,7 @@ internal fun AccountScreen(appState: ViriViriAppState, palette: CinemaPalette, o
   Column(Modifier.fillMaxSize().background(style.surface).padding(if (nativeActions == null) 16.dp else 0.dp),
       verticalArrangement = Arrangement.spacedBy(10.dp)) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-      PanelIconButton(Icons.AutoMirrored.Filled.ArrowBack, "返回", style, showTooltip = false, onClick = onBack)
+      PanelIconButton(Icons.AutoMirrored.Filled.ArrowBack, "返回", style, onClick = onBack)
       Text("账号", color = style.text, style = MaterialTheme.typography.h6)
       Spacer(Modifier.weight(1f))
       if (state.account == null && onOpenHistory != null) TextButton(onClick = onOpenHistory) {

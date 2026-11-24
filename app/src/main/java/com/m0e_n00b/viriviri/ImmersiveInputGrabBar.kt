@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.Icon
-import androidx.compose.material.IconButton
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.OpenWith
 import androidx.compose.material.icons.filled.Refresh
@@ -36,12 +35,9 @@ internal fun ImmersiveInputGrabBar(onReset: () -> Unit, captureInputAdmission: (
       Icon(Icons.Default.OpenWith, contentDescription = "拖动键盘", tint = style.secondaryText,
           modifier = Modifier.size(28.dp))
     }
-    IconButton(
-        onClick = { if (admitted()) onReset() },
-        modifier = circle.focusProperties { canFocus = false },
-    ) {
-      Icon(Icons.Default.Refresh, contentDescription = "复位键盘", tint = style.text,
-          modifier = Modifier.size(28.dp))
-    }
+    com.m0e_n00b.spatialworkbench.compose.WorkbenchIconButton(
+        Icons.Default.Refresh, "复位键盘", { if (admitted()) onReset() },
+        modifier = circle, style = style, focusable = false,
+    )
   }
 }

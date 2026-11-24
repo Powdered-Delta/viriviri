@@ -77,13 +77,13 @@ internal fun ImageViewerPanel(controller: ImageViewerController, onShare: (Inten
     Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
       Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text("图片", color = style.text, modifier = Modifier.weight(1f))
-        IconButton(enabled = state.image != null && !state.exporting, onClick = { action(controller::save) }) {
-          Icon(Icons.Default.Download, "保存原图到本地", tint = style.text)
+        PanelIconButton(Icons.Default.Download, "保存原图到本地", style, enabled = state.image != null && !state.exporting) {
+          action(controller::save)
         }
-        IconButton(enabled = state.image != null && !state.exporting, onClick = { action { controller.share(it) { intent -> currentShare(intent) } } }) {
-          Icon(Icons.Default.Share, "分享原图", tint = style.text)
+        PanelIconButton(Icons.Default.Share, "分享原图", style, enabled = state.image != null && !state.exporting) {
+          action { controller.share(it) { intent -> currentShare(intent) } }
         }
-        IconButton(onClick = { action(controller::close) }) { Icon(Icons.Default.Close, "关闭图片", tint = style.text) }
+        PanelIconButton(Icons.Default.Close, "关闭图片", style) { action(controller::close) }
       }
       Box(Modifier.weight(1f).fillMaxWidth().clipToBounds().background(style.surfaceStrong)
           .onSizeChanged { viewport = it; transform(1f, Offset.Zero) }
@@ -111,16 +111,14 @@ internal fun ImageViewerPanel(controller: ImageViewerController, onShare: (Inten
       }
       Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
         if (state.image?.animation != null) {
-          IconButton(onClick = { action(controller::togglePlayback) }) {
-            Icon(if (state.playing) Icons.Default.Pause else Icons.Default.PlayArrow,
-                if (state.playing) "暂停动图" else "播放动图", tint = style.text)
-          }
+          PanelIconButton(if (state.playing) Icons.Default.Pause else Icons.Default.PlayArrow,
+              if (state.playing) "暂停动图" else "播放动图", style) { action(controller::togglePlayback) }
           Text(if (state.playing) "播放中" else "已暂停", color = style.secondaryText)
         }
-        IconButton(enabled = state.image != null && scale > 1f, onClick = { transform(1f / 1.5f, Offset.Zero) }) { Icon(Icons.Default.ZoomOut, "缩小", tint = style.text) }
+        PanelIconButton(Icons.Default.ZoomOut, "缩小", style, enabled = state.image != null && scale > 1f) { transform(1f / 1.5f, Offset.Zero) }
         Text("${(scale * 100).toInt()}%", color = style.secondaryText)
-        IconButton(enabled = state.image != null && scale < 8f, onClick = { transform(1.5f, Offset.Zero) }) { Icon(Icons.Default.ZoomIn, "放大", tint = style.text) }
-        IconButton(onClick = { scale = 1f; offset = Offset.Zero }) { Icon(Icons.Default.FitScreen, "适应窗口", tint = style.text) }
+        PanelIconButton(Icons.Default.ZoomIn, "放大", style, enabled = state.image != null && scale < 8f) { transform(1.5f, Offset.Zero) }
+        PanelIconButton(Icons.Default.FitScreen, "适应窗口", style) { scale = 1f; offset = Offset.Zero }
       }
       state.image?.let { Text("${it.width} × ${it.height} · 原始文件 ${(it.bytes.size / 1024)} KB", color = style.secondaryText) }
       state.image?.animation?.let { Text("${it.format} · 暂停保留当前帧", color = style.secondaryText) }

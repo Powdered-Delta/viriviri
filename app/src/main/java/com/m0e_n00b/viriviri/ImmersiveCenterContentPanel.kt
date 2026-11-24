@@ -1,9 +1,6 @@
 package com.m0e_n00b.viriviri
 
 import androidx.compose.runtime.*
-import com.m0e_n00b.spatialworkbench.compose.WorkbenchPanelStyle
-import androidx.compose.material.MaterialTheme
-import androidx.compose.material.darkColors
 import com.m0e_n00b.spatialworkbench.core.CinemaPalette
 
 /**
@@ -37,16 +34,13 @@ internal fun ImmersiveCenterContentPanel(
       onOpenHistory = { historyRefresh++; historyVisible = true },
   )
   if (historyVisible) {
-    val style = WorkbenchPanelStyle.fromPalette(palette)
-    MaterialTheme(colors = darkColors(surface = style.surface, onSurface = style.text, primary = style.accent)) {
-      WatchHistoryScreen(appState, visible = true, refreshRequest = historyRefresh,
-          miniPlayerVisible = false, onBack = { historyVisible = false }, onImmersive = null,
-          onSelect = { record ->
-            if (appState.selectWatchRecord(record)) {
-              historyVisible = false
-              onVideoSelected()
-            }
-          })
-    }
+    WatchHistoryScreen(appState, visible = true, refreshRequest = historyRefresh,
+        miniPlayerVisible = false, palette = palette, onBack = { historyVisible = false }, onImmersive = null,
+        onSelect = { record ->
+          if (appState.selectWatchRecord(record)) {
+            historyVisible = false
+            onVideoSelected()
+          }
+        })
   }
 }

@@ -57,7 +57,8 @@ internal fun ImmersiveTransportOptions(
         Column {
           Row(Modifier.fillMaxWidth().height(34.dp).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(menu?.title ?: "音量", Modifier.weight(1f), style = MaterialTheme.typography.subtitle2)
-            IconButton(onClick = onClose, modifier = Modifier.size(34.dp)) { Icon(Icons.Default.Close, "关闭") }
+            com.m0e_n00b.spatialworkbench.compose.WorkbenchIconButton(Icons.Default.Close, "关闭", onClose,
+                style = tokens, size = 34.dp, focusable = false)
           }
           if (menu == null) {
             Column(Modifier.fillMaxWidth().padding(bottom = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {

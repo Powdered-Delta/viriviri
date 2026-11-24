@@ -106,6 +106,14 @@ internal class LocalWatchHistory(
     persist(records.value.filterNot { sameWatchPart(it.video, record.video) })
   }
 
+  fun clear(platformId: String) {
+    if (video?.platformId == platformId) {
+      watched = false
+      suppressCurrentRecording = true
+    }
+    persist(records.value.filterNot { it.video.platformId == platformId })
+  }
+
   private fun persist(updated: List<WatchRecord>) {
     mutableRecords.value = updated
     prefs.edit().putString("records", JSONArray(updated.map(::encodeWatchRecord)).toString()).apply()

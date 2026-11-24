@@ -106,9 +106,7 @@ fun SearchQueryField(
           androidx.compose.foundation.text.KeyboardActions(onDone = { focusManager.clearFocus() }),
       trailingIcon = {
         Row {
-          IconButton(onClick = onRequestVoice) {
-            Icon(Icons.Default.Mic, contentDescription = stringResource(R.string.search_voice), tint = style.secondaryText)
-          }
+          WorkbenchIconButton(Icons.Default.Mic, stringResource(R.string.search_voice), onRequestVoice, tint = style.secondaryText)
           SystemImeActionButton(
               onClick = {
                 resolvedFocusRequester.requestFocus()
@@ -401,9 +399,7 @@ fun SystemImeActionButton(
 ) {
   val resolvedContentDescription = contentDescription ?: stringResource(R.string.search_system_ime)
 
-  IconButton(onClick = onClick) {
-    Icon(Icons.Default.Keyboard, contentDescription = resolvedContentDescription, tint = tint)
-  }
+  WorkbenchIconButton(Icons.Default.Keyboard, resolvedContentDescription, onClick, tint = tint)
 }
 @Composable
 fun SearchActions(
@@ -422,12 +418,8 @@ fun SearchActions(
       horizontalArrangement = Arrangement.spacedBy(6.dp),
       verticalAlignment = Alignment.CenterVertically,
   ) {
-    IconButton(onClick = onBackspace) {
-      Icon(Icons.AutoMirrored.Filled.Backspace, contentDescription = stringResource(R.string.search_delete), tint = style.secondaryText)
-    }
-    IconButton(onClick = onVoice) {
-      Icon(Icons.Default.Mic, contentDescription = stringResource(R.string.search_voice), tint = style.secondaryText)
-    }
+    WorkbenchIconButton(Icons.AutoMirrored.Filled.Backspace, stringResource(R.string.search_delete), onBackspace, tint = style.secondaryText, focusable = false)
+    WorkbenchIconButton(Icons.Default.Mic, stringResource(R.string.search_voice), onVoice, tint = style.secondaryText, focusable = false)
     SystemImeActionButton(
         onClick = {
           focusRequester?.requestFocus()

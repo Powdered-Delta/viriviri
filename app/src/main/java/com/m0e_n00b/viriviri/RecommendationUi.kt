@@ -477,7 +477,7 @@ private fun CenterWorkspaceHeader(
         }
         val back = if (route == SearchWorkspaceRoute.SEARCH_RESULTS) appState::returnToSearchEmpty else appState::closeSearchWorkspace
         PanelIconButton(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.nav_back), style,
-            showTooltip = false, onClick = back)
+            onClick = back)
         Surface(
             color = style.surface,
             shape = RoundedCornerShape(20.dp),
@@ -564,9 +564,9 @@ private fun SearchDiscoveryContent(
             TextButton(onClick = { onSelectHistory(query) }) {
               Text(query, color = style.text, maxLines = 1)
             }
-            IconButton(onClick = { onRemoveHistory(query) }, modifier = Modifier.size(28.dp)) {
-              Icon(Icons.Default.Close, contentDescription = stringResource(R.string.search_remove_history), tint = style.secondaryText)
-            }
+            com.m0e_n00b.spatialworkbench.compose.WorkbenchIconButton(Icons.Default.Close,
+                stringResource(R.string.search_remove_history), { onRemoveHistory(query) },
+                style = style, size = 28.dp, tint = style.secondaryText, focusable = false)
           }
         }
       }

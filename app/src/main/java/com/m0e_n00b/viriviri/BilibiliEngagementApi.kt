@@ -53,6 +53,10 @@ internal class BilibiliEngagementApi {
     request("/x/v2/history/delete", mapOf("kid" to key, "jsonp" to "jsonp"), session, write = true)
   }
 
+  suspend fun clearWatchHistory(session: EngagementSession) {
+    request("/x/v2/history/clear", mapOf("jsonp" to "jsonp"), session, write = true)
+  }
+
   private suspend fun request(path: String, fields: Map<String, String>, session: EngagementSession?,
       write: Boolean = false, referer: String = "https://www.bilibili.com/",
       origin: String = "https://www.bilibili.com"): JSONObject = withContext(Dispatchers.IO) {

@@ -9,3 +9,9 @@
 | 沉浸原生播放控制栏 | 设置齿轮使用 viriviri_popup_text | controls.xml 的音量、清晰度、倍速和时间等标签仍用 Android 白色。播放、搜索、音量等矢量图标仍有独立填色，toolbar_bg 的透明度和圆角也仍是资源常量。 |
 | 2D 应用壳和播放页 | 常规图标采用 MaterialTheme.colors | PancakeActivity 的深色主题及窗口底色由本地色值定义。PancakeViewer 的中央播放键、盯帧按钮、弹层、错误颜色和预览仍有固定颜色。视频黑底和画面遮罩承担可读性功能。 |
 | 搜索、账号与详情卡片 | 面板主要使用 WorkbenchPanelStyle 的颜色 | RecommendationUi 的筛选、搜索栏与结果条目，AccountScreen 的边框，ImmersiveRightPanel 的视频卡片，EngagementEntry 的投币弹窗，PancakeSeekThumbnail 的预览均有各自的圆角常量。 |
+
+## 图标提示绑定
+
+图标按钮共用 WorkbenchIconButton，头像和场景开关等自绘控件共用 WorkbenchIconHint。覆盖范围包括沉浸顶栏、2D 播放栏、两种模式的历史与资料页、筛选和搜索、图片查看器、评论、账号、键盘复位和消息关闭。观看历史使用常显的「本机」「云端」「本机 + 云端」标签标识来源。提示使用同一组颜色，在按钮边缘外显示，窗口不接收触摸或焦点。
+
+原生 XML 播放栏仍使用 Android tooltipText。带可见标题的文本按钮、键帽和静态装饰保留各自语义。

@@ -97,9 +97,8 @@ fun TransientMessageHost(
           Text(action.label, color = style.action)
         }
       }
-      IconButton(onClick = { onEvent(TransientMessageEvent.Dismiss(message.id)) }) {
-        Icon(Icons.Default.Close, contentDescription = "Dismiss", tint = style.content)
-      }
+      WorkbenchIconButton(Icons.Default.Close, "关闭提示",
+          { onEvent(TransientMessageEvent.Dismiss(message.id)) }, tint = style.content)
     }
   }
 }

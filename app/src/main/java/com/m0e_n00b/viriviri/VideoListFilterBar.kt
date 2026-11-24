@@ -75,20 +75,11 @@ internal fun VideoListFilterBar(
           style = style,
           onClick = onToggleMore,
       )
-      IconButton(onClick = onTopOrRefresh) {
-        Icon(
-            imageVector = if (isAtTop) Icons.Default.Refresh else Icons.Default.ArrowUpward,
-            contentDescription = if (isAtTop) stringResource(R.string.list_refresh) else stringResource(R.string.list_to_top),
-            tint = style.text,
-        )
-      }
-      IconButton(onClick = onToggleLayout) {
-        Icon(
-            imageVector = if (isGridView) Icons.AutoMirrored.Filled.ViewList else Icons.Default.ViewModule,
-            contentDescription = stringResource(R.string.list_toggle_layout),
-            tint = style.text,
-        )
-      }
+      PanelIconButton(if (isAtTop) Icons.Default.Refresh else Icons.Default.ArrowUpward,
+          if (isAtTop) stringResource(R.string.list_refresh) else stringResource(R.string.list_to_top),
+          style, onClick = onTopOrRefresh)
+      PanelIconButton(if (isGridView) Icons.AutoMirrored.Filled.ViewList else Icons.Default.ViewModule,
+          stringResource(R.string.list_toggle_layout), style, onClick = onToggleLayout)
     }
     val showMore = moreExpanded || (!searchResults && (state.date != VideoListDateFilter.ANY || state.duration != VideoListDurationFilter.ANY))
     if (showMore) {
