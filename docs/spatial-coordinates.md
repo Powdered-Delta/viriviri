@@ -140,6 +140,8 @@ SDK pitch = 90° - 相对水平的倾角；yaw = atan2(panel.x-head.x, panel.z-h
 根保持单位缩放；面板 Scale、条偏移和独立抓取 collider 同倍率更新，避免只缩视觉。
 左圆形抓手中心 x=-0.032m，独立 collider 为 0.036 × 0.036 × 0.018m；右圆形复位不参与抓取。
 控制器 trigger／握柄及原生手势位移提案由 `SpatialManipulationSystem` 统一经过轴、范围和最终校验。`InputPanelDeformer` 在呼出、拖拽及释放时计算朝向、倾角、子面板缩放和 collider；宿主管理显示及呼出请求。松手后不再采样头部驱动形态。静态尺寸和偏移由 MSE 场景提供。详见[组件说明书](spatial-interaction-components.md)。
+空间键盘的射线指示点沿命中面法线偏移 0.003m。构建为 Spatial SDK 0.13.2 的指示点绘制加入按命中面板选择偏移的逻辑。各条射线分别应用，抓手和其他面板使用 SDK 原有偏移，点击仍使用 SDK 的原始命中点。
+
 输入台不拥有视频 Surface；键盘头部提供系统键盘入口，搜索和评论的只读预览由原字段提供。搜索显式进入时初始化并重摆一次，保留搜索文字和有效手动高度。
 
 实体、注册和命中归属见 [UI 结构与术语](ui-structure-and-terminology.md#56-input_method_panel--近场输入台)。

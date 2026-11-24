@@ -5,13 +5,84 @@
  * LICENSE file in the root directory of this source tree.
  */
 
+import com.android.build.api.instrumentation.AsmClassVisitorFactory
+import com.android.build.api.instrumentation.ClassContext
+import com.android.build.api.instrumentation.ClassData
+import com.android.build.api.instrumentation.InstrumentationParameters
+import com.android.build.api.instrumentation.InstrumentationScope
 import org.gradle.api.tasks.Exec
+import org.objectweb.asm.ClassVisitor
+import org.objectweb.asm.MethodVisitor
+import org.objectweb.asm.Opcodes
 
 plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.jetbrains.kotlin.android)
   alias(libs.plugins.meta.spatial.plugin)
   alias(libs.plugins.jetbrains.kotlin.plugin.compose)
+}
+
+// Spatial SDK 0.13.2 exposes one cursor offset for the entire scene. Decorate
+// the two visual lookups inside execute(), where each ray still has its own HitInfo.
+abstract class KeyboardCursorVisitor : AsmClassVisitorFactory<InstrumentationParameters.None> {
+  override fun isInstrumentable(classData: ClassData) =
+      classData.className == "com.meta.spatial.isdk.IsdkDefaultCursorSystem"
+
+  override fun createClassVisitor(classContext: ClassContext, nextClassVisitor: ClassVisitor): ClassVisitor =
+      object : ClassVisitor(Opcodes.ASM9, nextClassVisitor) {
+        private var patchedReads = 0
+
+        override fun visitMethod(access: Int, name: String, descriptor: String,
+            signature: String?, exceptions: Array<out String>?): MethodVisitor {
+          val downstream = super.visitMethod(access, name, descriptor, signature, exceptions)
+          if (name != "execute" || descriptor != "()V") return downstream
+          return object : MethodVisitor(Opcodes.ASM9, downstream) {
+            private var lastRefLoad = -1
+            private var hitLocal = -1
+
+            override fun visitVarInsn(opcode: Int, index: Int) {
+              if (opcode == Opcodes.ALOAD) lastRefLoad = index
+              super.visitVarInsn(opcode, index)
+            }
+
+            override fun visitMethodInsn(opcode: Int, owner: String, name: String,
+                descriptor: String, isInterface: Boolean) {
+              if (owner == "com/meta/spatial/runtime/HitInfo" && name == "getNormal" &&
+                  descriptor == "()Lcom/meta/spatial/core/Vector3;") hitLocal = lastRefLoad
+              super.visitMethodInsn(opcode, owner, name, descriptor, isInterface)
+            }
+
+            override fun visitFieldInsn(opcode: Int, owner: String, name: String, descriptor: String) {
+              super.visitFieldInsn(opcode, owner, name, descriptor)
+              if (opcode != Opcodes.GETFIELD || owner != "com/meta/spatial/isdk/IsdkDefaultCursorSystem" ||
+                  name != "cursorConfigZOffset" || descriptor != "F") return
+              check(hitLocal >= 0) { "Spatial SDK cursor offset read has no HitInfo" }
+              super.visitVarInsn(Opcodes.ALOAD, hitLocal)
+              super.visitMethodInsn(Opcodes.INVOKESTATIC, "com/m0e_n00b/viriviri/KeyboardCursorOffset",
+                  "forHit", "(FLcom/meta/spatial/runtime/HitInfo;)F", false)
+              hitLocal = -1
+              patchedReads++
+            }
+
+            override fun visitMaxs(maxStack: Int, maxLocals: Int) {
+              super.visitMaxs(maxStack + 1, maxLocals)
+            }
+          }
+        }
+
+        override fun visitEnd() {
+          check(patchedReads == 2) { "Expected two Spatial SDK cursor offset reads, found $patchedReads" }
+          super.visitEnd()
+        }
+      }
+}
+
+check(libs.versions.spatialsdk.get() == "0.13.2") {
+  "Review the per-hit keyboard cursor instrumentation when upgrading Meta Spatial SDK."
+}
+androidComponents.onVariants { variant ->
+  variant.instrumentation.transformClassesWith(
+      KeyboardCursorVisitor::class.java, InstrumentationScope.ALL) {}
 }
 
 /*
