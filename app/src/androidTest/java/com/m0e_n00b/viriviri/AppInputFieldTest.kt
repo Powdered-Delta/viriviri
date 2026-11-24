@@ -4,7 +4,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.*
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.platform.app.InstrumentationRegistry
 import com.m0e_n00b.spatialworkbench.core.*
 import java.util.concurrent.CountDownLatch
@@ -99,11 +103,54 @@ class AppInputFieldTest {
       assertEquals(InputMode.SYSTEM, controller.state.value.mode)
       assertEquals("user@example.com", value.text)
       assertEquals(TextRange(4), value.selection)
-      assertEquals(0, submitted)
-      compose.runOnIdle { handle.internal() }
+      val epoch = controller.state.value.epoch
+      compose.onNode(hasSetTextAction()).performTouchInput { click() }
+      compose.runOnIdle {
+        assertEquals(InputMode.SYSTEM, controller.state.value.mode)
+        assertEquals(epoch, controller.state.value.epoch)
+        assertEquals(0, submitted)
+        handle.switchKeyboard()
+      }
       compose.waitForIdle()
       compose.runOnIdle { controller.dispatch(InputAction.Enter) }
       compose.waitUntil(5000) { submitted == 1 }
+    } finally { compose.runOnIdle { controller.close() } }
+  }
+
+  @Test fun nextAndDirectFieldTapsShareTheLoginKeyboardChoice() {
+    val choice = mutableStateOf(InputMode.INTERNAL)
+    val phone = InputFieldHandle(choice)
+    val code = InputFieldHandle(choice)
+    val controller = AppInputController(context, suppliedEngine = engine)
+    try {
+      compose.setContent {
+        Column {
+          AppInputField("phone", TextFieldValue(), {}, controller,
+              options = InputFieldOptions(InputFieldKind.NUMBER, label = "手机号"), imeAction = ImeAction.Next,
+              handle = phone, onEditorAction = code::open)
+          AppInputField("code", TextFieldValue("123456"), {}, controller,
+              options = InputFieldOptions(InputFieldKind.NUMBER, label = "验证码"), handle = code)
+        }
+      }
+      compose.runOnIdle { phone.system() }
+      compose.onAllNodes(hasSetTextAction())[0].performImeAction()
+      compose.runOnIdle {
+        assertEquals("code", controller.state.value.targetId)
+        assertEquals(InputMode.SYSTEM, controller.state.value.mode)
+      }
+      compose.onAllNodes(hasSetTextAction())[0].performTouchInput { click() }
+      compose.runOnIdle {
+        assertEquals("phone", controller.state.value.targetId)
+        assertEquals(InputMode.SYSTEM, controller.state.value.mode)
+        assertEquals("下一项", controller.state.value.actionLabel)
+        code.switchKeyboard()
+      }
+      compose.runOnIdle {
+        assertEquals(InputMode.INTERNAL, controller.state.value.mode)
+        assertEquals("验证码", controller.state.value.fieldLabel)
+        assertEquals("完成", controller.state.value.actionLabel)
+        assertNull(controller.readout.value)
+      }
     } finally { compose.runOnIdle { controller.close() } }
   }
 
@@ -114,7 +161,7 @@ class AppInputFieldTest {
     val controller = AppInputController(context, suppliedEngine = engine)
     try {
       compose.setContent { AppInputField("search", value, { value = it }, controller,
-          handle = handle, onEditorAction = { submitted = value.text }) }
+          handle = handle, imeAction = ImeAction.Search, readoutLabel = "搜索", onEditorAction = { submitted = value.text }) }
       compose.runOnIdle { handle.internal() }
       compose.waitForIdle()
       compose.runOnIdle {
@@ -125,6 +172,9 @@ class AppInputFieldTest {
       compose.waitUntil(5000) { submitted != null }
       assertEquals("你好", submitted)
       assertEquals("", controller.state.value.session.raw)
+      assertEquals(InputPurpose.SEARCH, controller.state.value.session.purpose)
+      assertEquals("搜索", controller.state.value.actionLabel)
+      compose.runOnIdle { assertEquals("你好", controller.readout.value?.value?.text) }
     } finally { compose.runOnIdle { controller.close() } }
   }
 
@@ -155,6 +205,7 @@ class AppInputFieldTest {
       }
       compose.waitUntil(5000) { next == 1 }
       assertEquals("123", numeric.text)
+      assertEquals("下一项", controller.state.value.actionLabel)
       compose.runOnIdle { second.internal() }
       compose.waitForIdle()
       compose.runOnIdle {
@@ -163,6 +214,7 @@ class AppInputFieldTest {
         controller.dispatch(InputAction.Enter)
       }
       compose.waitUntil(5000) { multiline.text == "hello\n" }
+      assertEquals("换行", controller.state.value.actionLabel)
       compose.runOnIdle { controller.dispatch(InputAction.Clear) }
       compose.waitUntil(5000) { multiline.text.isEmpty() }
     } finally { compose.runOnIdle { controller.close() } }

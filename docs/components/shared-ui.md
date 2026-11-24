@@ -167,7 +167,7 @@ INFO、SUCCESS 默认 3000ms，WARNING 4000ms，ERROR 6000ms；Reducer 拒绝空
 
 `SearchKeyItem(id, label, hint = "", widthWeight = 1f, enabled = true)` 只描述按键。宿主把 ID 映射为输入动作；组件不会编辑文档。`enabled` 控制按钮，`widthWeight` 应为有效正权重。
 
-数字行与动作键都为空时只绘制键盘行，并直接返回，此分支不绘制 `mainOverlay`。否则按皮肤权重绘制数字／字母／动作三列，`mainOverlay` 只覆盖字母列。按键通过 `focusProperties { canFocus = false }` 保持编辑目标焦点；布局数据及语言转换规则仍来自宿主。
+数字行与动作键都为空时只绘制键盘行，并直接返回，此分支不绘制 `mainOverlay`。有数字行时按皮肤权重绘制数字／字母／动作三列；电话式键盘将原数字列和字母列的宽度合并用于数字键，`mainOverlay` 只覆盖字母列。按键通过 `focusProperties { canFocus = false }` 保持编辑目标焦点；布局数据及语言转换规则仍来自宿主。
 
 ### SystemImeActionButton
 
@@ -210,10 +210,10 @@ SystemImeActionButton(
 | `onKeyPress` | `(SearchKeyItem) -> Unit` |
 | `actions` | `CinemaInputConsoleActions`；退格、清空、提交必填，语音／系统输入法／收起默认空回调 |
 
-可选项为 `showQueryField = true`、`transparentRoot = false`、`numberRows = emptyList()`、`actionKeys = emptyList()`、`modifier`、`style`、`inputUnavailable = false`、`onRetryInput = {}`、`readout: (@Composable () -> Unit)? = null`。
+可选项为 `showCandidateStrip = true`、`showQueryField = true`、`transparentRoot = false`、`numberRows = emptyList()`、`actionKeys = emptyList()`、`modifier`、`style`、`inputUnavailable = false`、`onRetryInput = {}`、`readout: (@Composable () -> Unit)? = null`。
 
 - `showQueryField = true` 时头部绘制自己的查询字段；为 false 时调用可选 `readout`，不创建第二个编辑文档。应用的输入台使用后者连接已有字段。
-- 转换区与折叠候选区保持固定高度。展开时只把折叠行放不下的候选，以网格覆盖字母列，且要求 `skin.expandedCandidatesCoverBoard = true`。
+- 独立转换区用于通用查询框、缺少只读预览或引擎错误的情形。普通文本键面为折叠候选保留固定高度；账号直输字段隐藏候选条。展开时只把折叠行放不下的候选，以网格覆盖字母列，且要求 `skin.expandedCandidatesCoverBoard = true`。
 - `actionKeys` 非空时动作位于键盘动作列，不绘制底部 `SearchActions`；为空时显示底部动作栏。
 - `inputUnavailable` 显示不可用、重试及系统输入法入口；重试由宿主完成，不会自动重建引擎。系统输入法入口与语音入口都只是回调。
 - `transparentRoot` 只改变外壳背景，不改变 Spatial 面板透明度、命中或姿态。`showQueryField = false` 时根不抢焦点，但宿主仍须保证按钮及回调不窃取原编辑目标。
@@ -224,14 +224,14 @@ SystemImeActionButton(
 
 源码：[InputConsoleStyle.kt](../../spatial-workbench-compose/src/main/java/com/m0e_n00b/spatialworkbench/compose/InputConsoleStyle.kt)、[InputConsoleSkin.kt](../../spatial-workbench-compose/src/main/java/com/m0e_n00b/spatialworkbench/compose/InputConsoleSkin.kt)。
 
-`InputConsoleStyle.fromPalette(palette, shell = SpatialPanelShellStyle())` 生成外壳、转换区、候选、弹出边框、语言强调及三类按键视觉。`DefaultInputConsoleStyle` 使用深色 palette。`InputConsoleKeyStyle` 默认高 44.dp，提供普通／禁用配色；`InputConsoleCandidateStyle` 保存普通、选中及边框颜色，但当前 CandidateChip 不自动保存“选中候选”状态。
+`InputConsoleStyle.fromPalette(palette, shell = SpatialPanelShellStyle())` 生成外壳、转换区、候选、弹出边框、语言强调及三类按键视觉。`DefaultInputConsoleStyle` 使用深色 palette。`InputConsoleKeyStyle` 默认高 44.dp，提供普通／禁用配色；`InputConsoleCandidateStyle` 保存普通、选中及边框颜色，首候选通过描边标识，主动作键使用强调色。
 
 `InputConsoleSkin` 只管几何，不加载位图、动画或声音，不定义输入语义。默认 `GboardQwertyInputConsoleSkin`：
 
 | 字段 | 默认值 |
 | --- | --- |
 | `id` | `gboard-qwerty-v1` |
-| `numberColumnWeight` / `mainColumnWeight` / `actionColumnWeight` | 0.34 / 1 / 0.22 |
+| `numberColumnWeight` / `mainColumnWeight` / `actionColumnWeight` | 0.20 / 0.65 / 0.15 |
 | `sectionSpacing` / `keyRowSpacing` | 6.dp / 6.dp |
 | `compositionHeight` / `candidateStripHeight` | 20.dp / 48.dp |
 | `expandedCandidatesCoverBoard` | true |

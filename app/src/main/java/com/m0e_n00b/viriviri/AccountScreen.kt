@@ -20,6 +20,9 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import com.m0e_n00b.spatialworkbench.compose.WorkbenchPanelStyle
 import com.m0e_n00b.spatialworkbench.core.CinemaPalette
+import com.m0e_n00b.spatialworkbench.core.InputMode
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 
 @Composable
 internal fun AccountScreen(appState: ViriViriAppState, palette: CinemaPalette, onBack: () -> Unit, nativeActions: (@Composable () -> Unit)? = null, onOpenHistory: (() -> Unit)? = null) {
@@ -39,8 +42,10 @@ internal fun AccountScreen(appState: ViriViriAppState, palette: CinemaPalette, o
   var agreed by remember { mutableStateOf(false) }
   var captchaReload by remember(state.captcha?.id) { mutableStateOf(0) }
   var localError by remember { mutableStateOf<String?>(null) }
-  val secretHandle = remember { InputFieldHandle() }
-  val codeHandle = remember { InputFieldHandle() }
+  val keyboardChoice = remember(state.hasSession) { mutableStateOf(InputMode.INTERNAL) }
+  val accountHandle = remember(keyboardChoice) { InputFieldHandle(keyboardChoice) }
+  val secretHandle = remember(keyboardChoice) { InputFieldHandle(keyboardChoice) }
+  val codeHandle = remember(keyboardChoice) { InputFieldHandle(keyboardChoice) }
   DisposableEffect(controller) { onDispose { controller.cancelChallenge() } }
   LaunchedEffect(state.captcha?.id, state.webPage, state.account) {
     if (state.captcha != null || state.webPage != null || state.account != null) appState.inputController.hide()
@@ -125,7 +130,7 @@ internal fun AccountScreen(appState: ViriViriAppState, palette: CinemaPalette, o
               Text(if (state.smsWaitSeconds > 0) "${state.smsWaitSeconds} 秒后重发" else "获取安全验证码")
             }
             LoginField("安全验证码", "login-risk-code", riskCode, { riskCode = it }, appState,
-                InputFieldKind.NUMBER, ImeAction.Done, style = style,
+                InputFieldKind.NUMBER, ImeAction.Done, codeHandle, style,
                 onAction = { controller.verifyRiskSms(riskCode.text) })
             Button(onClick = { controller.verifyRiskSms(riskCode.text) }) { Text("验证并登录") }
             TextButton(onClick = { riskCode = TextFieldValue(); controller.cancelChallenge() }) { Text("取消安全验证", color = style.text) }
@@ -168,7 +173,7 @@ internal fun AccountScreen(appState: ViriViriAppState, palette: CinemaPalette, o
             if (method == LoginPurpose.SMS) {
               LoginField("手机号（+86 中国大陆）", "login-phone", phone,
                   { if (phone.text != it.text) { code = TextFieldValue(); controller.phoneChanged() }; phone = it }, appState,
-                  InputFieldKind.NUMBER, ImeAction.Next, style = style, onAction = { codeHandle.internal() })
+                  InputFieldKind.NUMBER, ImeAction.Next, accountHandle, style, codeHandle::open)
               Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Button(onClick = ::sendCode, enabled = agreed && state.smsWaitSeconds == 0) {
                   Text(if (state.smsWaitSeconds > 0) "${state.smsWaitSeconds} 秒后重发" else "获取验证码")
@@ -179,7 +184,7 @@ internal fun AccountScreen(appState: ViriViriAppState, palette: CinemaPalette, o
                   InputFieldKind.NUMBER, ImeAction.Done, codeHandle, style, ::submit)
             } else {
               LoginField("手机号／邮箱", "login-username", username, { username = it }, appState,
-                  InputFieldKind.EMAIL, ImeAction.Next, style = style, onAction = { secretHandle.internal() })
+                  InputFieldKind.EMAIL, ImeAction.Next, accountHandle, style, secretHandle::open)
               LoginField("密码", "login-password", password, { password = it }, appState,
                   InputFieldKind.PASSWORD, ImeAction.Done, secretHandle, style, ::submit)
             }
@@ -203,16 +208,18 @@ internal fun AccountScreen(appState: ViriViriAppState, palette: CinemaPalette, o
 private fun LoginField(
     label: String, id: String, value: TextFieldValue, changed: (TextFieldValue) -> Unit,
     app: ViriViriAppState, kind: InputFieldKind, action: ImeAction,
-    handle: InputFieldHandle = remember { InputFieldHandle() }, style: WorkbenchPanelStyle, onAction: () -> Unit,
+    handle: InputFieldHandle, style: WorkbenchPanelStyle, onAction: () -> Unit,
 ) {
+  val lifecycle = LocalLifecycleOwner.current.lifecycle
   Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
       Text(label, color = style.secondaryText)
-      TextButton(onClick = handle::system) { Text("系统键盘", color = style.secondaryText) }
+      TextButton(onClick = handle::switchKeyboard) { Text(handle.alternateKeyboardLabel, color = style.secondaryText) }
     }
     AppInputField(id, value, changed, app.inputController,
         modifier = Modifier.fillMaxWidth().border(1.dp, style.border, RoundedCornerShape(6.dp)).padding(12.dp),
-        options = InputFieldOptions(kind), imeAction = action, handle = handle,
+        options = InputFieldOptions(kind, label = label), imeAction = action, handle = handle,
+        admitted = { app.state.value.accountOpen && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) },
         textStyle = TextStyle(color = style.text), cursorColor = style.text, onEditorAction = onAction)
   }
 }

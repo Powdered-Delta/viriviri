@@ -46,7 +46,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
 
 /** Per-field explicit actions; callbacks are removed when the owning composition is disposed. */
-class InputFieldHandle {
+class InputFieldHandle(keyboardChoice: MutableState<InputMode> = mutableStateOf(InputMode.INTERNAL)) {
+  // Login fields share this choice for the lifetime of one form. Each field owns its connection.
+  internal var preferredMode by keyboardChoice
+  private val alternateMode get() = if (preferredMode == InputMode.SYSTEM) InputMode.INTERNAL else InputMode.SYSTEM
+  val alternateKeyboardLabel get() = if (alternateMode == InputMode.INTERNAL) "内置键盘" else "系统键盘"
+  fun open() { request?.invoke(preferredMode) }
+  fun switchKeyboard() { request?.invoke(alternateMode) }
   internal var request: ((InputMode) -> Unit)? = null
   fun internal() { request?.invoke(InputMode.INTERNAL) }
   fun system() { request?.invoke(InputMode.SYSTEM) }
@@ -55,6 +61,22 @@ class InputFieldHandle {
   fun initializeInternal(admitted: () -> Boolean = { true }): Boolean = initializeRequest?.invoke(admitted) ?: false
   internal var dismissRequest: (() -> Unit)? = null
   fun dismiss() { dismissRequest?.invoke() }
+}
+
+/** Project a bounded plain-text window around the active caret; all returned offsets are local. */
+internal fun TextFieldValue.inputReadoutWindow(): TextFieldValue {
+  val limit = 1000
+  val caret = selection.end.coerceIn(0, text.length)
+  var start = (caret - limit / 2).coerceIn(0, (text.length - limit).coerceAtLeast(0))
+  fun splitsPair(offset: Int) = offset in 1 until text.length &&
+      text[offset - 1].isHighSurrogate() && text[offset].isLowSurrogate()
+  if (splitsPair(start)) start++
+  var end = start + minOf(text.length - start, limit)
+  if (splitsPair(end)) end--
+  fun local(range: androidx.compose.ui.text.TextRange) = androidx.compose.ui.text.TextRange(
+      range.start.coerceIn(start, end) - start, range.end.coerceIn(start, end) - start)
+  return TextFieldValue(text.substring(start, end), local(selection),
+      composition?.takeIf { it.max > start && it.min < end }?.let(::local))
 }
 
 /** The field owns TextFieldValue; the console only obtains a lifecycle-bound InputConnection. */
@@ -87,12 +109,7 @@ fun AppInputField(
   val readout = remember(owner, options) { {
     // Only an explicit TEXT opt-in; cap the projection independently of caller validation.
     currentLabel?.takeIf { options.kind == InputFieldKind.TEXT }?.let { label ->
-      val document = currentValue.text
-      val limit = if (document.length > 1000 && document[999].isHighSurrogate()) 999 else 1000
-      val text = document.take(limit)
-      fun clamp(range: androidx.compose.ui.text.TextRange) = androidx.compose.ui.text.TextRange(
-          range.start.coerceIn(0, text.length), range.end.coerceIn(0, text.length))
-      InputReadout(label.take(80), TextFieldValue(text, clamp(currentValue.selection), currentValue.composition?.let(::clamp)))
+      InputReadout(label.take(80), currentValue.inputReadoutWindow())
     }
   } }
   SideEffect { controller.refreshReadout(owner) }
@@ -114,14 +131,21 @@ fun AppInputField(
   // Capture the value, rather than only its State container, so changing modes replaces
   // the interceptor and restarts the upstream platform session.
   val mode = requestedMode
+  fun activate(mode: InputMode) {
+    controller.activate(owner, id, options, imeAction, mode, { action() }, { handle.system() }, readout, { allowed() })
+  }
+  fun editorAction() {
+    if (controller.isActiveOwner(owner) && allowed()) action()
+  }
   fun request(mode: InputMode) {
     if (!allowed()) return
     requestStartedAt = SystemClock.uptimeMillis()
     connectedRevision = 0L
     if (requestedMode != mode) sessionRequest = Any()
     requestedMode = mode
+    handle.preferredMode = mode
     if (mode == InputMode.INTERNAL) keyboard?.hide()
-    controller.activate(owner, id, options, mode, { action() }, { handle.system() }, readout, { allowed() })
+    activate(mode)
     requestEpoch = controller.state.value.epoch
     requestRevision++
     feedbackRevision = if (mode == InputMode.SYSTEM) requestRevision else 0L
@@ -135,7 +159,7 @@ fun AppInputField(
     // SYSTEM must wait until its interceptor has been composed. Focusing here can
     // start the old INTERNAL interceptor synchronously and invalidate this request.
   }
-  DisposableEffect(handle, owner, options) {
+  DisposableEffect(handle, owner, options, imeAction) {
     handle.request = { request(it) }
     handle.initializeRequest = { admit ->
       // Consume navigation only after the current field has installed this callback
@@ -282,13 +306,18 @@ fun AppInputField(
               val external = controller.externalEdit(owner)
               changed(if (external) it.copy(composition = null) else it)
             },
-            modifier = Modifier.fillMaxWidth().heightIn(max = editorMaxHeight).pointerInput(owner, requestedMode) {
+            modifier = Modifier.fillMaxWidth().heightIn(max = editorMaxHeight).pointerInput(owner, handle) {
               awaitEachGesture {
                 awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                request(InputMode.INTERNAL)
+                // A tap in a live system session belongs to the editor (caret/selection).
+                val active = controller.state.value
+                if (!controller.isActiveOwner(owner) ||
+                    (active.mode == InputMode.INTERNAL && !active.visible)) handle.open()
               }
             }.focusRequester(focus).onFocusChanged {
-              if (it.isFocused) controller.activate(owner, id, options, requestedMode, { action() }, { handle.system() }, readout, { allowed() })
+              if (it.isFocused && !controller.isActiveOwner(owner)) {
+                request(handle.preferredMode)
+              }
             },
             textStyle = textStyle,
             singleLine = options.singleLine,
@@ -303,7 +332,9 @@ fun AppInputField(
                 autoCorrectEnabled = !options.direct,
                 imeAction = imeAction,
             ),
-            keyboardActions = KeyboardActions(onSearch = { action() }, onDone = { action() }, onNext = { action() }),
+            keyboardActions = KeyboardActions(
+                onSearch = { editorAction() }, onDone = { editorAction() }, onNext = { editorAction() },
+            ),
             cursorBrush = SolidColor(cursorColor),
             decorationBox = decorationBox,
         )
@@ -317,7 +348,7 @@ fun AppInputField(
   }
 }
 
-/** A sibling of the editor, so its buttons cannot trigger editor pointer-to-INTERNAL. */
+/** A sibling of the editor, so recovery buttons leave cursor gestures alone. */
 @Composable
 private fun SystemKeyboardRequestFeedback(
     timedOut: Boolean, textStyle: TextStyle, fallbackColor: Color,

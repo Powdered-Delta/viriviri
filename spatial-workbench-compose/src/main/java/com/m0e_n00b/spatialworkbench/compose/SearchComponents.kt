@@ -30,13 +30,17 @@ import androidx.compose.material.TextButton
 import androidx.compose.material.TextFieldDefaults
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Backspace
-import androidx.compose.material.icons.automirrored.filled.KeyboardReturn
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -131,9 +135,9 @@ fun SearchCandidateStrip(
   // many as fit are shown; the rest are hidden (no horizontal scroll / no fixed count).
   // A chevron appears only when some candidates overflow; the expanded panel renders the
   // hidden remainder. Shares the letter-column surface.
-  val visibleCountHolder = remember { intArrayOf(-1) }
-  SideEffect {
-    if (visibleCountHolder[0] >= 0) onVisibleCountChanged(visibleCountHolder[0])
+  var measuredCount by remember { mutableStateOf(-1) }
+  LaunchedEffect(measuredCount) {
+    if (measuredCount >= 0) onVisibleCountChanged(measuredCount)
   }
 
   Surface(
@@ -145,12 +149,12 @@ fun SearchCandidateStrip(
     Layout(
         modifier = Modifier.fillMaxSize().padding(4.dp),
         content = {
-          candidates.forEach { candidate ->
+          candidates.forEachIndexed { index, candidate ->
             CandidateChip(
                 label = candidate.label,
                 style = style,
                 onClick = { onSelect(candidate) },
-                modifier = Modifier.fillMaxHeight(),
+                modifier = if (index == 0) Modifier.fillMaxHeight().border(1.dp, style.selectedLanguage, RoundedCornerShape(4.dp)) else Modifier.fillMaxHeight(),
             )
           }
           // Expand toggle is always composed (last child) but only placed when items
@@ -163,7 +167,7 @@ fun SearchCandidateStrip(
               modifier =
                   Modifier.width(EXPAND_BUTTON_WIDTH)
                       .fillMaxHeight()
-                      .clickable { onToggleExpanded() },
+                      .focusProperties { canFocus = false }.clickable { onToggleExpanded() },
           ) {
             Box(contentAlignment = Alignment.Center) {
               Icon(
@@ -202,7 +206,7 @@ fun SearchCandidateStrip(
       var visible = fit(reservedEnd = 0)
       val hasHidden = visible < chips.size
       if (hasHidden) visible = fit(reservedEnd = EXPAND_BUTTON_WIDTH.roundToPx() + gapPx)
-      visibleCountHolder[0] = visible
+      measuredCount = visible
 
       layout(totalWidth, height) {
         var x = 0
@@ -265,7 +269,7 @@ fun SearchInputMethodBoard(
   ) {
     // Number and action columns keep their natural key height (4 rows / 4 keys) so they
     // line up exactly with the letter rows and are never stretched taller than the keys.
-    InputConsoleZone(
+    if (numberRows.isNotEmpty()) InputConsoleZone(
         background = style.numberKey.background,
         border = style.popupBorder,
         modifier = Modifier.weight(style.skin.numberColumnWeight),
@@ -280,7 +284,7 @@ fun SearchInputMethodBoard(
     InputConsoleZone(
         background = style.compositionBackground,
         border = style.popupBorder,
-        modifier = Modifier.weight(style.skin.mainColumnWeight),
+        modifier = Modifier.weight(style.skin.mainColumnWeight + if (numberRows.isEmpty()) style.skin.numberColumnWeight else 0f),
     ) {
       Box {
         KeyboardRows(
@@ -289,7 +293,7 @@ fun SearchInputMethodBoard(
             style = style,
             keyStyle = style.alphabetKey,
         )
-        mainOverlay()
+        Box(Modifier.matchParentSize()) { mainOverlay() }
       }
     }
     InputConsoleZone(
@@ -302,7 +306,7 @@ fun SearchInputMethodBoard(
           InputConsoleKeyButton(
               key = key,
               onClick = { onKeyPress(key) },
-              style = style.actionKey,
+              style = if (key.id == "enter") style.actionKey.copy(background = style.candidate.selectedBackground, content = style.candidate.selectedContent) else style.actionKey,
               modifier = Modifier.fillMaxWidth(),
           )
         }
@@ -364,31 +368,27 @@ private fun InputConsoleKeyButton(
     style: InputConsoleKeyStyle,
     modifier: Modifier = Modifier,
 ) {
+  val interaction = remember { MutableInteractionSource() }
+  val hovered by interaction.collectIsHoveredAsState()
+  val pressed by interaction.collectIsPressedAsState()
   Button(
       onClick = onClick,
       enabled = key.enabled,
+      interactionSource = interaction,
+      border = if (hovered && key.enabled) BorderStroke(1.dp, style.content) else null,
       modifier = modifier.focusProperties { canFocus = false }.height(style.height),
       contentPadding = PaddingValues(horizontal = 3.dp, vertical = 2.dp),
       colors =
           ButtonDefaults.buttonColors(
-              backgroundColor = style.background,
+              backgroundColor = if (pressed) style.background.copy(alpha = 0.78f) else style.background,
               contentColor = style.content,
               disabledBackgroundColor = style.disabledBackground,
               disabledContentColor = style.disabledContent,
           ),
   ) {
-    when (key.id) {
-      "enter" ->
-          Icon(
-              imageVector = Icons.AutoMirrored.Filled.KeyboardReturn,
-              contentDescription = key.label,
-              tint = style.content,
-          )
-      else ->
-          Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(key.label, maxLines = 1)
-            if (key.hint.isNotEmpty()) Text(key.hint, maxLines = 1)
-          }
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+      Text(key.label, maxLines = 1, softWrap = false)
+      if (key.hint.isNotEmpty()) Text(key.hint, maxLines = 1)
     }
   }
 }
@@ -482,6 +482,7 @@ fun CinemaInputConsole(
     inputUnavailable: Boolean = false,
     onRetryInput: () -> Unit = {},
     readout: (@Composable () -> Unit)? = null,
+    showCandidateStrip: Boolean = true,
 ) {
   val focusRequester = remember { FocusRequester() }
   // Number of candidates that fit in the collapsed strip; the remainder show expanded.
@@ -520,7 +521,7 @@ fun CinemaInputConsole(
         // (weighted spacers stand in for the number and action columns); the number and
         // action columns only render inside the board row below, at natural key height.
         Column(verticalArrangement = Arrangement.spacedBy(style.skin.sectionSpacing)) {
-          Row(
+          if (showQueryField || readout == null || inputUnavailable) Row(
               modifier = Modifier.fillMaxWidth(),
               horizontalArrangement = Arrangement.spacedBy(style.skin.sectionSpacing),
           ) {
@@ -545,7 +546,7 @@ fun CinemaInputConsole(
             if (actionKeys.isNotEmpty()) Spacer(Modifier.weight(style.skin.actionColumnWeight))
           }
 
-          Row(
+          if (showCandidateStrip) Row(
               modifier = Modifier.fillMaxWidth(),
               verticalAlignment = Alignment.CenterVertically,
               horizontalArrangement = Arrangement.spacedBy(style.skin.sectionSpacing),
@@ -581,6 +582,7 @@ fun CinemaInputConsole(
                       shape = RoundedCornerShape(4.dp),
                       modifier =
                           Modifier.fillMaxSize()
+                              .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }
                               .border(1.dp, style.popupBorder, RoundedCornerShape(4.dp)),
                   ) {
                     LazyVerticalGrid(
@@ -595,7 +597,7 @@ fun CinemaInputConsole(
                             contentColor = style.candidate.content,
                             shape = RoundedCornerShape(4.dp),
                             modifier =
-                                Modifier.height(40.dp).clickable { onSelectCandidate(candidate) },
+                                Modifier.height(40.dp).focusProperties { canFocus = false }.clickable { onSelectCandidate(candidate) },
                         ) {
                           Box(contentAlignment = Alignment.Center) {
                             Text(

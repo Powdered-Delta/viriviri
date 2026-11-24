@@ -6,6 +6,7 @@ import android.view.KeyEvent
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.ExtractedTextRequest
 import android.view.inputmethod.InputConnection
+import androidx.compose.ui.text.input.ImeAction
 import com.m0e_n00b.inputmethod.engine.WolvicInputEngine
 import com.m0e_n00b.spatialworkbench.core.*
 import java.util.concurrent.Executors
@@ -15,7 +16,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 enum class InputFieldKind { TEXT, PASSWORD, EMAIL, NUMBER }
-data class InputFieldOptions(val kind: InputFieldKind = InputFieldKind.TEXT, val singleLine: Boolean = true) {
+data class InputFieldOptions(val kind: InputFieldKind = InputFieldKind.TEXT, val singleLine: Boolean = true,
+    val label: String = "") {
   val direct get() = kind != InputFieldKind.TEXT
 }
 data class InputUiState(
@@ -28,6 +30,8 @@ data class InputUiState(
     val direct: Boolean = false,
     val kind: InputFieldKind = InputFieldKind.TEXT,
     val epoch: Long = 0,
+    val actionLabel: String = "完成",
+    val fieldLabel: String = "",
 )
 
 /** A bounded, transient projection, never an editable document or a password. */
@@ -48,8 +52,9 @@ class AppInputController(
   private var failed = false
   private val engine = suppliedEngine ?: WolvicInputEngine(context)
   private val composer = InputComposer(object : InputEngine {
-    override fun evaluate(language: InputLanguage, raw: String): InputComposition = try {
-      engine.evaluate(language, raw)
+    override fun evaluate(language: InputLanguage, raw: String) = evaluate(language, raw, InputPurpose.TEXT)
+    override fun evaluate(language: InputLanguage, raw: String, purpose: InputPurpose): InputComposition = try {
+      engine.evaluate(language, raw, purpose)
     } catch (e: Exception) {
       failed = true
       InputComposition(raw, emptyList())
@@ -115,7 +120,7 @@ class AppInputController(
         current.options.kind == InputFieldKind.TEXT && current.admitted()) current.readout() else null
   }
 
-  fun activate(owner: Any, id: String, options: InputFieldOptions, mode: InputMode,
+  fun activate(owner: Any, id: String, options: InputFieldOptions, imeAction: ImeAction, mode: InputMode,
       action: () -> Unit, requestSystem: () -> Unit,
       readout: () -> InputReadout? = { null }, admitted: () -> Boolean = { true }) {
     if (!admitted()) return
@@ -125,9 +130,16 @@ class AppInputController(
       mutableReadout.value = null
       generation++
       publish(InputUiState(targetId = id, mode = mode, visible = mode == InputMode.INTERNAL,
-          direct = options.direct, kind = options.kind, epoch = generation,
+          direct = options.direct, kind = options.kind, epoch = generation, fieldLabel = options.label,
+          actionLabel = when (imeAction) {
+            ImeAction.Search -> "搜索"
+            ImeAction.Next -> "下一项"
+            ImeAction.None -> if (options.singleLine) "完成" else "换行"
+            else -> "完成"
+          },
           session = InputSession(language = if (options.direct) InputLanguage.ENGLISH else preferredLanguage,
-              sensitive = options.kind == InputFieldKind.PASSWORD)))
+              sensitive = options.kind == InputFieldKind.PASSWORD,
+              purpose = if (imeAction == ImeAction.Search) InputPurpose.SEARCH else InputPurpose.TEXT)))
     } else if (!state.value.visible && mode == InputMode.INTERNAL) publish(state.value.copy(visible = true))
     target = Target(owner, id, options, action, requestSystem, readout, admitted)
     refreshReadout(owner)

@@ -2,178 +2,79 @@ package com.m0e_n00b.viriviri
 
 import com.m0e_n00b.spatialworkbench.core.*
 
-/** Existing viriviri console geometry, independent of the candidate engine. */
 data class InputKey(val id: String, val label: String, val hint: String = "", val widthWeight: Float = 1f, val action: InputAction)
 data class InputKeyboard(val numberRows: List<List<InputKey>>, val mainRows: List<List<InputKey>>, val actionKeys: List<InputKey>)
 
 object InputKeyboardLayout {
-  private const val KEY_LANGUAGE = "language"
-  private const val KEY_SHIFT = "shift"
-  private const val KEY_SYMBOLS = "symbols"
-  private const val KEY_SPACE = "space"
-  private const val KEY_COMMA = "comma"
-  private const val KEY_PERIOD = "period"
-  private const val KEY_EXCLAMATION = "exclamation"
-  private const val KEY_QUESTION = "question"
-  private const val KEY_APOSTROPHE = "apostrophe"
-  fun forSession(session: InputSession): InputKeyboard =
-      if (session.layer == InputLayer.SYMBOLS) symbolKeyboard(session)
-      else InputKeyboard(NUMBER_ROWS, letterRows(session), ACTION_KEYS)
-
-  private fun actionFor(id: String): InputAction = when (id) {
-    KEY_LANGUAGE -> InputAction.CycleLanguage
-    KEY_SHIFT -> InputAction.Shift
-    KEY_SYMBOLS -> InputAction.ToggleSymbols
-    KEY_SPACE -> InputAction.Space
-    "backspace" -> InputAction.Backspace
-    "enter" -> InputAction.Enter
-    KEY_COMMA -> InputAction.Text(",")
-    KEY_PERIOD -> InputAction.Text(".")
-    KEY_EXCLAMATION -> InputAction.Text("!")
-    KEY_QUESTION -> InputAction.Text("?")
-    KEY_APOSTROPHE -> InputAction.Text("'")
-    else -> InputAction.Text(if (id.startsWith("operator:")) operatorFor(id) else id.substringAfter(':'))
-  }
-    private val NUMBER_ROWS =
-        listOf(
-            listOf(
-                key("digit:7", "7"),
-                key("digit:8", "8"),
-                key("digit:9", "9"),
-                key("operator:plus", "+"),
-            ),
-            listOf(
-                key("digit:4", "4"),
-                key("digit:5", "5"),
-                key("digit:6", "6"),
-                key("operator:minus", "-"),
-            ),
-            listOf(
-                key("digit:1", "1"),
-                key("digit:2", "2"),
-                key("digit:3", "3"),
-                key("operator:multiply", "×"),
-            ),
-            listOf(
-                key("digit:0", "0"),
-                key(KEY_PERIOD, "."),
-                key("operator:equals", "="),
-                key("operator:divide", "÷"),
-            ),
-        )
-
-    private val ACTION_KEYS =
-        listOf(
-            key("backspace", "⌫"),
-            key("voice", "麦克风"),
-            key("enter", "↵"),
-            key("hide", "收起"),
-        )
-
-    private fun symbolKeyboard(session: InputSession) =
-        InputKeyboard(
-            numberRows = NUMBER_ROWS,
-            mainRows =
-                listOf(
-                    listOf(
-                        key("symbol:@", "@"),
-                        key("symbol:#", "#"),
-                        key("symbol:¥", "¥"),
-                        key("symbol:%", "%"),
-                        key("symbol:&", "&"),
-                        key("symbol:*", "*"),
-                        key("symbol:-", "-"),
-                        key("symbol:+", "+"),
-                        key("symbol:(", "("),
-                        key("symbol:)", ")"),
-                    ),
-                    listOf(
-                        key("symbol:~", "~"),
-                        key("symbol:`", "`"),
-                        key("symbol:‘", "‘"),
-                        key("symbol:’", "’"),
-                        key("symbol::", ":"),
-                        key("symbol:;", ";"),
-                        key("symbol:_", "_"),
-                        key("symbol:=", "="),
-                        key("symbol:\\", "\\"),
-                    ),
-                    listOf(
-                        key("symbol:{", "{"),
-                        key("symbol:}", "}"),
-                        key("symbol:[", "["),
-                        key("symbol:]", "]"),
-                        key("symbol:<", "<"),
-                        key("symbol:>", ">"),
-                        key("symbol:《", "《"),
-                        key("symbol:》", "》"),
-                        key(KEY_SYMBOLS, "字母"),
-                    ),
-                    listOf(
-                        key("symbol:，", "，"),
-                        key("symbol:。", "。"),
-                        key("symbol:、", "、"),
-                        key(KEY_SPACE, spaceKeyLabel(session), widthWeight = 4f),
-                        key("symbol:！", "！"),
-                        key("symbol:？", "？"),
-                        key(KEY_APOSTROPHE, "'"),
-                    ),
-                ),
-            actionKeys = ACTION_KEYS,
-        )
-
-    private fun letterRows(session: InputSession): List<List<InputKey>> {
-      val display = { letter: String ->
-        if (session.shift == InputShift.OFF) letter else letter.uppercase()
-      }
-      return listOf(
-          listOf("q", "w", "e", "r", "t", "y", "u", "i", "o", "p").map { key("letter:$it", display(it)) },
-          listOf("a", "s", "d", "f", "g", "h", "j", "k", "l").map { key("letter:$it", display(it)) },
-          listOf(key(KEY_SHIFT, if (session.shift == InputShift.CAPS_LOCK) "⇧" else "Shift")) +
-              listOf("z", "x", "c", "v", "b", "n", "m").map { key("letter:$it", display(it)) } +
-              listOf(key(KEY_SYMBOLS, "符号")),
-          listOf(
-              key(KEY_LANGUAGE, languageKeyLabel(session)),
-              key(KEY_COMMA, ","),
-              key(KEY_PERIOD, "."),
-              key(KEY_SPACE, spaceKeyLabel(session), widthWeight = 4f),
-              key(KEY_EXCLAMATION, "!"),
-              key(KEY_QUESTION, "?"),
-              key(KEY_APOSTROPHE, "'"),
-          ),
-      )
+  fun forSession(
+      session: InputSession,
+      kind: InputFieldKind = InputFieldKind.TEXT,
+      actionLabel: String = "完成",
+  ): InputKeyboard {
+    val enterLabel = when {
+      session.raw.isEmpty() -> actionLabel
+      session.language == InputLanguage.JAPANESE -> "确定假名"
+      else -> "保留拼音"
     }
+    val actions = listOf(
+        InputKey("backspace", "退格", action = InputAction.Backspace),
+        InputKey("enter", enterLabel, action = InputAction.Enter),
+        // The console handles visibility directly before dispatching editor actions.
+        InputKey("hide", "收起", action = InputAction.Finish),
+    )
+    if (kind == InputFieldKind.NUMBER) {
+      return InputKeyboard(emptyList(), listOf("123", "456", "789", "0").map(::digits), actions)
+    }
+    val symbols = session.layer == InputLayer.SYMBOLS
+    val toggle = InputKey("symbols", if (symbols) "字母" else "符号", action = InputAction.ToggleSymbols)
+    val numbers = listOf("789", "456", "123").map(::digits) +
+        listOf(listOf(toggle.copy(id = "operators", label = if (symbols) "数字" else "运算"), digit('0'), symbol('.')))
+    val spaceLabel = when {
+      session.candidates.isNotEmpty() -> "选首项"
+      session.raw.isEmpty() -> "空格"
+      else -> enterLabel
+    }
+    val space = InputKey("space", spaceLabel, widthWeight = 4f, action = InputAction.Space)
+    val main = if (symbols) symbolRows(toggle, space) else letterRows(session, kind, toggle, space)
+    return InputKeyboard(numbers, main, actions)
+  }
 
-    private fun languageKeyLabel(session: InputSession): String =
-        if (session.language == InputLanguage.CHINESE) {
-          "中"
-        } else if (session.language == InputLanguage.JAPANESE) {
-          "日"
-        } else {
-          when (session.shift) {
-            InputShift.OFF -> "eng"
-            InputShift.SHIFTED -> "Eng"
-            InputShift.CAPS_LOCK -> "ENG"
-          }
-        }
+  private fun digit(value: Char) = InputKey("digit:$value", value.toString(), action = InputAction.Text(value.toString()))
+  private fun digits(values: String) = values.map(::digit)
+  private fun symbol(value: Char) = InputKey("symbol:$value", value.toString(), action = InputAction.Text(value.toString()))
 
-    private fun spaceKeyLabel(session: InputSession): String =
-        when (session.language) { InputLanguage.CHINESE -> "拼音"; InputLanguage.ENGLISH -> "English"; InputLanguage.JAPANESE -> "日本語" }
+  private fun symbolRows(toggle: InputKey, space: InputKey) = listOf(
+      "@#\$%^&*-+\\/".map(::symbol),
+      "~`\"':;_=|()".map(::symbol),
+      "{}[]<>《》¥".map(::symbol) + toggle,
+      "，。、".map(::symbol) + space + "！？‘’".map(::symbol),
+  )
 
-    private fun operatorFor(keyId: String): String =
-        when (keyId) {
-          "operator:plus" -> "+"
-          "operator:minus" -> "-"
-          "operator:multiply" -> "*"
-          "operator:divide" -> "/"
-          "operator:equals" -> "="
-          else -> ""
-        }
-
-    private fun key(
-        id: String,
-        label: String,
-        hint: String = "",
-        widthWeight: Float = 1f,
-    ) = InputKey(id, label, hint, widthWeight, actionFor(id))
+  private fun letterRows(session: InputSession, kind: InputFieldKind, toggle: InputKey, space: InputKey): List<List<InputKey>> {
+    fun letters(values: String) = values.map { letter ->
+      val label = if (session.shift == InputShift.OFF) letter.toString() else letter.uppercase()
+      InputKey("letter:$letter", label, action = InputAction.Text(letter.toString()))
+    }
+    val language = when (session.language) {
+      InputLanguage.CHINESE -> "中"
+      InputLanguage.JAPANESE -> "日"
+      InputLanguage.ENGLISH -> when (session.shift) {
+        InputShift.OFF -> "eng"
+        InputShift.SHIFTED -> "Eng"
+        InputShift.CAPS_LOCK -> "ENG"
+      }
+    }
+    val first = when (kind) {
+      InputFieldKind.EMAIL -> symbol('@')
+      InputFieldKind.PASSWORD -> symbol('_')
+      else -> InputKey("language", language, action = InputAction.CycleLanguage)
+    }
+    val shift = InputKey("shift", if (session.shift == InputShift.CAPS_LOCK) "⇪" else "⇧", action = InputAction.Shift)
+    return listOf(
+        letters("qwertyuiop"),
+        letters("asdfghjkl"),
+        listOf(shift) + letters("zxcvbnm") + toggle,
+        listOf(first, symbol(','), symbol('.'), space, symbol('!'), symbol('?'), symbol('\'')),
+    )
+  }
 }

@@ -930,7 +930,7 @@ AppInputController 管理唯一活动编辑目标及 INTERNAL / SYSTEM 输入模
 距当前头部推导的默认高度不超过 0.40m 才复用，否则丢弃。
 `InputPanelDistanceProfile` 按键盘中心到头部投影的水平距离计算倾角和尺寸（0 不指眼前）：
 0–0.24m 水平；0.24–0.36m 平滑立起至相对水平 70°；0.36–0.50m 保持；
-0.50–0.75m 平滑立起至 90°，整台宽 0.44m 增至 0.68m（字母区约 0.26m 至 0.41m）。
+0.50–0.75m 平滑立起至 90°，整台宽 0.44m 增至 0.68m。
 抓取时中心半径限制在 0–0.75m；松手后位置、yaw、倾角及尺寸全部冻结。
 仅呼出、拖拽及松手收尾时采样头部并更新 yaw、倾角及尺寸；零距离保留最后有效 yaw，roll 恒为零。
 SDK 手势约束及通用轴配置锁定用户旋转和缩放；`InputPanelDeformer` 计算朝向、倾角、子面板 Scale、抓取条偏移及 collider，`SpatialManipulationSystem` 校验后统一提交。宿主只管理显示、呼出请求和代次。
@@ -939,9 +939,9 @@ SDK 手势约束及通用轴配置锁定用户旋转和缩放；`InputPanelDefor
 搜索显式进入通过 `SearchWorkspaceState.inputRequestId` 请求一次初始化；RESUMED 字段经 `claimSearchInputRequest` 消费后调用 `InputFieldHandle.initializeInternal`，清除临时组词和候选，保留搜索文字和选区，并请求按当前朝向重摆。重组、结果刷新及手动切换输入法不重新消费。
 输入回调及排队命令校验当前显示代次，旧宿主或收起前的回调不能向重新打开的面板提交输入。
 Compose 按键不请求编辑焦点，字段卸载时释放连接。空间键盘和抓手两个纯工具窗口由 `NonFocusableToolPanelWindow` 设置为不可取得窗口焦点，但保留触摸；注册回调及新根视图 attach 生命周期应用策略，旧根回调不能修改新窗口。字段窗口保持可取得焦点。2D 宿主复用同一内容；键盘头部常驻系统键盘按钮，通过 `AppInputController.requestSystem` 转发至活动字段的 `InputFieldHandle.system`。字段在模式重组后恢复 Android View／Compose 焦点，由平台输入会话打开系统输入法；按钮只在转发前检查显示代次及宿主准入，后续交接由字段自身的准入和请求身份约束。隐藏的内置键盘不拥有焦点恢复。系统请求在新拦截器重组前不恢复焦点；`AppInputController.connect` 拒绝系统模式下的旧内置会话接线，避免改变代次并取消本次交接。
-[实现] `AppInputField` 在原字段旁显示系统请求进度；3 秒后转手动重试／内置入口，不延迟平台启动，不以连接创建推断系统键盘已显示。反馈绑定本次请求、活动目标、准入及前台生命周期，恢复操作不经过编辑器的点击切回内置逻辑。
-[实现] `AppInputField.readoutLabel` 仅对评论 TEXT 字段启用；字段向 `AppInputController` 提供
-有界只读 `InputReadout`（最多1000 UTF-16单位、标签80，截断不拆代理对），通过独立 flow 交给
+[实现] `AppInputField` 在原字段旁显示系统请求进度；3 秒后转手动重试／内置入口，不延迟平台启动，不以连接创建推断系统键盘已显示。反馈绑定本次请求、活动目标、准入及前台生命周期，同一字段调整光标时沿用当前输入模式。登录的“下一项”把所选模式带到下一字段。
+[实现] `AppInputField.readoutLabel` 对搜索和评论 TEXT 字段启用；字段向 `AppInputController` 提供
+有界只读 `InputReadout`（围绕活动光标最多 1000 个 UTF-16 单位，标签最多 80 个单位，窗口两端保留代理对完整性），通过独立 flow 交给
 `AppInputConsole`，不进入 `InputUiState`／全局状态。`InputTextReadout` 显示可横向浏览、自动跟随光标的文字预览，
 选区着色、组词下划线，不是输入框，不接管编辑或焦点。密码及登录字段不启用。
 隐藏／断连／字段释放／系统键盘接管时清除预览，旧宿主不能释放新宿主的编辑焦点；
@@ -956,7 +956,7 @@ AppInputController ← AppInputConsole ← ImmersiveInputMethodPanel / PancakeAc
     ├── InputReadout（字段只读投影）→ InputTextReadout → CinemaInputConsole.header
     ├── InputUiState（连接／组词／可见性，不含文档）
     ↓ InputComposer → InputEngine → WolvicInputEngine
-    ├── 简体拼音：google_pinyin.db（离线）
+    ├── 简体拼音：google_pinyin.db + domain_pinyin.db（构建时生成，离线查询）
     ├── 英文：直接输入
     └── 日语：Romaji → OpenWnn 假名及候选（离线）
 
@@ -966,15 +966,15 @@ NonFocusableToolPanelWindow → input_method_panel / input_method_grab_bar_panel
 
 AppInputConsole → CinemaInputConsole（showQueryField = false）
 └── SpatialPanelShell
-    ├── header：InputTextReadout（仅评论只读预览） + 系统键盘按钮
+    ├── header：InputTextReadout（搜索／评论只读预览，登录仅显示字段标签） + 系统键盘按钮
     ├── mainArea
-    │   ├── 合成区（中列；资源错误时提供重试及系统输入法）
+    │   ├── 资源错误时提供重试及系统输入法；搜索和评论在顶部显示组词
     │   ├── SearchCandidateStrip / 展开候选覆盖层
     │   └── SearchInputMethodBoard
-    │       ├── numberRows：7-8-9-+ / 4-5-6-− / 1-2-3-× / 0-.-=-÷
+    │       ├── 数字区：普通键面 7-8-9 起排；手机号和验证码使用 1-2-3 起排的大数字盘
     │       ├── mainRows：QWERTY / 符号层，空格权重 4
     │       │             语言键轮换 中 → eng → 日；键位和尺寸保持
-    │       └── actionKeys：⌫ / 麦克风（禁用占位） / ↵ / 收起
+    │       └── actionKeys：退格 / 当前字段主动作 / 收起
     └── footer（动作列存在时不渲染；保留通用回调）
 ```
 
@@ -990,8 +990,8 @@ AppInputConsole → CinemaInputConsole（showQueryField = false）
 | 词库引擎 | `WolvicInputEngine` / `PinyinCandidates` | [实现] input-method-engine 模块，SQLite 与 JNI 串行运行 |
 
 空格在中日组合期间选首候选且不额外加空格；Enter 先上屏拼音/假名，
-无组合时执行字段动作。候选只消费声明范围。系统回写不自动发起搜索。
-搜索按钮先完成组合再提交。语音保留回调但不加载识别服务。
+无组合时执行字段动作。搜索优先展示完整匹配的领域词，评论优先展示基础词库的完整匹配。候选只消费声明范围。系统回写不自动发起搜索。
+搜索按钮先完成组合再提交。维护者可按[词表导入说明](../input-method-engine/README.md#维护领域词表)追加 TXT 或 TSV；构建时生成领域库和待复核清单。
 
 ### 5.7 舞台覆盖层
 
@@ -1282,6 +1282,7 @@ SHORTS_COMMENTS  [契约]
 | 搜索工作区 | `SearchWorkspaceState` | 实现 |
 | 离线输入引擎 | `WolvicInputEngine` / `PinyinCandidates` | [实现] |
 | 生产候选合成 | `InputComposer` / `InputCandidate` / `CompositionRange` | [实现] |
+| 中文词库排序上下文 | `InputPurpose` | [实现] 搜索与普通文本分别缓存 |
 | 旧搜索合成辅助 | `SearchComposition` | [契约] core 独立辅助函数，未接管运行时编辑 |
 | 搜索筛选 | `VideoListFilterState` / `VideoListSort` / `VideoListDateFilter` / `VideoListDurationFilter` | 实现 |
 

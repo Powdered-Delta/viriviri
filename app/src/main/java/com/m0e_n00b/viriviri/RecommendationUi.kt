@@ -62,7 +62,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -75,8 +74,6 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.Keyboard
-import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Refresh
@@ -500,6 +497,7 @@ private fun CenterWorkspaceHeader(
                 controller = appState.inputController,
                 handle = inputHandle,
                 imeAction = androidx.compose.ui.text.input.ImeAction.Search,
+                readoutLabel = stringResource(R.string.nav_search),
                 textStyle = androidx.compose.ui.text.TextStyle(color = style.text),
                 cursorColor = style.text,
                 onEditorAction = appState::performSearchFromEditor,
@@ -517,11 +515,8 @@ private fun CenterWorkspaceHeader(
             )
           }
         }
-        IconButton(onClick = { inputHandle.system() }) {
-          Icon(Icons.Default.Keyboard, contentDescription = stringResource(R.string.search_system_ime), tint = style.secondaryText)
-        }
-        IconButton(onClick = {}, enabled = false) {
-          Icon(Icons.Default.Mic, contentDescription = stringResource(R.string.search_voice), tint = style.secondaryText)
+        TextButton(onClick = inputHandle::switchKeyboard) {
+          Text(inputHandle.alternateKeyboardLabel, color = style.secondaryText)
         }
         nativeActions?.invoke()
       }

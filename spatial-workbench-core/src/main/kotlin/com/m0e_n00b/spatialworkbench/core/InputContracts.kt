@@ -4,6 +4,7 @@ enum class InputLanguage { CHINESE, ENGLISH, JAPANESE }
 enum class InputShift { OFF, SHIFTED, CAPS_LOCK }
 enum class InputLayer { LETTERS, SYMBOLS }
 enum class InputMode { INTERNAL, SYSTEM }
+enum class InputPurpose { TEXT, SEARCH }
 
 /** No editable document is stored here: the bound field owns its text and selection. */
 data class InputSession(
@@ -15,6 +16,7 @@ data class InputSession(
     val candidates: List<InputCandidate> = emptyList(),
     val revision: Long = 0,
     val sensitive: Boolean = false,
+    val purpose: InputPurpose = InputPurpose.TEXT,
 )
 
 data class InputComposition(val display: String, val candidates: List<InputCandidate>)
@@ -22,6 +24,8 @@ data class InputComposition(val display: String, val candidates: List<InputCandi
 /** Evaluated only on the engine worker. Implementations must not touch Views or UI state. */
 interface InputEngine : AutoCloseable {
   fun evaluate(language: InputLanguage, raw: String): InputComposition
+  fun evaluate(language: InputLanguage, raw: String, purpose: InputPurpose): InputComposition =
+      evaluate(language, raw)
   override fun close() {}
 }
 
@@ -86,7 +90,7 @@ class InputComposer(private val engine: InputEngine) {
 
   private fun compose(state: InputSession, raw: String): InputTransition {
     if (raw.isEmpty()) return InputTransition(clean(state), listOf(InputEdit.Compose(""), InputEdit.Finish))
-    val result = engine.evaluate(state.language, raw)
+    val result = engine.evaluate(state.language, raw, state.purpose)
     val revision = state.revision + 1
     val candidates = result.candidates.filter { it.consumedRange.start == 0 && it.consumedRange.isValidFor(raw) && it.text.isNotEmpty() }
         .mapIndexed { index, candidate -> candidate.copy(id = "$revision:$index") }

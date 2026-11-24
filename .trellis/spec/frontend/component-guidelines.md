@@ -60,7 +60,7 @@ fun BrowseScreen(
 AppInputField bridges Compose TextFieldValue to a lifecycle-bound InputConnection
 using InterceptPlatformTextInput (Compose 1.7.3). The owning field is the only
 document source. AppInputController retains the active connection/input session and
-an explicitly opted-in bounded read-only InputReadout for comment TEXT fields only.
+an explicitly opted-in bounded read-only InputReadout for search and comment TEXT fields.
 The readout is a separate transient flow, never a second document or global UI state;
 passwords never enter it, ViriViriUiState, prediction, history or logs.
 
@@ -72,11 +72,12 @@ Tag asynchronous commands with the target generation, reject stale candidates,
 and perform connection edits on the UI thread. Candidate IDs identify a specific
 consumption range, not just the resulting text.
 
-InputKeyboardLayout preserves the existing calculator zone, QWERTY/symbol rows,
-wide space key and action column. Shared Compose owns visuals and callbacks only.
-The voice slot remains disabled; no ASR is loaded. A normal field click opens
-the internal keyboard. An explicit InputFieldHandle.system() / controller system
-action forwards the field's platform request. System text changes must not
+InputKeyboardLayout selects a three-column text keyboard or a telephone-style
+digit pad from the active field. Keep the action label in sync with the reducer
+and use the field's selected keyboard mode for caret changes and login Next.
+Chinese predictions use the active session purpose; the search ranking promotes
+exact domain entries while ordinary text retains the base ranking.
+An explicit InputFieldHandle.system() / controller system action forwards the field's platform request. System text changes must not
 silently submit a search. Generic callers must expose that explicit system action.
 
 The existing input_method_panel remains parented to MediaStage with unchanged

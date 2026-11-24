@@ -1,6 +1,42 @@
+import javax.inject.Inject
+import org.gradle.process.ExecOperations
+
 plugins {
   alias(libs.plugins.android.library)
   alias(libs.plugins.jetbrains.kotlin.android)
+}
+
+abstract class GenerateDomainDictionary @Inject constructor(
+    private val exec: ExecOperations,
+) : DefaultTask() {
+  @get:InputDirectory
+  @get:PathSensitive(PathSensitivity.RELATIVE)
+  abstract val wordLists: DirectoryProperty
+
+  @get:InputFile
+  @get:PathSensitive(PathSensitivity.RELATIVE)
+  abstract val generator: RegularFileProperty
+
+  @get:OutputDirectory abstract val assets: DirectoryProperty
+  @get:OutputFile abstract val review: RegularFileProperty
+
+  @TaskAction
+  fun generate() {
+    exec.exec {
+      commandLine("uv", "run", "--no-project", "--script", generator.get().asFile,
+          wordLists.get().asFile, assets.get().asFile, review.get().asFile)
+    }
+  }
+}
+
+androidComponents.onVariants { variant ->
+  val generate = tasks.register<GenerateDomainDictionary>(
+      "generate${variant.name.replaceFirstChar { it.uppercase() }}DomainDictionary") {
+    wordLists.set(layout.projectDirectory.dir("lexicons"))
+    generator.set(layout.projectDirectory.file("tools/build_domain_dictionary.py"))
+    review.set(layout.buildDirectory.file("reports/domain-dictionary/${variant.name}/review.tsv"))
+  }
+  variant.sources.assets?.addGeneratedSourceDirectory(generate, GenerateDomainDictionary::assets)
 }
 android {
   namespace = "com.m0e_n00b.inputmethod.engine"

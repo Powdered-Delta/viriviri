@@ -32,7 +32,7 @@ internal fun AppInputConsole(
 ) {
   val state by controller.state.collectAsState()
   val preview by controller.readout.collectAsState()
-  val layout = InputKeyboardLayout.forSession(state.session)
+  val layout = InputKeyboardLayout.forSession(state.session, state.kind, state.actionLabel)
   val keys = (layout.numberRows.flatten() + layout.mainRows.flatten() + layout.actionKeys).associateBy { it.id }
   val admission = captureInputAdmission()
   val renderedEpoch = state.epoch
@@ -42,8 +42,7 @@ internal fun AppInputConsole(
   fun dispatch(action: InputAction) = admitted { controller.dispatch(action, renderedEpoch, it) }
   fun item(key: InputKey): SearchKeyItem = SearchKeyItem(
       key.id, key.label, key.hint, key.widthWeight,
-      enabled = key.id != "voice" && !(state.direct && key.id == "language") &&
-          (state.kind != InputFieldKind.NUMBER || key.id.startsWith("digit:") || key.id in listOf("backspace", "enter", "hide")),
+      enabled = !(state.direct && key.id == "language"),
   )
   CinemaInputConsole(
       query = "",
@@ -69,13 +68,18 @@ internal fun AppInputConsole(
           onDismiss = { admitted { controller.hide() } },
       ),
       showQueryField = false,
+      showCandidateStrip = !state.direct,
       transparentRoot = transparentRoot,
       style = style,
       inputUnavailable = state.unavailable,
       onRetryInput = { dispatch(InputAction.Refresh) },
       readout = {
         Row(Modifier.fillMaxWidth().height(32.dp), verticalAlignment = Alignment.CenterVertically) {
-          Box(Modifier.weight(1f)) { preview?.let { InputTextReadout(it, style) } }
+          Box(Modifier.weight(1f)) {
+            val readout = preview
+            if (readout != null) InputTextReadout(readout, style)
+            else Text(state.fieldLabel, color = style.compositionText, fontSize = 12.sp, maxLines = 1)
+          }
           TextButton(
               onClick = { admitted { controller.requestSystem(renderedEpoch, it) } },
               modifier = Modifier.focusProperties { canFocus = false },
@@ -115,7 +119,7 @@ private fun InputTextReadout(readout: InputReadout, style: InputConsoleStyle) {
   }
   LaunchedEffect(text, layout, viewport) {
     val measured = layout ?: return@LaunchedEffect
-    if (viewport <= 0) return@LaunchedEffect
+    if (viewport <= 0 || measured.layoutInput.text != text) return@LaunchedEffect
     val cursor = measured.getCursorRect(caret)
     val destination = when {
       cursor.left < scroll.value -> cursor.left.toInt()

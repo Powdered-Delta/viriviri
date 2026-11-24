@@ -26,6 +26,20 @@ class InputComposerTest {
     assertEquals(listOf(InputEdit.EditorAction), composer.reduce(InputSession(), InputAction.Enter).edits)
   }
 
+  @Test fun searchRankingIsKeptForTheRemainingPinyinAfterPartialSelection() {
+    val calls = mutableListOf<Pair<String, InputPurpose>>()
+    val ranked = InputComposer(object : InputEngine {
+      override fun evaluate(language: InputLanguage, raw: String): InputComposition = error("Lost field purpose")
+      override fun evaluate(language: InputLanguage, raw: String, purpose: InputPurpose): InputComposition {
+        calls += raw to purpose
+        return InputComposition(raw, listOf(InputCandidate("你", CompositionRange(0, 2))))
+      }
+    })
+    val session = ranked.reduce(InputSession(purpose = InputPurpose.SEARCH), InputAction.Text("nihao")).session
+    ranked.reduce(session, InputAction.Space)
+    assertEquals(listOf("nihao" to InputPurpose.SEARCH, "hao" to InputPurpose.SEARCH), calls)
+  }
+
   @Test fun partialCandidateConsumesOnlyItsDeclaredPrefix() {
     val state = typed("nihao").let { it.copy(candidates = listOf(InputCandidate("你", CompositionRange(0, 2), "partial"))) }
     val result = composer.reduce(state, InputAction.SelectCandidate("partial"))

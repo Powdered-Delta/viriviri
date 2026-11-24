@@ -229,8 +229,8 @@ internal fun EngagementScreen(app: ViriViriAppState, palette: CinemaPalette, inl
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 if (s.replyTarget != null && s.replyTarget != s.root) PanelIconButton(Icons.Filled.Close, "取消回复对象", style,
                     onClick = { action { controller.reply(it, null) } })
-                PanelIconButton(Icons.Filled.Keyboard, "系统键盘", style, enabled = active != null,
-                    onClick = { action { handle.system() } })
+                PanelIconButton(Icons.Filled.Keyboard, handle.alternateKeyboardLabel, style, enabled = active != null,
+                    onClick = { action { handle.switchKeyboard() } })
                 PanelIconButton(Icons.Filled.ExpandMore, "收起回复栏（保留草稿）", style,
                     onClick = { handle.dismiss(); composerExpanded = false })
                 PanelIconButton(Icons.AutoMirrored.Filled.Send, if (s.replyTarget == null) "发表评论" else "发送回复", style,
