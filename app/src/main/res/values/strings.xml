@@ -15,6 +15,19 @@
   <string name="nav_2d">进入 2D</string>
   <string name="nav_danmaku">弹幕</string>
   <string name="nav_battery">电量</string>
+  <string name="scene_passthrough">透视</string>
+  <string name="scene_media_room">观影室</string>
+  <string name="scene_cockpit">驾驶舱</string>
+  <string name="scene_lights_on">开场景灯</string>
+  <string name="scene_lights_off">关场景灯</string>
+  <string name="cockpit_reset_screen">复位幕布</string>
+  <string name="cockpit_confirm_reset">确认复位</string>
+  <string name="cockpit_dock_details">详情</string>
+  <string name="cockpit_dock_playback">播放控制</string>
+  <string name="cockpit_context_sequence">播放列表</string>
+  <string name="cockpit_comments_select_video">选择视频后查看评论</string>
+  <string name="cockpit_comments_loading">正在加载评论…</string>
+  <string name="cockpit_comments_no_identity">视频评论暂不可用</string>
 
   <string name="detail_no_video">未选择视频</string>
   <string name="detail_browse_choose">浏览以选择视频</string>

@@ -29,6 +29,7 @@ import com.m0e_n00b.spatialworkbench.compose.WorkbenchSecondaryText
 internal fun ImmersiveRightPanel(
     appState: ViriViriAppState,
     native: Boolean = false,
+    includeComments: Boolean = true,
 ) {
   val state by appState.state.collectAsState()
   val context by appState.videoContext.collectAsState()
@@ -42,7 +43,7 @@ internal fun ImmersiveRightPanel(
   val tabKey = if (native) selected?.identity?.videoIdentity() else selected?.identity
   var tabSelection by rememberSaveable(tabKey) { mutableStateOf<Int?>(null) }
   // A user's explicit tab choice wins; another video gets its own data-derived default.
-  val hasComments = native && appState.supports(PlatformFeature.LEGACY_INTERACTIONS)
+  val hasComments = native && includeComments && appState.supports(PlatformFeature.LEGACY_INTERACTIONS)
   val showCollection = !native || (appState.supports(PlatformFeature.DETAILS) && (!detailsKnown || hasCollectionContent))
   val tabs = buildList {
     if (showCollection) add(0 to "合集")
@@ -69,7 +70,7 @@ internal fun ImmersiveRightPanel(
         Tab(selected = tab == index, enabled = supported, onClick = {
           tabSelection = index
           if (index == 0 || index == 1) appState.selectSequenceSource(related = index == 1)
-          if (native && index != 2) appState.hideEngagement()
+          if (native && includeComments && index != 2) appState.hideEngagement()
           if (index == 2 && !state.engagementOpen) engagement?.identity?.let { appState.openEngagement(it, EngagementMode.COMMENTS) }
         }, modifier = Modifier.height(40.dp)) {
           Text(if (supported) label else "$label（不支持）", color = if (tab == index) style.accent else style.secondaryText, fontSize = 14.sp)

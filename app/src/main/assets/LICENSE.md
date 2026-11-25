@@ -135,3 +135,9 @@ MPT and/or its affiliates makes certain Platform Services (defined below) availa
 7.4.9 If a commercial claim between you and us is not subject to arbitration, you agree that the claim must be resolved exclusively in the U.S. District Court for the Northern District of California or a state court located in San Mateo County, and that you submit to the personal jurisdiction of either of these courts for the purpose of litigating any such claim.
 
 7.4.10 If any provision of this dispute resolution provision is found unenforceable, that provision will be severed and the balance of the dispute resolution provision will remain in full force and effect.
+
+## Cockpit starfield
+
+The cockpit panorama uses [Deep Star Maps 2020](https://svs.gsfc.nasa.gov/4851/).
+Credit: NASA/Goddard Space Flight Center Scientific Visualization Studio, visualization by Ernie Wright.
+The panorama includes a rendered planet and was adapted for the ViriViri cockpit.

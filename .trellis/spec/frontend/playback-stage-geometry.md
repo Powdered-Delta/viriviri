@@ -185,3 +185,11 @@ After 7251ff89 the user explicitly reports all three P1 items accepted, includin
 UX-007. Keep the earlier 2f1a487f rejection as history. This acceptance is user
 headset feedback, separate from build/static evidence; no agent device operations.
 The right-rail empty-context default add-on does not change rendering or geometry.
+
+## Environment-specific placement
+
+Cockpit bounds constrain the existing grab binding and the parameters before the normal stage
+geometry commit. Environment switching restores the original anchor and parameters without
+editing the user's room settings or starting a new playback session. The cockpit information
+panels use authored world anchors. Dock actions update host visibility, and only the two
+right-column actions share a slot. Decorative HUD and danmaku panels must remain non-hittable.

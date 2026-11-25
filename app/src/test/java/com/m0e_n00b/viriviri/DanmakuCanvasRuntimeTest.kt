@@ -78,6 +78,24 @@ class DanmakuCanvasRuntimeTest {
   }
 
   @Test
+  fun cockpitSparseScrollingAlternatesSidesEvenWhenEveryLaneIsFree() {
+    val source = fakeSource(listOf(
+        scrolling("first", 0L),
+        scrolling("second", 8_000L),
+        scrolling("third", 16_000L),
+    ))
+    val runtime = DanmakuCanvasRuntime(source)
+    runtime.advance(0L, distributeScrollingLanes = true)
+    assertEquals(0, runtime.active.single().lane % 2)
+    for (position in 1_000L..8_000L step 1_000L) runtime.advance(position, distributeScrollingLanes = true)
+    assertEquals("second", runtime.active.single().event.id)
+    assertEquals(1, runtime.active.single().lane % 2)
+    for (position in 9_000L..16_000L step 1_000L) runtime.advance(position, distributeScrollingLanes = true)
+    assertEquals("third", runtime.active.single().event.id)
+    assertEquals(0, runtime.active.single().lane % 2)
+  }
+
+  @Test
   fun lowWeightEventsAreFiltered() {
     val segment =
         listOf(

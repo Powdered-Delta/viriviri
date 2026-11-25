@@ -11,6 +11,15 @@ entities:
         - ref:InputMethodAnchor
         - ref:InputMethodKeyboard
         - ref:InputMethodGrabBar
+        - ref:CockpitV11
+        - ref:CockpitHeaderAnchor
+        - ref:CockpitDockAnchor
+        - ref:CockpitDetailsAnchor
+        - ref:CockpitRightAnchor
+        - ref:CockpitBrowseAnchor
+        - ref:CockpitLeftDanmakuAnchor
+        - ref:CockpitRightDanmakuAnchor
+        - ref:CockpitControlAnchor
     tag: Scene
   com.meta.models.SceneNode:
   - components:
@@ -148,5 +157,211 @@ entities:
         panel: '@id/input_method_grab_bar_panel'
       com.meta.spatial.toolkit.PanelDimensions: {}
     tag: InputMethodGrabBar
+  - components:
+      com.meta.components.Animatable: {}
+      com.meta.components.DocumentReference:
+        transformType: None
+        documentReference: projref:CockpitV11/Main.metaspatialobj
+      com.meta.components.Name:
+        name: CockpitV11
+      com.meta.components.PointerNodeInverseComponent: {}
+      com.meta.components.SceneNode:
+        rotation.format: Euler
+        scale:
+        - 1
+        - 1
+        - 1
+        componentVersion: 1
+      com.meta.components.Visibility: {}
+      com.meta.spatial.toolkit.Hittable:
+        hittable: 0
+    tag: CockpitV11
+  - components:
+      com.meta.components.Animatable: {}
+      com.meta.components.Name:
+        name: CockpitHeaderAnchor
+      com.meta.components.PointerNodeInverseComponent: {}
+      com.meta.components.SceneNode:
+        rotation.data:
+        - -0.34906584024429321
+        - 0
+        - 0
+        - 0
+        rotation.format: Euler
+        scale:
+        - 1
+        - 1
+        - 1
+        translation:
+        - 0
+        - 2.5799999237060547
+        - 2.4500000476837158
+        componentVersion: 1
+      com.meta.components.Visibility:
+        visible: true
+    tag: CockpitHeaderAnchor
+  - components:
+      com.meta.components.Animatable: {}
+      com.meta.components.Name:
+        name: CockpitDockAnchor
+      com.meta.components.PointerNodeInverseComponent: {}
+      com.meta.components.SceneNode:
+        rotation.data:
+        - 0.15707963705062866
+        - 0
+        - 0
+        - 0
+        rotation.format: Euler
+        scale:
+        - 1
+        - 1
+        - 1
+        translation:
+        - 0
+        - 0.98000001907348633
+        - 2.1500000953674316
+        componentVersion: 1
+      com.meta.components.Visibility:
+        visible: true
+    tag: CockpitDockAnchor
+  - components:
+      com.meta.components.Animatable: {}
+      com.meta.components.Name:
+        name: CockpitDetailsAnchor
+      com.meta.components.PointerNodeInverseComponent: {}
+      com.meta.components.SceneNode:
+        rotation.data:
+        - 0
+        - 0.593411922454834
+        - 0
+        - 0
+        rotation.format: Euler
+        scale:
+        - 1
+        - 1
+        - 1
+        translation:
+        - 1.2599999904632568
+        - 1.4900000095367432
+        - 1.7300000190734863
+        componentVersion: 1
+      com.meta.components.Visibility:
+        visible: true
+    tag: CockpitDetailsAnchor
+  - components:
+      com.meta.components.Animatable: {}
+      com.meta.components.Name:
+        name: CockpitRightAnchor
+      com.meta.components.PointerNodeInverseComponent: {}
+      com.meta.components.SceneNode:
+        rotation.data:
+        - 0
+        - -0.593411922454834
+        - 0
+        - 0
+        rotation.format: Euler
+        scale:
+        - 1
+        - 1
+        - 1
+        translation:
+        - -1.2599999904632568
+        - 1.4900000095367432
+        - 1.7300000190734863
+        componentVersion: 1
+      com.meta.components.Visibility:
+        visible: true
+    tag: CockpitRightAnchor
+  - components:
+      com.meta.components.Animatable: {}
+      com.meta.components.Name:
+        name: CockpitBrowseAnchor
+      com.meta.components.PointerNodeInverseComponent: {}
+      com.meta.components.SceneNode:
+        rotation.format: Euler
+        scale:
+        - 1
+        - 1
+        - 1
+        translation:
+        - 0
+        - 1.6499999761581421
+        - 1.9600000381469727
+        componentVersion: 1
+      com.meta.components.Visibility:
+        visible: true
+    tag: CockpitBrowseAnchor
+  - components:
+      com.meta.components.Animatable: {}
+      com.meta.components.Name:
+        name: CockpitLeftDanmakuAnchor
+      com.meta.components.PointerNodeInverseComponent: {}
+      com.meta.components.SceneNode:
+        rotation.data:
+        - 0
+        - 1.1693706512451172
+        - 0
+        - 0
+        rotation.format: Euler
+        scale:
+        - 1
+        - 1
+        - 1
+        translation:
+        - 2.5350000858306885
+        - 1.565000057220459
+        - 1.934999942779541
+        componentVersion: 1
+      com.meta.components.Visibility:
+        visible: true
+    tag: CockpitLeftDanmakuAnchor
+  - components:
+      com.meta.components.Animatable: {}
+      com.meta.components.Name:
+        name: CockpitRightDanmakuAnchor
+      com.meta.components.PointerNodeInverseComponent: {}
+      com.meta.components.SceneNode:
+        rotation.data:
+        - 0
+        - -1.1693706512451172
+        - 0
+        - 0
+        rotation.format: Euler
+        scale:
+        - 1
+        - 1
+        - 1
+        translation:
+        - -2.5350000858306885
+        - 1.565000057220459
+        - 1.934999942779541
+        componentVersion: 1
+      com.meta.components.Visibility:
+        visible: true
+    tag: CockpitRightDanmakuAnchor
+  - components:
+      com.meta.components.Animatable: {}
+      com.meta.components.Name:
+        name: CockpitControlAnchor
+      com.meta.components.PointerNodeInverseComponent: {}
+      com.meta.components.SceneNode:
+        rotation.data:
+        - 1.1344640254974365
+        - 0
+        - 0
+        - 0
+        rotation.format: Euler
+        scale:
+        - 1
+        - 1
+        - 1
+        translation:
+        - 0.60600000619888306
+        - 0.9100000262260437
+        - 1.2899999618530273
+        componentVersion: 1
+      com.meta.components.Visibility:
+        visible: true
+    tag: CockpitControlAnchor
 metadata:
   version: 1.35

@@ -1,0 +1,387 @@
+scene: docref:Main.scene
+entities:
+  com.meta.models.AssetFolder:
+  - components:
+      com.meta.components.AssetFolder:
+        assets:
+        - ref:V11  Control legend
+        - ref:V11  Inset blue grey
+        - ref:V11  Lights button
+        - ref:V9  amber switch
+        - ref:V9  blue function key
+        - ref:V9  caution yellow
+        - ref:V9  dark gunmetal
+        - ref:V9  edge grey
+        - ref:V9  engraved label
+        - ref:V9  green function key
+        - ref:V9  hinge metal
+        - ref:V9  ice blue fine trace
+        - ref:V9  military olive shell
+        - ref:V9  orange function key
+        - ref:V9  recess
+        - ref:V9  recess shadow
+        - ref:V9  reset cap
+        - ref:V9  safety cover vermilion
+        - ref:V9  seat and grips
+        - ref:V9  seat ochre textile
+        - ref:V9  soft cyan indicators
+        - ref:V9  subdued secondary etch
+        - ref:V9  switch recess
+        - ref:V9  teal device collar
+        - ref:V9  warm white printing
+        - ref:CockpitV11
+      com.meta.components.Name:
+        name: CockpitV11
+    tag: CockpitV112
+  com.meta.models.AssetRoot:
+  - components:
+      com.meta.components.AssetMetadata: {}
+      com.meta.components.AssetRoot:
+        defaultScene: ref:ViriViri  cockpit v11 - cinema layout
+        scenes:
+        - ref:ViriViri  cockpit v11 - cinema layout
+  com.meta.models.AssetsUI:
+  - components:
+      com.meta.components.AssetFolder:
+        assets:
+        - ref:CockpitV112
+  com.meta.models.Geometry:
+  - components:
+      com.meta.components.Geometry:
+        data: binary/Geometry.bin
+        mode: Triangles
+    tag: Geometry
+  - components:
+      com.meta.components.Geometry:
+        data: binary/Geometry1.bin
+        mode: Triangles
+    tag: Geometry1
+  - components:
+      com.meta.components.Geometry:
+        data: binary/Geometry2.bin
+        mode: Triangles
+    tag: Geometry2
+  - components:
+      com.meta.components.Geometry:
+        data: binary/Geometry3.bin
+        mode: Triangles
+    tag: Geometry3
+  - components:
+      com.meta.components.Geometry:
+        data: binary/Geometry4.bin
+        mode: Triangles
+    tag: Geometry4
+  - components:
+      com.meta.components.Geometry:
+        data: binary/Geometry5.bin
+        mode: Triangles
+    tag: Geometry5
+  - components:
+      com.meta.components.Geometry:
+        data: binary/Geometry6.bin
+        mode: Triangles
+    tag: Geometry6
+  - components:
+      com.meta.components.Geometry:
+        data: binary/Geometry7.bin
+        mode: Triangles
+    tag: Geometry7
+  - components:
+      com.meta.components.Geometry:
+        data: binary/Geometry8.bin
+        mode: Triangles
+    tag: Geometry8
+  - components:
+      com.meta.components.Geometry:
+        data: binary/Geometry9.bin
+        mode: Triangles
+    tag: Geometry9
+  - components:
+      com.meta.components.Geometry:
+        data: binary/Geometry10.bin
+        mode: Triangles
+    tag: Geometry10
+  - components:
+      com.meta.components.Geometry:
+        data: binary/Geometry11.bin
+        mode: Triangles
+    tag: Geometry11
+  - components:
+      com.meta.components.Geometry:
+        data: binary/Geometry12.bin
+        mode: Triangles
+    tag: Geometry12
+  - components:
+      com.meta.components.Geometry:
+        data: binary/Geometry13.bin
+        mode: Triangles
+    tag: Geometry13
+  - components:
+      com.meta.components.Geometry:
+        data: binary/Geometry14.bin
+        mode: Triangles
+    tag: Geometry14
+  - components:
+      com.meta.components.Geometry:
+        data: binary/Geometry15.bin
+        mode: Triangles
+    tag: Geometry15
+  - components:
+      com.meta.components.Geometry:
+        data: binary/Geometry16.bin
+        mode: Triangles
+    tag: Geometry16
+  - components:
+      com.meta.components.Geometry:
+        data: binary/Geometry17.bin
+        mode: Triangles
+    tag: Geometry17
+  - components:
+      com.meta.components.Geometry:
+        data: binary/Geometry18.bin
+        mode: Triangles
+    tag: Geometry18
+  - components:
+      com.meta.components.Geometry:
+        data: binary/Geometry19.bin
+        mode: Triangles
+    tag: Geometry19
+  - components:
+      com.meta.components.Geometry:
+        data: binary/Geometry20.bin
+        mode: Triangles
+    tag: Geometry20
+  - components:
+      com.meta.components.Geometry:
+        data: binary/Geometry21.bin
+        mode: Triangles
+    tag: Geometry21
+  - components:
+      com.meta.components.Geometry:
+        data: binary/Geometry22.bin
+        mode: Triangles
+    tag: Geometry22
+  - components:
+      com.meta.components.Geometry:
+        data: binary/Geometry23.bin
+        mode: Triangles
+    tag: Geometry23
+  - components:
+      com.meta.components.Geometry:
+        data: binary/Geometry24.bin
+        mode: Triangles
+    tag: Geometry24
+  com.meta.models.Material:
+  - uri: docref:materials/V9  caution yellow.metaspatialmaterial
+    tag: V9  caution yellow
+  - uri: docref:materials/V9  recess.metaspatialmaterial
+    tag: V9  recess
+  - uri: docref:materials/V9  edge grey.metaspatialmaterial
+    tag: V9  edge grey
+  - uri: docref:materials/V9  dark gunmetal.metaspatialmaterial
+    tag: V9  dark gunmetal
+  - uri: docref:materials/V9  green function key.metaspatialmaterial
+    tag: V9  green function key
+  - uri: docref:materials/V9  military olive shell.metaspatialmaterial
+    tag: V9  military olive shell
+  - uri: docref:materials/V9  safety cover vermilion.metaspatialmaterial
+    tag: V9  safety cover vermilion
+  - uri: docref:materials/V9  seat ochre textile.metaspatialmaterial
+    tag: V9  seat ochre textile
+  - uri: docref:materials/V9  seat and grips.metaspatialmaterial
+    tag: V9  seat and grips
+  - uri: docref:materials/V9  soft cyan indicators.metaspatialmaterial
+    tag: V9  soft cyan indicators
+  - uri: docref:materials/V9  blue function key.metaspatialmaterial
+    tag: V9  blue function key
+  - uri: docref:materials/V11  Control legend.metaspatialmaterial
+    tag: V11  Control legend
+  - uri: docref:materials/V9  orange function key.metaspatialmaterial
+    tag: V9  orange function key
+  - uri: docref:materials/V9  warm white printing.metaspatialmaterial
+    tag: V9  warm white printing
+  - uri: docref:materials/V9  amber switch.metaspatialmaterial
+    tag: V9  amber switch
+  - uri: docref:materials/V9  recess shadow.metaspatialmaterial
+    tag: V9  recess shadow
+  - uri: docref:materials/V11  Inset blue grey.metaspatialmaterial
+    tag: V11  Inset blue grey
+  - uri: docref:materials/V9  ice blue fine trace.metaspatialmaterial
+    tag: V9  ice blue fine trace
+  - uri: docref:materials/V9  subdued secondary etch.metaspatialmaterial
+    tag: V9  subdued secondary etch
+  - uri: docref:materials/V9  switch recess.metaspatialmaterial
+    tag: V9  switch recess
+  - uri: docref:materials/V9  hinge metal.metaspatialmaterial
+    tag: V9  hinge metal
+  - uri: docref:materials/V9  reset cap.metaspatialmaterial
+    tag: V9  reset cap
+  - uri: docref:materials/V9  engraved label.metaspatialmaterial
+    tag: V9  engraved label
+  - uri: docref:materials/V9  teal device collar.metaspatialmaterial
+    tag: V9  teal device collar
+  - uri: docref:materials/V11  Lights button.metaspatialmaterial
+    tag: V11  Lights button
+  com.meta.models.Mesh:
+  - components:
+      com.meta.components.Mesh:
+        morphTargetNames: []
+        morphTargetWeights: []
+        primitives:
+        - ref:Primitive8
+        - ref:Primitive5
+        - ref:Primitive2
+        - ref:Primitive
+        - ref:Primitive9
+        - ref:Primitive6
+        - ref:Primitive10
+        - ref:Primitive4
+        - ref:Primitive7
+        - ref:Primitive11
+        - ref:Primitive12
+        - ref:Primitive3
+        - ref:Primitive13
+        - ref:Primitive14
+        - ref:Primitive15
+        - ref:Primitive1
+        - ref:Primitive16
+        - ref:Primitive17
+        - ref:Primitive19
+        - ref:Primitive18
+        - ref:Primitive20
+        - ref:Primitive21
+        - ref:Primitive22
+        - ref:Primitive23
+        - ref:Primitive24
+      com.meta.components.Name:
+        name: CockpitV11
+      com.meta.components.PointerNodeInverseComponent: {}
+    tag: CockpitV11
+  com.meta.models.Primitive:
+  - components:
+      com.meta.components.Primitive:
+        geometry: ref:Geometry9
+        material: ref:V9  seat and grips
+    tag: Primitive
+  - components:
+      com.meta.components.Primitive:
+        geometry: ref:Geometry20
+        material: ref:V9  switch recess
+    tag: Primitive1
+  - components:
+      com.meta.components.Primitive:
+        geometry: ref:Geometry8
+        material: ref:V9  seat ochre textile
+    tag: Primitive2
+  - components:
+      com.meta.components.Primitive:
+        geometry: ref:Geometry17
+        material: ref:V9  amber switch
+    tag: Primitive3
+  - components:
+      com.meta.components.Primitive:
+        geometry: ref:Geometry14
+        material: ref:V9  green function key
+    tag: Primitive4
+  - components:
+      com.meta.components.Primitive:
+        geometry: ref:Geometry7
+        material: ref:V9  military olive shell
+    tag: Primitive5
+  - components:
+      com.meta.components.Primitive:
+        geometry: ref:Geometry12
+        material: ref:V9  recess
+    tag: Primitive6
+  - components:
+      com.meta.components.Primitive:
+        geometry: ref:Geometry15
+        material: ref:V9  blue function key
+    tag: Primitive7
+  - components:
+      com.meta.components.Primitive:
+        geometry: ref:Geometry6
+        material: ref:V9  dark gunmetal
+    tag: Primitive8
+  - components:
+      com.meta.components.Primitive:
+        geometry: ref:Geometry10
+        material: ref:V9  edge grey
+    tag: Primitive9
+  - components:
+      com.meta.components.Primitive:
+        geometry: ref:Geometry13
+        material: ref:V9  soft cyan indicators
+    tag: Primitive10
+  - components:
+      com.meta.components.Primitive:
+        geometry: ref:Geometry4
+        material: ref:V9  orange function key
+    tag: Primitive11
+  - components:
+      com.meta.components.Primitive:
+        geometry: ref:Geometry16
+        material: ref:V9  warm white printing
+    tag: Primitive12
+  - components:
+      com.meta.components.Primitive:
+        geometry: ref:Geometry
+        material: ref:V9  recess shadow
+    tag: Primitive13
+  - components:
+      com.meta.components.Primitive:
+        geometry: ref:Geometry18
+        material: ref:V9  ice blue fine trace
+    tag: Primitive14
+  - components:
+      com.meta.components.Primitive:
+        geometry: ref:Geometry19
+        material: ref:V9  subdued secondary etch
+    tag: Primitive15
+  - components:
+      com.meta.components.Primitive:
+        geometry: ref:Geometry21
+        material: ref:V9  hinge metal
+    tag: Primitive16
+  - components:
+      com.meta.components.Primitive:
+        geometry: ref:Geometry2
+        material: ref:V9  caution yellow
+    tag: Primitive17
+  - components:
+      com.meta.components.Primitive:
+        geometry: ref:Geometry3
+        material: ref:V9  engraved label
+    tag: Primitive18
+  - components:
+      com.meta.components.Primitive:
+        geometry: ref:Geometry22
+        material: ref:V9  reset cap
+    tag: Primitive19
+  - components:
+      com.meta.components.Primitive:
+        geometry: ref:Geometry1
+        material: ref:V9  safety cover vermilion
+    tag: Primitive20
+  - components:
+      com.meta.components.Primitive:
+        geometry: ref:Geometry5
+        material: ref:V9  teal device collar
+    tag: Primitive21
+  - components:
+      com.meta.components.Primitive:
+        geometry: ref:Geometry11
+        material: ref:V11  Inset blue grey
+    tag: Primitive22
+  - components:
+      com.meta.components.Primitive:
+        geometry: ref:Geometry23
+        material: ref:V11  Lights button
+    tag: Primitive23
+  - components:
+      com.meta.components.Primitive:
+        geometry: ref:Geometry24
+        material: ref:V11  Control legend
+    tag: Primitive24
+metadata:
+  version: 1.35

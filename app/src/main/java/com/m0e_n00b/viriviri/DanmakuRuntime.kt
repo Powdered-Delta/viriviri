@@ -286,7 +286,9 @@ internal class DanmakuCanvasRuntime(
   private var lastSourceGeneration = source.generation
   private var lastPublicationRevision = source.publicationRevision
 
-  fun advance(positionMs: Long) {
+  private var nextSideParity = 0
+
+  fun advance(positionMs: Long, distributeScrollingLanes: Boolean = false) {
     val sourceGeneration = source.generation
     if (source.isClosed) {
       resetActive()
@@ -331,7 +333,7 @@ internal class DanmakuCanvasRuntime(
     while (bucket <= lastBucketIndex) {
       for (event in source.eventsInBucket(bucket)) {
         if (event.startMs in windowStart..nowMs && seenIds.putIfAbsent(event.id, event.startMs) == null) {
-          admit(event, nowMs)
+          admit(event, nowMs, distributeScrollingLanes)
         }
       }
       bucket++
@@ -347,12 +349,13 @@ internal class DanmakuCanvasRuntime(
     pool.addAll(active)
     active.clear()
     seenIds.clear()
+    nextSideParity = 0
     scrollingFreeAt.fill(0L)
     topFreeAt.fill(0L)
     bottomFreeAt.fill(0L)
   }
 
-  private fun admit(event: DanmakuEvent, nowMs: Long) {
+  private fun admit(event: DanmakuEvent, nowMs: Long, distributeScrollingLanes: Boolean) {
     if (config.weightThreshold > 0 &&
         event.weight != DanmakuEvent.WEIGHT_UNKNOWN &&
         event.weight < config.weightThreshold) {
@@ -361,7 +364,10 @@ internal class DanmakuCanvasRuntime(
     val duration =
         if (event.laneFamily == DanmakuLaneFamily.SCROLLING) config.scrollingDurationMs else config.fixedDurationMs
     val metrics = source.metricsFor(event)
-    val chosen = pickLane(event, nowMs, duration) ?: return
+    val chosen = pickLane(event, nowMs, distributeScrollingLanes) ?: return
+    if (distributeScrollingLanes && event.laneFamily == DanmakuLaneFamily.SCROLLING) {
+      nextSideParity = (chosen.second + 1) % 2
+    }
     // Lane stays occupied while the item crosses plus an entry gap so the next comment cannot spawn
     // on top of it (keeps scrolling lanes non-overlapping). Fixed lanes use their dwell duration.
     val entryGap = if (event.laneFamily == DanmakuLaneFamily.SCROLLING) config.scrollingDurationMs / 4L else 0L
@@ -382,13 +388,17 @@ internal class DanmakuCanvasRuntime(
   private fun pickLane(
       event: DanmakuEvent,
       nowMs: Long,
-      @Suppress("UNUSED_PARAMETER") durationMs: Long,
+      distributeScrollingLanes: Boolean,
   ): Pair<LongArray, Int>? {
     when (event.laneFamily) {
       DanmakuLaneFamily.SCROLLING -> {
         // A lane is free when its occupant has cleared the entry edge (empty lanes hold 0 and are
         // always eligible). The occupant sets freeAt with an entry gap already baked in.
-        val free = scrollingFreeAt.indexOfFirstOrNull { it <= nowMs }
+        // A sparse feed still uses both sides, and each side retains its own collision-free rows.
+        val preferred = if (distributeScrollingLanes) {
+          scrollingFreeAt.indices.firstOrNull { it % 2 == nextSideParity && scrollingFreeAt[it] <= nowMs }
+        } else null
+        val free = preferred ?: scrollingFreeAt.indexOfFirstOrNull { it <= nowMs }
         if (free != null) return scrollingFreeAt to free
         return if (config.rejectWhenNoFreeLane) null
         else leastBusy(scrollingFreeAt).takeIf { it >= 0 }?.let { scrollingFreeAt to it }

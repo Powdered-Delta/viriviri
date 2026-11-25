@@ -10,6 +10,8 @@ package com.m0e_n00b.viriviri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 
 class MoviePanel : ComponentActivity() {
   override fun onCreate(savedInstanceBundle: Bundle?) {
@@ -17,6 +19,9 @@ class MoviePanel : ComponentActivity() {
     // UX: the original angled left panel owns Detail and its comment drawer.
     // The host passes its state explicitly; the panel itself must not reach for the singleton.
     setContent {
+      val environment by immersiveEnvironmentUi.collectAsState()
+      if (environment.environment == ImmersiveEnvironment.COCKPIT) return@setContent
+
       ImmersiveLeftPanel(appState = ViriViriApplication.appState,
           onOpenEngagement = { identity, mode ->
             com.meta.spatial.toolkit.SpatialActivityManager.executeOnVrActivity<SpatialVideoSampleActivity> {

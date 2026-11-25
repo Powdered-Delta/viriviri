@@ -576,6 +576,21 @@ class ViriViriAppState internal constructor(
         }
   }
 
+  /** The cockpit center list may coexist with the right-hand comment session. */
+  internal fun openCockpitVideoList() {
+    closeUserProfile()
+    closeAccountWorkspace()
+    val current = mutableState.value
+    if (!current.engagementOpen) inputController.hide()
+    mutableState.value = current.copy(
+        destination = ViriViriDestination.RECOMMENDATIONS,
+        error = null,
+        profilePlaybackReturn = false,
+        profileReturnCreator = null,
+        searchWorkspace = current.searchWorkspace.copy(route = SearchWorkspaceRoute.RECOMMENDATIONS),
+    )
+  }
+
   fun openRecommendationList() {
     hideEngagement()
     closeUserProfile()

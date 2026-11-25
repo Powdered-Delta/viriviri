@@ -4,12 +4,11 @@ import android.graphics.Paint
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -17,103 +16,112 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import com.m0e_n00b.spatialworkbench.core.DanmakuLaneFamily
 import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
 
-/**
- * Overlay-only render cadence (ms).
- *
- * Lane counts and durations are deliberately NOT declared here: the renderer reads them from the
- * canvas runtime's [DanmakuRenderConfig]. Keeping a second copy in the overlay let the renderer
- * silently diverge from the scheduler that admitted items into those lanes.
- */
 private const val DANMAKU_FRAME_INTERVAL_MS = 33L
 
 @Composable
 internal fun StageBackdrop(alpha: Float = WorkbenchLayoutConfig.DEFAULT.stageBackdropAlpha) {
-  Canvas(modifier = Modifier.fillMaxSize()) {
-    drawRect(Color.Black.copy(alpha = alpha))
-  }
+  Canvas(modifier = Modifier.fillMaxSize()) { drawRect(Color.Black.copy(alpha = alpha)) }
 }
 
-/**
- * Everything the overlay needs from its host.
- *
- * It used to read `ViriViriApplication.appState` directly — both the selected video and, inside a
- * polling loop, `playerSession.player`. That made it impossible to render without the app singleton
- * (and therefore impossible to preview, test, or re-host), so the three facts it actually depends on
- * are now parameters. The function types are deliberate: the overlay needs the *current* clock value
- * each frame, not a snapshot taken at composition.
- */
+/** Request-bound source and time information owned by the playback host. */
 internal data class DanmakuOverlayProps(
-    /** Only an applied source request supplies a timeline; null loads and draws nothing. */
     val playbackRequest: ContentPlaybackRequest?,
-    /** A stale request cannot create or rebind the current shared stream. */
     val streamSourceFor: (ContentPlaybackRequest) -> DanmakuStreamSource?,
-    /** Playback position in ms, read once per frame. */
     val playerPositionMs: () -> Long,
-    /** Whether playback is running, which selects the frame cadence. */
     val isPlaying: () -> Boolean,
 )
 
 @Composable
-internal fun DanmakuOverlay(props: DanmakuOverlayProps, visible: Boolean = true) {
-  // An applied request changes on media/part/retry/quality commits, not on each lambda allocation.
-  // Reset the frame clock as well as the canvas: the previous video's position is not this timeline.
-  var frameTick by remember(props.playbackRequest) { mutableLongStateOf(props.playerPositionMs()) }
+internal fun DanmakuOverlay(
+    props: DanmakuOverlayProps,
+    visible: Boolean = true,
+    cockpitFrames: CockpitDanmakuFrames? = null,
+) {
+  val frames = cockpitFrames ?: remember { CockpitDanmakuFrames() }
+  val request = props.playbackRequest
+  val owner = remember(frames, request) { Any() }
   val currentProps by rememberUpdatedState(props)
-  LaunchedEffect(props.playbackRequest) {
-    if (props.playbackRequest == null) return@LaunchedEffect
-    while (true) {
-      frameTick = currentProps.playerPositionMs()
-      // UX: danmaku uses a bounded animation cadence; video playback remains on Media3's clock.
+  val currentVisible by rememberUpdatedState(visible)
+  DisposableEffect(frames, owner) {
+    frames.attach(owner)
+    onDispose { frames.detach(owner) }
+  }
+  LaunchedEffect(frames, owner) {
+    val source = request?.let(currentProps.streamSourceFor) ?: return@LaunchedEffect
+    val runtime = DanmakuCanvasRuntime(source)
+    while (frames.owns(owner)) {
+      if (currentVisible) {
+        val position = currentProps.playerPositionMs().coerceAtLeast(0L)
+        runtime.advance(position, distributeScrollingLanes = frames.sideRailsEnabled)
+        // The canvas runtime recycles active entries after retirement; readers need a stable frame.
+        frames.publish(owner, DanmakuFrame(position, runtime.config, runtime.active.map { item ->
+          DanmakuFrameItem(item.event.text, item.metrics, item.lane, item.family, item.startTickMs)
+        }))
+      } else {
+        frames.publish(owner, null)
+      }
       delay(if (currentProps.isPlaying()) DANMAKU_FRAME_INTERVAL_MS else 100L)
     }
   }
-  val runtime = remember(props.playbackRequest) {
-    val request = props.playbackRequest ?: return@remember null
-    val source = props.streamSourceFor(request) ?: return@remember null
-    DanmakuCanvasRuntime(source)
-  }
-  val fillPaint = remember { Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = DANMAKU_TEXT_SIZE_PX } }
-  val outlinePaint = remember {
-    Paint(Paint.ANTI_ALIAS_FLAG).apply {
-      textSize = DANMAKU_TEXT_SIZE_PX
-      style = Paint.Style.STROKE
-      strokeWidth = DANMAKU_OUTLINE_WIDTH_PX
-      color = android.graphics.Color.BLACK
-    }
-  }
+  DanmakuFrameCanvas(
+      side = null,
+      sideRailsEnabled = { frames.sideRailsEnabled },
+      frame = { if (visible) frames.forStage(owner) else null },
+  )
+}
+
+@Composable
+internal fun DanmakuFrameCanvas(
+    side: CockpitDanmakuSide?,
+    sideRailsEnabled: () -> Boolean,
+    frame: () -> DanmakuFrame?,
+) {
+  val fillPaint = remember { Paint(Paint.ANTI_ALIAS_FLAG) }
+  val outlinePaint = remember { Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE } }
   val fontMetrics = remember { Paint.FontMetrics() }
-  Canvas(modifier = Modifier.fillMaxSize()) {
-    if (!visible) return@Canvas
-    val activeRuntime = runtime ?: return@Canvas
-    activeRuntime.advance(frameTick)
-    // UX: lane counts and durations come from the runtime's [DanmakuRenderConfig] instead of
-    // overlay-local copies, so the renderer cannot drift from the scheduler that placed these
-    // items into their lanes.
-    val config = activeRuntime.config
-    val drawableHeight = size.height * config.showArea
+  Canvas(Modifier.fillMaxSize()) {
+    val currentFrame = frame() ?: return@Canvas
+    val config = currentFrame.config
+    val renderConfig = if (side == null) config else {
+      config.copy(scrollingLaneCount = (config.scrollingLaneCount + 1) / 2)
+    }
+    val drawableHeight = size.height * renderConfig.showArea
     if (drawableHeight <= 0f) return@Canvas
+    val routeToSides = sideRailsEnabled()
+    val glyphScale = if (side == null) 1f else minOf(size.width / 960f, size.height / 540f)
     clipRect(bottom = drawableHeight) {
       drawIntoCanvas { canvas ->
-        for (item in activeRuntime.active) {
-          val duration =
-              if (item.family == DanmakuLaneFamily.SCROLLING) config.scrollingDurationMs
-              else config.fixedDurationMs
+        for (item in currentFrame.items) {
+          if (!danmakuBelongsToOutput(item.family, item.lane, routeToSides, side)) continue
+          val scrolling = item.family == DanmakuLaneFamily.SCROLLING
+          val duration = if (scrolling) config.scrollingDurationMs else config.fixedDurationMs
+          val progress = (currentFrame.positionMs - item.startTickMs).coerceIn(0L, duration).toFloat() / duration
           val metrics = item.metrics
-          fillPaint.textSize = DANMAKU_TEXT_SIZE_PX * metrics.fontScale
-          outlinePaint.textSize = DANMAKU_TEXT_SIZE_PX * metrics.fontScale
-          outlinePaint.strokeWidth = metrics.outlineWidthPx
+          fillPaint.textSize = DANMAKU_TEXT_SIZE_PX * metrics.fontScale * glyphScale
+          outlinePaint.textSize = fillPaint.textSize
+          outlinePaint.strokeWidth = metrics.outlineWidthPx * glyphScale
           fillPaint.color = metrics.textColorArgb
-          val elapsed = (frameTick - item.startTickMs).coerceIn(0L, duration).toFloat() / duration
-          val x = when (item.family) {
-            DanmakuLaneFamily.SCROLLING -> size.width - elapsed * (size.width + metrics.textWidthPx)
-            DanmakuLaneFamily.TOP_FIXED, DanmakuLaneFamily.BOTTOM_FIXED -> (size.width - metrics.textWidthPx) / 2f
+          outlinePaint.color = android.graphics.Color.BLACK
+          if (side != null) {
+            // Bring each phrase in gently and let it fade before reaching the far edge.
+            val opacity = minOf(1f, progress / .13f, (1f - progress) / .25f)
+            fillPaint.alpha = (fillPaint.alpha * opacity).roundToInt()
+            outlinePaint.alpha = (outlinePaint.alpha * opacity).roundToInt()
           }
+          val textWidth = metrics.textWidthPx * glyphScale
+          val x = if (scrolling) {
+            scrollingDanmakuX(size.width, textWidth, progress, side)
+          } else {
+            (size.width - textWidth) / 2f
+          }
+          val lane = if (side == null) item.lane else item.lane / 2
           fillPaint.getFontMetrics(fontMetrics)
-          val baseline = danmakuBaseline(item.family, item.lane, config, size.height,
-              fontMetrics.top, fontMetrics.bottom, metrics.outlineWidthPx)
-          canvas.nativeCanvas.drawText(item.event.text, x, baseline, outlinePaint)
-          canvas.nativeCanvas.drawText(item.event.text, x, baseline, fillPaint)
+          val baseline = danmakuBaseline(item.family, lane, renderConfig, size.height,
+              fontMetrics.top, fontMetrics.bottom, outlinePaint.strokeWidth)
+          canvas.nativeCanvas.drawText(item.text, x, baseline, outlinePaint)
+          canvas.nativeCanvas.drawText(item.text, x, baseline, fillPaint)
         }
       }
     }

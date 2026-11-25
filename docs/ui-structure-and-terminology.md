@@ -95,6 +95,18 @@ ViriViriApplication
 graph TD
     Scene["Scene 根<br/>(Meta Spatial Editor 导出的 GLXF)"]
     Scene --> MediaRoom["MediaRoom<br/>环境 GLXF"]
+    Scene --> Cockpit["CockpitV11<br/>静态驾驶舱 · NoCollision"]
+    Scene --> CockpitHeader["CockpitHeaderAnchor"] --> CockpitNav["mr_panel（驾驶舱）"]
+    Scene --> CockpitBrowse["CockpitBrowseAnchor"] --> CockpitCenter["center_content_panel（驾驶舱）"]
+    Scene --> CockpitDock["CockpitDockAnchor"] --> Dock["cockpit_dock"]
+    CockpitDock --> CockpitTransport["controls_id（驾驶舱）"]
+    Scene --> CockpitDetails["CockpitDetailsAnchor"] --> Detail["cockpit_details"]
+    Scene --> CockpitRight["CockpitRightAnchor"] --> Right["cockpit_right"]
+    Right --> CockpitViewer["image_viewer_panel（驾驶舱）"]
+    Scene --> CockpitLeftDanmaku["CockpitLeftDanmakuAnchor"] --> LeftDanmaku["cockpit_left_danmaku"]
+    Scene --> CockpitRightDanmaku["CockpitRightDanmakuAnchor"] --> RightDanmaku["cockpit_right_danmaku"]
+    Scene --> CockpitControl["CockpitControlAnchor"] --> Console["cockpit_console_controls"]
+    ViewPose["头部视野"] --> Visor["cockpit_helmet_hud"]
     Scene --> CenterAuthored["WorkbenchCenterContent<br/>scene 节点 → panel @id/center_content_panel"]
     Scene --> OuterDismiss["WorkbenchOuterDismiss<br/>运行时 Visible(false) + 不可命中（惰性节点，见 2.3）"]
 
@@ -120,6 +132,11 @@ graph TD
         WristPanel["wrist_debug_panel<br/>WristAttached 左手"]
     end
 ```
+
+[实现] 驾驶舱的固定点由 Spatial Editor 导出，只有切入驾驶舱时才重挂已有导航与中心面板。
+幕布、抓手、舞台字幕和固定弹幕仍走原舞台变换。驾驶舱模式限制抓手平移及舞台尺寸和曲率，
+切回观影室或透视恢复原舞台姿态和调节参数。幕布在舱内仍可调为平面。
+头盔刻线由 `CockpitHelmetHudSystem` 逐帧使用跟踪姿态放置，属于视野内装饰。
 
 ### 2.2 深度与姿态（stage-local 坐标，单位：米）
 
@@ -277,6 +294,17 @@ app/scenes/Composition/Main.scene
 | `danmaku_overlay_panel` | Danmaku overlay | `ComposeViewPanelRegistration` | `DanmakuOverlay` | `PlaybackStageGeometry.viewport`，完整 viewport，不跟视频比例变化 | 固定 1280×720 dp @160，保留 UI 资源 |
 | `grab_bar_panel` | Grab bar | `LayoutXMLPanelRegistration`(`layout/grab_bar.xml`) | 图标 + 文案 | `GRAB_BAR_WIDTH_METERS` × `GRAB_BAR_HEIGHT_METERS` | 512 × 56 @600 |
 | `wrist_debug_panel` | Wrist debug（仅 DEBUG） | `LayoutXMLPanelRegistration` | 版本号文本 | `WRIST_DEBUG_PANEL_*` | 224 × 80 @1600 |
+
+驾驶舱新增 Spatial 面板。每项都没有视频 surface，视频仍由舞台持有。
+
+| 面板 | 归属与显隐 | 输入与深度 |
+| --- | --- | --- |
+| `cockpit_dock` | 宿主按环境显隐，固定在幕布下方 | 空间面板命中，只发出 Dock 动作 |
+| `cockpit_details` | 宿主按详情选择显隐，舱前左侧 | 独立命中，关闭时无命中 |
+| `cockpit_right` | 宿主按播放列表或评论显隐，舱前右侧 | 两个内容共用一块面板。图片查看器在评论屏前 |
+| `cockpit_console_controls` | 随驾驶舱显隐，固定于左侧台内缘 | 命中复位与灯光，关灯时有定位提示 |
+| `cockpit_left_danmaku`、`cockpit_right_danmaku` | 舱体两侧，由同一幕布弹幕调度器输出 | 无命中，远端在舱前。对应信息面板可见时暂停该侧显示 |
+| `cockpit_helmet_hud` | `CockpitHelmetHudSystem` 管理视野相对姿态 | 无命中，位于视觉外围 |
 
 ### 3.2 工作台模块 → 实体 → 槽位
 
@@ -743,6 +771,16 @@ GlobalNavigation（Compose，MRPanel 宿主）
 
 > 路由导航**不在**这里：分类 tab / 搜索栏 / 返回属于中心工作区头部。
 
+### 5.1.1 驾驶舱 Dock、灯光与弹幕
+
+[实现] `ImmersiveEnvironment` 切换透视、观影室和驾驶舱。观影室与驾驶舱共用独立灯光状态，
+亮度只作用于环境，保留界面配色与视频亮度。驾驶舱上方继续使用 `mr_panel`，下方
+`cockpit_dock` 使用线框图标和交互反馈动效。视频列表进入中心工作区，详情占左栏，播放控制使用
+原 `controls_id`，展开在 Dock 下方。播放列表与评论在同一右栏内互切。视频列表、详情和播放控制各自独立。
+
+[实现] 驾驶舱普通滚动弹幕由 `CockpitDanmakuFrames` 分到左右侧面，
+沿真实深度由近及远。退出驾驶舱时普通滚动弹幕返回舞台。顶部和底部固定弹幕始终由舞台绘制。
+
 ### 5.2 `video_selector_panel` — 左 Detail rail
 
 ```text
@@ -1178,6 +1216,9 @@ PancakeActivity → PancakeScreen（MaterialTheme）
 | 面板 / Panel | Meta Spatial SDK `Panel` + `PanelRegistration` | 实现 |
 | 面板外壳 / Panel shell | `SpatialPanelShell` / `WorkbenchPanelShell` | 实现 |
 | 轨道 / rail | 左右两条 45° 侧翼面板（Detail / Context） | 实现 |
+
+- [实现] 驾驶舱模式和独立灯光由 `ImmersiveEnvironmentUi` 表示。
+  `CockpitDockAction` 代表五个内容入口。播放列表和评论共享 `cockpit_right` 的一个显示位置。
 
 ### 6.2 空间与实体
 

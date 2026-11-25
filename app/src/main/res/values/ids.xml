@@ -16,4 +16,11 @@
   <item type="id" name="workbench_root" />
   <item type="id" name="image_viewer_panel" />
     <item name="immersive_playback_tools" type="id" />
+  <item type="id" name="cockpit_dock" />
+  <item type="id" name="cockpit_details" />
+  <item type="id" name="cockpit_right" />
+  <item type="id" name="cockpit_left_danmaku" />
+  <item type="id" name="cockpit_right_danmaku" />
+  <item type="id" name="cockpit_helmet_hud" />
+  <item type="id" name="cockpit_console_controls" />
 </resources>
