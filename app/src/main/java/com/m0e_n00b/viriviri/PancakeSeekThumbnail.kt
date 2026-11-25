@@ -6,21 +6,21 @@ import android.net.Uri
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.MaterialTheme
 import androidx.compose.material.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.m0e_n00b.spatialworkbench.compose.LocalWorkbenchTheme
+import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.withContext
-import java.io.IOException
 
 // Serialize native decoder calls, including when a drag ends while a network read is in flight.
 private val thumbnailDispatcher = Dispatchers.IO.limitedParallelism(1)
@@ -75,12 +75,12 @@ internal fun PancakeSeekThumbnail(
     val width = minOf(128.dp, maxWidth)
     val fraction = position.toFloat() / duration.coerceAtLeast(1)
     val x = (maxWidth * fraction - width / 2).coerceIn(0.dp, maxWidth - width)
-    Column(Modifier.offset(x = x).width(width).clip(RoundedCornerShape(6.dp))
-        .background(Color.Black.copy(alpha = .88f)), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(Modifier.offset(x = x).width(width).clip(MaterialTheme.shapes.small)
+        .background(LocalWorkbenchTheme.current.mediaBadgeSurface), horizontalAlignment = Alignment.CenterHorizontally) {
       (storyboardFrame ?: thumbnail?.second)?.let {
         Image(it.asImageBitmap(), null, Modifier.fillMaxWidth().height(72.dp), contentScale = ContentScale.Fit)
       }
-      Text(formatTransportTimecode(position), color = Color.White)
+      Text(formatTransportTimecode(position), color = LocalWorkbenchTheme.current.mediaForeground)
     }
   }
 }

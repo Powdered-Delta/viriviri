@@ -5,7 +5,6 @@ import android.os.Bundle
 import android.view.InputDevice
 import android.view.MotionEvent
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -17,26 +16,26 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.MaterialTheme
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.darkColors
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.m0e_n00b.spatialworkbench.compose.LocalWorkbenchTheme
 
 class PancakeActivity : ComponentActivity() {
   internal var seekStickInput: ((horizontal: Int, vertical: Int) -> Unit)? = null
@@ -73,6 +72,21 @@ class PancakeActivity : ComponentActivity() {
     ViriViriApplication.appState.restorePancakeBrowseRoute()
   }
 
+  override fun onResume() {
+    super.onResume()
+    ViriViriApplication.playbackLifecycle.show(this, PlaybackHostMode.PANEL)
+  }
+
+  override fun onStop() {
+    super.onStop()
+    ViriViriApplication.playbackLifecycle.stopped(this)
+  }
+
+  override fun onDestroy() {
+    super.onDestroy()
+    ViriViriApplication.playbackLifecycle.destroyed(this)
+  }
+
   override fun onPause() {
     ViriViriApplication.appState.localWatchHistory.save()
     ViriViriApplication.appState.imageViewer.pauseHost(this)
@@ -82,19 +96,18 @@ class PancakeActivity : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     setTheme(R.style.PanelAppThemeTransparent)
-    setContent {
-      MaterialTheme(colors = darkColors(primary = Color(0xFF82AAFF), secondary = Color(0xFFFFD666), surface = Color(0xFF1C2028))) {
-        PancakeScreen(ViriViriApplication.appState) {
-          ViriViriApplication.appState.playerSession.beginOutputHandoff(to2d = false)
-          startActivity(
-              Intent(this, SpatialVideoSampleActivity::class.java).apply {
-                action = Intent.ACTION_MAIN
-                putExtra(SpatialVideoSampleActivity.EXTRA_REATTACH_IMMERSIVE_OUTPUT, true)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-              }
-          )
-          finishAndRemoveTask()
-        }
+    setThemedContent {
+      PancakeScreen(ViriViriApplication.appState) {
+        if (!ViriViriApplication.playbackLifecycle.handoff(this, PlaybackHostMode.IMMERSIVE)) return@PancakeScreen
+        ViriViriApplication.appState.playerSession.beginOutputHandoff(to2d = false)
+        startActivity(
+            Intent(this, SpatialVideoSampleActivity::class.java).apply {
+              action = Intent.ACTION_MAIN
+              putExtra(SpatialVideoSampleActivity.EXTRA_REATTACH_IMMERSIVE_OUTPUT, true)
+              addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+        )
+        finishAndRemoveTask()
       }
     }
   }
@@ -118,7 +131,7 @@ private fun PancakeScreen(appState: ViriViriAppState, onReturnToImmersive: () ->
   }
   val viewerVisible = !miniPlayer && state.destination == ViriViriDestination.VIEWER
   val fullscreenVisible = fullscreen && viewerVisible
-  val listHeader = !viewerVisible && !state.accountOpen && !state.profileOpen && !state.engagementOpen &&
+  val listHeader = !viewerVisible && !state.accountOpen && !state.profileOpen && !state.guestProfileOpen && !state.settingsOpen && !state.engagementOpen &&
       state.searchWorkspace.route in listOf(SearchWorkspaceRoute.RECOMMENDATIONS, SearchWorkspaceRoute.SEARCH_RESULTS, SearchWorkspaceRoute.SEARCH_EMPTY)
   val searchRoute = state.searchWorkspace.route
   val account = appState.accountController?.state?.collectAsState()?.value?.account
@@ -143,12 +156,12 @@ private fun PancakeScreen(appState: ViriViriAppState, onReturnToImmersive: () ->
     val dockAccountKeyboard = state.accountOpen && state.inputUi.visible
     val accountKeyboardHeight = minOf(320.dp, maxHeight * 0.42f)
     Column(
-        modifier = Modifier.fillMaxSize().background(if (fullscreenVisible) Color.Black else Color(0xFF102025))
-            .padding(if (fullscreenVisible) 0.dp else 20.dp)
+        modifier = Modifier.fillMaxSize().background(if (fullscreenVisible) LocalWorkbenchTheme.current.mediaBackground else LocalWorkbenchTheme.current.panel.background)
+            .padding(if (viewerVisible && !fullscreenVisible) LocalWorkbenchTheme.current.pageInset else 0.dp)
             .then(if (state.accountOpen) Modifier.imePadding() else Modifier),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(LocalWorkbenchTheme.current.pageSpacing),
     ) {
-      if (!historyVisible && !viewerVisible && !listHeader && !state.profileOpen && !state.accountOpen) Row(
+      if (!historyVisible && !viewerVisible && !listHeader && !state.profileOpen && !state.accountOpen && !state.guestProfileOpen && !state.settingsOpen) Row(
           modifier = Modifier.fillMaxWidth(),
           horizontalArrangement = Arrangement.End,
           verticalAlignment = Alignment.CenterVertically,
@@ -198,13 +211,13 @@ private fun PancakeScreen(appState: ViriViriAppState, onReturnToImmersive: () ->
             miniPlayer = false
           }
         })
-        if (miniPlayer && state.selected != null && !state.accountOpen && !state.profileOpen && !state.inputUi.visible) {
+        if (miniPlayer && state.selected != null && !state.accountOpen && !state.profileOpen && !state.guestProfileOpen && !state.settingsOpen && !state.inputUi.visible) {
           androidx.compose.material.Surface(
               modifier = Modifier.align(Alignment.BottomEnd).width(250.dp).clickable(
                   interactionSource = androidx.compose.runtime.remember { MutableInteractionSource() },
                   indication = null,
               ) {},
-              color = Color(0xFF1C2028),
+              color = LocalWorkbenchTheme.current.panel.surface,
           ) {
             Column {
               PlayerOutput(appState.playerSession, Modifier.fillMaxWidth().height(140.dp), state.playbackDisplayRatio)
@@ -222,8 +235,7 @@ private fun PancakeScreen(appState: ViriViriAppState, onReturnToImmersive: () ->
           }
         }
         if (viewer.source != null) {
-          Box(Modifier.fillMaxSize().background(com.m0e_n00b.spatialworkbench.compose.WorkbenchPanelStyle.fromPalette(
-              com.m0e_n00b.spatialworkbench.core.CinemaPalette.DARK).surfaceStrong.copy(alpha = 0.8f))
+          Box(Modifier.fillMaxSize().background(LocalWorkbenchTheme.current.overlayScrim)
               .clickable(interactionSource = androidx.compose.runtime.remember { MutableInteractionSource() }, indication = null) {},
               contentAlignment = Alignment.Center) {
             ImageViewerPanel(appState.imageViewer, onShare = { intent ->
@@ -234,7 +246,7 @@ private fun PancakeScreen(appState: ViriViriAppState, onReturnToImmersive: () ->
         }
         if (state.inputUi.visible && !dockAccountKeyboard) {
           Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(keyboardHeightLimit)
-              .background(Color(0xFF1C2028))) {
+              .background(LocalWorkbenchTheme.current.panel.surface)) {
             AppInputConsole(appState.inputController)
           }
         }
@@ -245,5 +257,8 @@ private fun PancakeScreen(appState: ViriViriAppState, onReturnToImmersive: () ->
         }
       }
     }
+    AppMessageOverlay(appState, PlaybackHostMode.PANEL,
+        Modifier.align(if (state.inputUi.visible) Alignment.TopCenter else Alignment.BottomCenter)
+            .padding(LocalWorkbenchTheme.current.pageInset).widthIn(max = 480.dp))
   }
 }

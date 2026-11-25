@@ -1,5 +1,7 @@
 package com.m0e_n00b.viriviri
 
+import androidx.compose.foundation.selection.selectableGroup
+import com.m0e_n00b.spatialworkbench.compose.WorkbenchSelectionTab
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
@@ -14,11 +16,13 @@ import androidx.compose.material.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.m0e_n00b.spatialworkbench.compose.LocalWorkbenchTheme
 import com.m0e_n00b.spatialworkbench.compose.WorkbenchPanelStyle
 
 private val visibleSearchCategories = SearchCategory.entries - setOf(SearchCategory.LIVE, SearchCategory.ARTICLE)
@@ -26,14 +30,18 @@ private val visibleSearchCategories = SearchCategory.entries - setOf(SearchCateg
 @Composable
 internal fun SearchCategoryTabs(app: ViriViriAppState, selected: SearchCategory, style: WorkbenchPanelStyle) {
   val results by app.categoryResults.collectAsState()
-  ScrollableTabRow(selectedTabIndex = visibleSearchCategories.indexOf(selected).coerceAtLeast(0), edgePadding = 0.dp,
-      backgroundColor = style.surface, contentColor = style.accent) {
+  val tokens = LocalWorkbenchTheme.current
+  Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup()
+      .padding(horizontal = tokens.cardDetailSpacing),
+      horizontalArrangement = Arrangement.spacedBy(tokens.cardDetailSpacing)) {
     visibleSearchCategories.forEach { category ->
       val count = results.counts[category]?.let { if (it > 99) "99+" else it.toString() }
-      Tab(selected = category == selected, onClick = { if (category != selected) app.selectSearchCategory(category) },
-          modifier = Modifier.height(44.dp)) {
-        Text(listOfNotNull(category.label, count).joinToString(" "), color = if (category == selected) style.accent else style.text)
-      }
+      WorkbenchSelectionTab(
+          label = listOfNotNull(category.label, count).joinToString(" "),
+          selected = category == selected,
+          onClick = { if (category != selected) app.selectSearchCategory(category) },
+          style = style,
+      )
     }
   }
 }
@@ -110,7 +118,7 @@ private fun CategorySearchRow(app: ViriViriAppState, item: CategorySearchItem, s
   var linkError by remember(item) { mutableStateOf(false) }
   val thumbnails by app.thumbnailStates.collectAsState()
   val image = thumbnails[normalizedThumbnailUrl(item.cover)]
-  Surface(color = style.surface, modifier = Modifier.fillMaxWidth().clickable {
+  Surface(color = style.surface, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth().clickable {
     val uid = item.creatorUid
     val link = item.link
     if (uid != null) {
@@ -126,10 +134,11 @@ private fun CategorySearchRow(app: ViriViriAppState, item: CategorySearchItem, s
       }
     }
   }) {
-    Row(Modifier.padding(10.dp).heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    val tokens = LocalWorkbenchTheme.current
+    Row(Modifier.padding(tokens.cardInset).heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(tokens.cardSpacing)) {
       if (image is ThumbnailState.Ready) {
-        Image(image.bitmap.asImageBitmap(), null, Modifier.size(92.dp, 56.dp), contentScale = ContentScale.Crop)
+        Image(image.bitmap.asImageBitmap(), null, Modifier.size(92.dp, 56.dp).clip(MaterialTheme.shapes.small), contentScale = ContentScale.Crop)
       }
       Column(Modifier.weight(1f)) {
         Text(item.title, maxLines = 2, overflow = TextOverflow.Ellipsis, color = style.text)

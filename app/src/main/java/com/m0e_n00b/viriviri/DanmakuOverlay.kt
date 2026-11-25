@@ -15,6 +15,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
+import com.m0e_n00b.spatialworkbench.compose.LocalWorkbenchTheme
 import com.m0e_n00b.spatialworkbench.core.DanmakuLaneFamily
 import kotlinx.coroutines.delay
 
@@ -29,8 +30,9 @@ private const val DANMAKU_FRAME_INTERVAL_MS = 33L
 
 @Composable
 internal fun StageBackdrop(alpha: Float = WorkbenchLayoutConfig.DEFAULT.stageBackdropAlpha) {
+  val background = LocalWorkbenchTheme.current.mediaBackground
   Canvas(modifier = Modifier.fillMaxSize()) {
-    drawRect(Color.Black.copy(alpha = alpha))
+    drawRect(background.copy(alpha = alpha))
   }
 }
 

@@ -1,6 +1,5 @@
 package com.m0e_n00b.spatialworkbench.compose
 
-import android.view.WindowManager
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -31,7 +30,6 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
-import androidx.compose.ui.window.PopupProperties
 import kotlinx.coroutines.delay
 
 /** Shared icon-only action for 2D and Spatial Compose panels. */
@@ -41,7 +39,7 @@ fun WorkbenchIconButton(
     label: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    style: WorkbenchPanelStyle = DefaultWorkbenchPanelStyle,
+    style: WorkbenchPanelStyle = LocalWorkbenchTheme.current.panel,
     enabled: Boolean = true,
     busy: Boolean = false,
     selected: Boolean = false,
@@ -61,7 +59,7 @@ fun WorkbenchIconButton(
         },
     ) {
       if (busy) CircularProgressIndicator(Modifier.size(20.dp), color = style.accent, strokeWidth = 2.dp)
-      else Icon(icon, contentDescription = null, tint = if (enabled) tint else style.secondaryText,
+      else Icon(icon, contentDescription = null, tint = if (enabled) tint else tint.copy(alpha = LocalWorkbenchTheme.current.disabledOpacity),
           modifier = Modifier.size(24.dp))
     }
   }
@@ -86,7 +84,8 @@ fun WorkbenchIconHint(
       visible = true
     }
   }
-  val gap = with(LocalDensity.current) { 8.dp.roundToPx() }
+  val tokens = LocalWorkbenchTheme.current
+  val gap = with(LocalDensity.current) { tokens.tooltipGap.roundToPx() }
   val position = remember(gap) {
     object : PopupPositionProvider {
       override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize,
@@ -112,13 +111,10 @@ fun WorkbenchIconHint(
   Box(if (enabled) Modifier.hoverable(source) else Modifier) {
     content()
     if (requested && visible) {
-      val style = DefaultWorkbenchPanelStyle
-      Popup(popupPositionProvider = position, properties = PopupProperties(
-          flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
-          dismissOnBackPress = false, dismissOnClickOutside = false,
-      )) {
-        Surface(color = style.surfaceStrong, shape = MaterialTheme.shapes.small, elevation = 4.dp) {
-          Text(label, color = style.text, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+      val style = tokens.panel
+      Popup(popupPositionProvider = position, properties = LocalWorkbenchTooltipProperties.current) {
+        Surface(color = style.surfaceStrong, shape = MaterialTheme.shapes.small, elevation = tokens.tooltipElevation) {
+          Text(label, color = style.text, modifier = Modifier.padding(horizontal = tokens.tooltipHorizontalInset, vertical = tokens.tooltipVerticalInset),
               style = MaterialTheme.typography.caption)
         }
       }

@@ -4,7 +4,6 @@ import android.content.Context
 import android.os.SystemClock
 import android.webkit.CookieManager
 import kotlinx.coroutines.*
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
@@ -21,6 +20,9 @@ internal data class AccountUiState(
     val message: String? = null,
     val smsWaitSeconds: Int = 0,
     val hasSession: Boolean = false,
+    val guestMode: Boolean = false,
+    val restoring: Boolean = false,
+    val restoreError: String? = null,
     val riskPhone: String? = null,
 )
 
@@ -30,7 +32,12 @@ internal class BilibiliAccountController(context: Context, private val onSession
   private val vault = BilibiliSessionVault(context.applicationContext)
   private val identity by lazy { BilibiliAppIdentity(context.applicationContext) }
   private val io = Dispatchers.IO.limitedParallelism(1)
-  private val mutableState = MutableStateFlow(AccountUiState())
+  private val preferences = context.getSharedPreferences("account_mode", Context.MODE_PRIVATE)
+  private val mutableState = MutableStateFlow(AccountUiState(guestMode = preferences.getBoolean("guest", false)))
+  private var verifiedAccount: BilibiliAccount? = null
+  private var restoreJob: Job? = null
+  private var restoreGeneration = 0L
+  private var committing = false
   val state = mutableState.asStateFlow()
   @Volatile private var session = BilibiliCookies()
   private var attempt: BilibiliLoginApi? = null
@@ -44,24 +51,27 @@ internal class BilibiliAccountController(context: Context, private val onSession
   private var risk: LoginRisk? = null
   private var riskKey: String? = null
   private var riskExpires = 0L
-  // Persist account transitions in order even when the form is disposed immediately after logout.
-  private val writes = Channel<Pair<Long, BilibiliCookies?>>(Channel.UNLIMITED)
-
   init {
-    // Native encrypted storage is the restoration source, not a leftover Chromium login.
+    // Native encrypted storage is the restoration source.
     runCatching { CookieManager.getInstance().removeAllCookies(null) }
-    scope.launch {
-      for ((id, cookies) in writes) {
-        try { withContext(io) { if (cookies == null) vault.clear() else vault.write(cookies) } }
-        catch (e: Exception) {
-          if (id == generation) mutableState.value = state.value.copy(hasSession = cookies == null || state.value.hasSession,
-              error = if (cookies == null) "本地会话清理失败，请重试退出登录" else "会话保存失败，本次登录仅在当前进程有效")
-        }
-      }
-    }
     restore()
   }
-  fun cookieHeader(url: String): String? = session.header(url)
+
+  fun cookieHeader(url: String): String? =
+      if (state.value.guestMode) null else session.header(url)
+
+  fun setGuestMode(enabled: Boolean): Boolean {
+    if (state.value.guestMode == enabled || state.value.busy) return false
+    ++sessionRevision
+    mutableState.value = state.value.copy(
+        guestMode = enabled, account = verifiedAccount.takeUnless { enabled }, sessionRevision = sessionRevision,
+    )
+    preferences.edit().putBoolean("guest", enabled).apply()
+    if (!enabled && verifiedAccount == null) restore()
+    onSessionChanged()
+    return true
+  }
+
   fun engagementSession(): EngagementSession? {
     val account = state.value.account ?: return null
     val revision = sessionRevision
@@ -98,30 +108,65 @@ internal class BilibiliAccountController(context: Context, private val onSession
     }
   }
 
-  fun restore() = operation { id ->
-    val saved = withContext(io) { vault.read() }
-    if (id != generation) return@operation
-    session = saved
-    ++sessionRevision
-    mutableState.value = state.value.copy(account = null, sessionRevision = sessionRevision)
-    val exists = saved.header("https://api.bilibili.com/")?.contains("SESSDATA=") == true
-    mutableState.value = state.value.copy(hasSession = exists)
-    if (!exists) return@operation
-    try {
-      val profile = withContext(io) { BilibiliLoginApi(saved).account() }
-      if (id == generation) {
-        mutableState.value = state.value.copy(account = profile)
-        onSessionChanged()
+  private fun cancelRestore() {
+    ++restoreGeneration
+    restoreJob?.cancel()
+    restoreJob = null
+    mutableState.value = state.value.copy(restoring = false, restoreError = null)
+  }
+
+  fun restore() {
+    if (restoreJob?.isActive == true || committing) return
+    val id = ++restoreGeneration
+    mutableState.value = state.value.copy(restoring = true, restoreError = null)
+    restoreJob = scope.launch {
+      try {
+        val saved = withContext(io) { vault.read() }
+        if (id != restoreGeneration) return@launch
+        val navUrl = "https://api.bilibili.com/x/web-interface/nav"
+        val exists = saved.value("SESSDATA", navUrl) != null
+        if (!exists) {
+          if (saved.hasStoredSession()) throw LoginFailure("登录凭据已过期，请重新登录", expired = true)
+          if (verifiedAccount != null) throw LoginFailure("暂时无法读取登录凭据")
+          mutableState.value = state.value.copy(hasSession = false)
+          return@launch
+        }
+        if (verifiedAccount == null) session = saved
+        mutableState.value = state.value.copy(hasSession = true)
+        if (state.value.guestMode) return@launch
+        val profile = try {
+          withContext(io) { BilibiliLoginApi(saved).account() }
+        } catch (failure: LoginFailure) {
+          if (failure.expired) throw failure
+          delay(500)
+          withContext(io) { BilibiliLoginApi(saved).account() }
+        }
+        if (id != restoreGeneration) return@launch
+        val changed = verifiedAccount?.uid != profile.uid
+        session = saved
+        verifiedAccount = profile
+        if (changed) ++sessionRevision
+        mutableState.value = state.value.copy(
+            account = profile.takeUnless { state.value.guestMode }, sessionRevision = sessionRevision,
+        )
+        if (changed && !state.value.guestMode) onSessionChanged()
+      } catch (cancelled: CancellationException) {
+        throw cancelled
+      } catch (error: Exception) {
+        if (id != restoreGeneration) return@launch
+        if (error is LoginFailure && error.expired) {
+          session = BilibiliCookies()
+          verifiedAccount = null
+          ++sessionRevision
+          mutableState.value = state.value.copy(account = null, hasSession = false, sessionRevision = sessionRevision,
+              restoreError = error.userMessage)
+          onSessionChanged()
+        } else {
+          mutableState.value = state.value.copy(restoreError = "暂时无法验证登录状态，请重试")
+        }
+      } finally {
+        if (id == restoreGeneration) mutableState.value = state.value.copy(restoring = false)
       }
-    } catch (e: LoginFailure) {
-      if (e.expired && id == generation) {
-        writes.trySend(id to null)
-        session = BilibiliCookies()
-        ++sessionRevision
-        mutableState.value = state.value.copy(hasSession = false, account = null, sessionRevision = sessionRevision)
-        onSessionChanged()
-      }
-      throw e
     }
   }
 
@@ -215,17 +260,28 @@ internal class BilibiliAccountController(context: Context, private val onSession
     }
   }
 
-  private fun finishLogin(id: Long, client: BilibiliLoginApi, account: BilibiliAccount) {
+  private suspend fun finishLogin(id: Long, client: BilibiliLoginApi, account: BilibiliAccount) {
     if (id != generation) return
-    session = client.cookies.copy()
+    committing = true
+    val cookies = client.cookies.copy()
+    cancelRestore()
+    try {
+      withContext(NonCancellable + io) { vault.write(cookies) }
+    } catch (_: Exception) {
+      throw LoginFailure("登录凭据保存失败，请重试")
+    } finally {
+      committing = false
+    }
+    session = cookies
+    verifiedAccount = account
     ++sessionRevision
-    writes.trySend(id to session.copy())
     attempt = null; smsKey = null; smsPhone = null; risk = null; riskKey = null
     mutableState.value = AccountUiState(account = account, sessionRevision = sessionRevision, busy = true, hasSession = true, message = "登录成功")
     onSessionChanged()
   }
 
   fun cancelChallenge() {
+    if (committing) return
     ++generation; job?.cancel(); attempt = null; risk = null; riskKey = null
     mutableState.value = state.value.copy(busy = false, captcha = null, purpose = null, webPage = null, riskPhone = null, error = null)
   }
@@ -260,11 +316,27 @@ internal class BilibiliAccountController(context: Context, private val onSession
     }
   }
   fun logout() {
-    cancelChallenge(); session = BilibiliCookies(); smsKey = null; smsPhone = null
-    ++sessionRevision
-    CookieManager.getInstance().removeAllCookies(null)
-    writes.trySend(generation to null)
-    mutableState.value = AccountUiState(sessionRevision = sessionRevision, message = "已退出登录", smsWaitSeconds = state.value.smsWaitSeconds)
-    onSessionChanged()
+    if (committing || state.value.busy) return
+    cancelChallenge()
+    cancelRestore()
+    operation {
+      committing = true
+      try {
+        withContext(NonCancellable + io) { vault.clear() }
+      } catch (_: Exception) {
+        throw LoginFailure("本地会话清理失败，请重试退出登录")
+      } finally {
+        committing = false
+      }
+      session = BilibiliCookies()
+      verifiedAccount = null
+      smsKey = null
+      smsPhone = null
+      ++sessionRevision
+      runCatching { CookieManager.getInstance().removeAllCookies(null) }
+      mutableState.value = AccountUiState(sessionRevision = sessionRevision, message = "已退出登录",
+          smsWaitSeconds = state.value.smsWaitSeconds, guestMode = state.value.guestMode)
+      onSessionChanged()
+    }
   }
 }

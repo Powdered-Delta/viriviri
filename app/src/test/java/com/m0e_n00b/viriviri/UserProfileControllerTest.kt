@@ -362,6 +362,33 @@ class UserProfileControllerTest {
     }
   }
 
+  @Test
+  fun searchUsesItsOwnWindowAndClearingRestoresTheOriginalScroll() = runBlocking {
+    Harness().use { h ->
+      h.open(CREATOR)
+      val original = h.controller.state.value.videos
+      val originalView = h.view()
+      h.onOwner { searchUploads(originalView, "  示例   投稿  ", ListScrollPosition(1, 17)) }
+      val searched = h.settled()
+      assertEquals("示例 投稿", searched.uploadsQuery)
+      assertEquals(listOf(card("示例 投稿")), searched.videos)
+      assertEquals(CREATOR to "示例 投稿", h.provider.searchCalls.single())
+      assertEquals(ListScrollPosition(), searched.scroll)
+      h.onOwner { searchUploads(originalView, "", ListScrollPosition()) }
+      assertEquals(searched, h.controller.state.value)
+
+      h.open(CREATOR)
+      val returned = h.view()
+      assertEquals(searched.videos, h.controller.state.value.videos)
+      h.onOwner { searchUploads(returned, "", ListScrollPosition()) }
+      val cleared = h.settled()
+      assertEquals("", cleared.uploadsQuery)
+      assertEquals(original, cleared.videos)
+      assertEquals(ListScrollPosition(1, 17), cleared.scroll)
+      assertEquals(1, h.provider.uploadCalls.size)
+    }
+  }
+
   private fun append(state: UserProfileState, page: Int, response: VideoPage): UserProfileState =
       state.applyCreatorUploadPage(page, if (page == 1) null else cursor(page), response)
 
@@ -371,11 +398,18 @@ class UserProfileControllerTest {
     override val descriptor = PlatformDescriptor("probe", "Offline creator probe",
         PlatformCapabilities(recommendations = false, playback = false, creatorProfiles = true))
     val uploadCalls = CopyOnWriteArrayList<Pair<CreatorIdentity, VideoPageRequest>>()
+    val searchCalls = CopyOnWriteArrayList<Pair<CreatorIdentity, String>>()
     val profileCalls = CopyOnWriteArrayList<CreatorIdentity>()
     @Volatile var uploads: (CreatorIdentity, VideoPageRequest) -> VideoPage = { creator, _ ->
       VideoPage(listOf(card(creator.creatorId)))
     }
     override val creatorProfiles = object : CreatorProfileProvider {
+      override val supportsUploadSearch = true
+      override fun searchUploads(identity: CreatorIdentity, query: String, request: VideoPageRequest): VideoPage {
+        searchCalls.add(identity to query)
+        return VideoPage(listOf(card(query)))
+      }
+
       override fun loadProfile(identity: CreatorIdentity): CreatorProfile {
         profileCalls.add(identity)
         return CreatorProfile(identity, name = identity.creatorId)

@@ -3,10 +3,8 @@
   xmlns:android="http://schemas.android.com/apk/res/android"
   android:layout_width="match_parent"
   android:layout_height="match_parent"
-  android:background="@drawable/toolbar_bg"
   android:clipToOutline="true"
   android:orientation="vertical"
-  android:padding="6dp"
 >
   <LinearLayout
     android:layout_width="match_parent"
@@ -16,9 +14,9 @@
   >
     <Button
       android:id="@+id/browse_button"
-      android:layout_width="48dp"
+      android:layout_width="0dp"
       android:layout_height="44dp"
-      android:layout_marginEnd="4dp"
+      android:layout_weight="1"
       android:background="@android:color/transparent"
       android:contentDescription="Browse"
       android:drawableTop="@drawable/ic_browse"
@@ -29,9 +27,9 @@
     />
     <Button
       android:id="@+id/back_button"
-      android:layout_width="48dp"
+      android:layout_width="0dp"
       android:layout_height="44dp"
-      android:layout_marginEnd="4dp"
+      android:layout_weight="1"
       android:background="@android:color/transparent"
       android:contentDescription="快退 10 秒"
       android:drawableTop="@drawable/back"
@@ -42,9 +40,9 @@
     />
     <Button
       android:id="@+id/play_pause_button"
-      android:layout_width="48dp"
+      android:layout_width="0dp"
       android:layout_height="44dp"
-      android:layout_marginEnd="4dp"
+      android:layout_weight="1"
       android:background="@android:color/transparent"
       android:contentDescription="Play or pause"
       android:drawableTop="@drawable/play"
@@ -55,8 +53,9 @@
     />
     <Button
       android:id="@+id/forward_button"
-      android:layout_width="48dp"
+      android:layout_width="0dp"
       android:layout_height="44dp"
+      android:layout_weight="1"
       android:background="@android:color/transparent"
       android:contentDescription="快进 10 秒"
       android:drawableTop="@drawable/forward"
@@ -65,15 +64,11 @@
       android:minWidth="0dp"
       android:tooltipText="快进 10 秒"
     />
-    <Space
-      android:layout_width="12dp"
-      android:layout_height="1dp"
-    />
     <Button
       android:id="@+id/volume_button"
-      android:layout_width="56dp"
+      android:layout_width="0dp"
       android:layout_height="44dp"
-      android:layout_marginEnd="4dp"
+      android:layout_weight="1"
       android:background="@android:color/transparent"
       android:contentDescription="Volume"
       android:drawablePadding="1dp"
@@ -82,31 +77,26 @@
       android:minHeight="0dp"
       android:minWidth="0dp"
       android:text="@string/volume_default"
-      android:textColor="@android:color/white"
-      android:textSize="10sp"
       android:tooltipText="Volume"
     />
     <Button
       android:id="@+id/quality_button"
-      android:layout_width="56dp"
+      android:layout_width="0dp"
       android:layout_height="44dp"
-      android:layout_marginEnd="4dp"
+      android:layout_weight="1"
       android:background="@android:color/transparent"
       android:contentDescription="Playback quality"
-      android:drawablePadding="1dp"
-      android:drawableTop="@drawable/ic_quality"
       android:gravity="center"
       android:minHeight="0dp"
       android:minWidth="0dp"
       android:text="@string/quality_auto"
-      android:textColor="@android:color/white"
-      android:textSize="10sp"
       android:tooltipText="Playback quality"
     />
     <Button
       android:id="@+id/speed_button"
-      android:layout_width="56dp"
+      android:layout_width="0dp"
       android:layout_height="44dp"
+      android:layout_weight="1"
       android:background="@android:color/transparent"
       android:contentDescription="Playback speed"
       android:drawablePadding="1dp"
@@ -115,14 +105,26 @@
       android:minHeight="0dp"
       android:minWidth="0dp"
       android:text="@string/speed_default"
-      android:textColor="@android:color/white"
-      android:textSize="10sp"
       android:tooltipText="Playback speed"
     />
     <Button
-      android:id="@+id/stage_settings_button"
-      android:layout_width="36dp"
+      android:id="@+id/danmaku_button"
+      android:layout_width="0dp"
       android:layout_height="44dp"
+      android:layout_weight="1"
+      android:background="@android:color/transparent"
+      android:drawablePadding="1dp"
+      android:drawableTop="@drawable/ic_danmaku"
+      android:gravity="center"
+      android:minHeight="0dp"
+      android:minWidth="0dp"
+      android:text="@string/danmaku_label"
+    />
+    <Button
+      android:id="@+id/stage_settings_button"
+      android:layout_width="0dp"
+      android:layout_height="44dp"
+      android:layout_weight="1"
       android:background="@android:color/transparent"
       android:contentDescription="播放设置"
       android:drawableTop="@drawable/ic_playback_settings"
@@ -130,8 +132,6 @@
       android:minHeight="0dp"
       android:minWidth="0dp"
       android:text="设置"
-      android:textColor="@android:color/white"
-      android:textSize="10sp"
     />
   </LinearLayout>
   <LinearLayout
@@ -146,8 +146,6 @@
       android:layout_width="wrap_content"
       android:layout_height="wrap_content"
       android:text="@string/time_unknown"
-      android:textColor="@android:color/white"
-      android:textSize="10sp"
     />
     <SeekBar
       android:id="@+id/seek_bar"
@@ -162,8 +160,6 @@
       android:layout_width="wrap_content"
       android:layout_height="wrap_content"
       android:text="@string/time_unknown"
-      android:textColor="@android:color/white"
-      android:textSize="10sp"
     />
   </LinearLayout>
 </LinearLayout>

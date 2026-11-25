@@ -10,8 +10,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import com.m0e_n00b.spatialworkbench.compose.WorkbenchPanelStyle
+import com.m0e_n00b.spatialworkbench.compose.LocalWorkbenchTheme
 import com.m0e_n00b.spatialworkbench.core.CinemaPalette
 
 /** Both hosts consume the same identity-checked detail request; no per-view network call. */
@@ -20,7 +19,7 @@ internal fun VideoDescription(app: ViriViriAppState, palette: CinemaPalette) {
   val context by app.videoContext.collectAsState()
   val ui by app.state.collectAsState()
   val identity = ui.selected?.identity
-  val style = WorkbenchPanelStyle.fromPalette(palette)
+  val style = LocalWorkbenchTheme.current.panelFor(palette)
   key(identity) {
     Column {
       Text("简介", color = style.text)

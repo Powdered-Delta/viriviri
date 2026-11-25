@@ -12,25 +12,33 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.material.Button
 import androidx.compose.material.ButtonDefaults
 import androidx.compose.material.Divider
 import androidx.compose.material.Icon
 import androidx.compose.material.IconButton
+import androidx.compose.material.MaterialTheme
 import androidx.compose.material.Text
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.m0e_n00b.spatialworkbench.core.CinemaColorRole
@@ -46,6 +54,7 @@ data class WorkbenchPanelStyle(
     val secondaryText: Color,
     val accent: Color,
     val accentContent: Color,
+    val highlightText: Color,
     val horizontalPadding: Dp = 16.dp,
     val sectionSpacing: Dp = 12.dp,
 ) {
@@ -60,49 +69,97 @@ data class WorkbenchPanelStyle(
             secondaryText = palette.composeColor(CinemaColorRole.SECONDARY_TEXT),
             accent = palette.composeColor(CinemaColorRole.PRIMARY_BUTTON),
             accentContent = palette.composeColor(CinemaColorRole.PRIMARY_BUTTON_LABEL),
+            highlightText = palette.composeColor(CinemaColorRole.HIGHLIGHT_TEXT),
         )
   }
 }
 
-val DefaultWorkbenchPanelStyle = WorkbenchPanelStyle.fromPalette(CinemaPalette.DARK)
+val DefaultWorkbenchPanelStyle: WorkbenchPanelStyle
+  get() = DefaultWorkbenchTheme.panel
+
+@Composable
+fun WorkbenchSelectionTab(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    style: WorkbenchPanelStyle,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    labelSize: TextUnit = LocalWorkbenchTheme.current.captionSize,
+    labelInset: Dp = LocalWorkbenchTheme.current.cardInset,
+    role: Role = Role.Tab,
+) {
+  val filled = enabled && selected
+  val selectedBackground = style.accent.copy(alpha = 0.24f).compositeOver(style.surface)
+  val selectedContent = selectionForeground(style.text, selectedBackground)
+  val content = when {
+    !enabled -> style.secondaryText
+    filled -> selectedContent
+    else -> style.text
+  }
+  Box(
+      modifier = modifier.heightIn(min = 36.dp)
+          .clip(MaterialTheme.shapes.small)
+          .background(if (filled) selectedBackground else Color.Transparent)
+          .selectable(selected = selected, enabled = enabled, role = role, onClick = onClick)
+          .padding(horizontal = labelInset),
+      contentAlignment = Alignment.Center,
+  ) {
+    Text(label, color = content, fontSize = labelSize, maxLines = 1, overflow = TextOverflow.Ellipsis)
+  }
+}
+
+private fun selectionForeground(preferred: Color, background: Color): Color {
+  val light = background.luminance() + 0.05f
+  val ink = preferred.luminance() + 0.05f
+  return when {
+    maxOf(light, ink) / minOf(light, ink) >= 4.5f -> preferred
+    light / 0.05f >= 1.05f / light -> Color.Black
+    else -> Color.White
+  }
+}
 
 @Composable
 fun WorkbenchPanelShell(
-    style: WorkbenchPanelStyle = DefaultWorkbenchPanelStyle,
+    style: WorkbenchPanelStyle = LocalWorkbenchTheme.current.panel,
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
   Column(
-      modifier = modifier.fillMaxSize().background(style.background),
+      modifier = modifier.fillMaxSize()
+          .background(if (LocalTransparentWorkbenchPage.current) Color.Transparent else style.background),
       content = content,
   )
 }
 
 @Composable
 fun WorkbenchSection(
-    style: WorkbenchPanelStyle = DefaultWorkbenchPanelStyle,
+    style: WorkbenchPanelStyle = LocalWorkbenchTheme.current.panel,
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+  val immersive = LocalTransparentWorkbenchPage.current
   Column(
-      modifier = modifier.fillMaxWidth().padding(horizontal = style.horizontalPadding, vertical = 12.dp),
+      modifier = modifier.fillMaxWidth().then(
+          if (immersive) Modifier.clip(MaterialTheme.shapes.medium).background(style.surface) else Modifier,
+      ).padding(horizontal = style.horizontalPadding, vertical = 12.dp),
       verticalArrangement = Arrangement.spacedBy(style.sectionSpacing),
       content = content,
   )
-  Divider(color = style.border.copy(alpha = 0.58f))
+  if (!immersive) Divider(color = style.border.copy(alpha = LocalWorkbenchTheme.current.dividerOpacity))
 }
 
 @Composable
 fun WorkbenchTitle(
     text: String,
-    style: WorkbenchPanelStyle = DefaultWorkbenchPanelStyle,
+    style: WorkbenchPanelStyle = LocalWorkbenchTheme.current.panel,
     modifier: Modifier = Modifier,
     maxLines: Int = 3,
 ) {
   Text(
       text = text,
       color = style.text,
-      fontSize = 18.sp,
+      fontSize = LocalWorkbenchTheme.current.titleSize,
       fontWeight = FontWeight.Bold,
       maxLines = maxLines,
       overflow = TextOverflow.Ellipsis,
@@ -113,14 +170,14 @@ fun WorkbenchTitle(
 @Composable
 fun WorkbenchSecondaryText(
     text: String,
-    style: WorkbenchPanelStyle = DefaultWorkbenchPanelStyle,
+    style: WorkbenchPanelStyle = LocalWorkbenchTheme.current.panel,
     modifier: Modifier = Modifier,
     maxLines: Int = 4,
 ) {
   Text(
       text = text,
       color = style.secondaryText,
-      fontSize = 12.sp,
+      fontSize = LocalWorkbenchTheme.current.captionSize,
       maxLines = maxLines,
       overflow = TextOverflow.Ellipsis,
       modifier = modifier,
@@ -130,7 +187,7 @@ fun WorkbenchSecondaryText(
 @Composable
 fun WorkbenchActionStrip(
     actions: List<WorkbenchActionItem>,
-    style: WorkbenchPanelStyle = DefaultWorkbenchPanelStyle,
+    style: WorkbenchPanelStyle = LocalWorkbenchTheme.current.panel,
     modifier: Modifier = Modifier,
 ) {
   Row(
@@ -146,15 +203,15 @@ fun WorkbenchActionStrip(
               contentDescription = action.label,
               tint =
                   when {
-                    !action.enabled -> style.secondaryText.copy(alpha = 0.45f)
-                    action.selected -> style.accent
+                    !action.enabled -> style.secondaryText.copy(alpha = LocalWorkbenchTheme.current.disabledOpacity)
+                    action.selected -> style.highlightText
                     else -> style.secondaryText
                   },
           )
         }
         Text(
             text = action.value,
-            color = if (action.selected) style.accent else style.secondaryText,
+            color = if (action.selected) style.text else style.secondaryText,
             fontSize = 10.sp,
             maxLines = 1,
         )
@@ -176,7 +233,7 @@ data class WorkbenchActionItem(
 fun WorkbenchCreatorRow(
     name: String,
     detail: String,
-    style: WorkbenchPanelStyle = DefaultWorkbenchPanelStyle,
+    style: WorkbenchPanelStyle = LocalWorkbenchTheme.current.panel,
     enabled: Boolean = true,
     onClick: () -> Unit = {},
 ) {
@@ -198,14 +255,14 @@ fun WorkbenchCreatorRow(
       Text(detail, color = style.secondaryText, fontSize = 11.sp, maxLines = 1)
     }
   }
-  Divider(color = style.border.copy(alpha = 0.58f))
+  Divider(color = style.border.copy(alpha = LocalWorkbenchTheme.current.dividerOpacity))
 }
 
 @Composable
 fun WorkbenchFooterAction(
     label: String,
     icon: ImageVector,
-    style: WorkbenchPanelStyle = DefaultWorkbenchPanelStyle,
+    style: WorkbenchPanelStyle = LocalWorkbenchTheme.current.panel,
     onClick: () -> Unit,
 ) {
   Button(
@@ -223,7 +280,7 @@ fun WorkbenchFooterAction(
 @Composable
 fun WorkbenchFullHeightCollapse(
     title: String,
-    style: WorkbenchPanelStyle = DefaultWorkbenchPanelStyle,
+    style: WorkbenchPanelStyle = LocalWorkbenchTheme.current.panel,
     onCollapse: () -> Unit,
     content: @Composable ColumnScope.() -> Unit,
 ) {

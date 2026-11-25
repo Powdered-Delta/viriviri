@@ -1,5 +1,9 @@
 package com.m0e_n00b.viriviri
 
+import androidx.compose.foundation.selection.selectableGroup
+import com.m0e_n00b.spatialworkbench.compose.WorkbenchSelectionTab
+import androidx.compose.ui.draw.clip
+import androidx.compose.material.MaterialTheme
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -7,20 +11,20 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.m0e_n00b.spatialworkbench.compose.DefaultWorkbenchPanelStyle
+import com.m0e_n00b.spatialworkbench.compose.LocalWorkbenchTheme
+import com.m0e_n00b.spatialworkbench.compose.WorkbenchMediaBadge
+import com.m0e_n00b.spatialworkbench.compose.WorkbenchMediaCard
 import com.m0e_n00b.spatialworkbench.compose.WorkbenchPanelShell
 import com.m0e_n00b.spatialworkbench.compose.WorkbenchSecondaryText
 
@@ -39,65 +43,86 @@ internal fun ImmersiveRightPanel(
   val hasCollectionContent = context.details.parts.size > 1 ||
       context.details.sections.any { it.videos.isNotEmpty() }
   val playbackMode = state.collectionPlaybackMode
-  val tabKey = if (native) selected?.identity?.videoIdentity() else selected?.identity
-  var tabSelection by rememberSaveable(tabKey) { mutableStateOf<Int?>(null) }
-  // A user's explicit tab choice wins; another video gets its own data-derived default.
+  val tabKey = selected?.identity?.videoIdentity()
+  var tabSelection by rememberSaveable(tabKey) { mutableStateOf<ContextTab?>(null) }
   val hasComments = native && appState.supports(PlatformFeature.LEGACY_INTERACTIONS)
-  val showCollection = !native || (appState.supports(PlatformFeature.DETAILS) && (!detailsKnown || hasCollectionContent))
-  val tabs = buildList {
-    if (showCollection) add(0 to "合集")
-    if (hasComments) add(2 to "评论")
-    if (!native || appState.supports(PlatformFeature.RELATED) || isEmpty()) add(1 to "相关视频")
-  }
-  val defaultTab = if (!native && appState.supports(PlatformFeature.RELATED) &&
-      (!appState.supports(PlatformFeature.DETAILS) || (detailsKnown && !hasCollectionContent))) 1 else tabs.first().first
-  val preferredTab = if (appState.isRelatedSequenceActive && tabs.any { it.first == 1 }) 1 else defaultTab
-  val tab = if (hasComments && state.engagementOpen) 2 else tabSelection?.takeIf { choice -> tabs.any { it.first == choice } } ?: preferredTab
+  val supportsDetails = appState.supports(PlatformFeature.DETAILS)
+  val supportsRelated = appState.supports(PlatformFeature.RELATED)
+  val tabs = contextTabs(supportsDetails, supportsRelated, hasComments, detailsKnown && !hasCollectionContent)
+  val defaultTab = if (appState.isRelatedSequenceActive) ContextTab.RELATED else ContextTab.COLLECTION
+  val tab = selectedContextTab(tabs, tabSelection, defaultTab, hasComments && state.engagementOpen)
   val engagement = if (hasComments) appState.engagement?.state?.collectAsState()?.value else null
   LaunchedEffect(tab, engagement?.identity, state.accountOpen, state.profileOpen) {
-    if (tab == 2 && !state.engagementOpen && !state.accountOpen && !state.profileOpen) {
+    if (tab == ContextTab.COMMENTS && !state.engagementOpen && !state.accountOpen && !state.profileOpen) {
       engagement?.identity?.let { appState.openEngagement(it, EngagementMode.COMMENTS) }
     }
   }
   val collectionScroll = rememberSaveable(tabKey, saver = LazyListState.Saver) { LazyListState() }
   val relatedScroll = rememberSaveable(tabKey, saver = LazyListState.Saver) { LazyListState() }
-  val style = DefaultWorkbenchPanelStyle
+  val tokens = LocalWorkbenchTheme.current
+  val style = tokens.panel
+  val showPlaybackModes = selected != null &&
+      ((tab == ContextTab.COLLECTION && detailsKnown && hasCollectionContent) ||
+          (tab == ContextTab.RELATED && context.identity == selected.identity && context.related.isNotEmpty()))
   WorkbenchPanelShell(style = style) {
-    TabRow(selectedTabIndex = tabs.indexOfFirst { it.first == tab }, backgroundColor = style.background, contentColor = style.accent) {
-      tabs.forEach { (index, label) ->
-        val supported = index == 2 || appState.supports(if (index == 0) PlatformFeature.DETAILS else PlatformFeature.RELATED)
-        Tab(selected = tab == index, enabled = supported, onClick = {
-          tabSelection = index
-          if (index == 0 || index == 1) appState.selectSequenceSource(related = index == 1)
-          if (native && index != 2) appState.hideEngagement()
-          if (index == 2 && !state.engagementOpen) engagement?.identity?.let { appState.openEngagement(it, EngagementMode.COMMENTS) }
-        }, modifier = Modifier.height(40.dp)) {
-          Text(if (supported) label else "$label（不支持）", color = if (tab == index) style.accent else style.secondaryText, fontSize = 14.sp)
-        }
-      }
-    }
-    if (selected != null && ((tab == 0 && hasCollectionContent) || (tab == 1 && appState.supports(PlatformFeature.RELATED)))) {
-      Row(Modifier.fillMaxWidth()) {
-        CollectionPlaybackMode.entries.forEach { mode ->
-          Tab(selected = playbackMode == mode, onClick = { appState.selectCollectionPlaybackMode(mode, related = tab == 1) },
-              modifier = Modifier.weight(1f).height(44.dp).background(if (playbackMode == mode) style.surfaceStrong else style.surface)) {
-            Text(mode.label, fontSize = 13.sp, color = if (playbackMode == mode) style.accent else style.secondaryText)
+    Column(
+        Modifier.fillMaxWidth().padding(
+            start = tokens.cardInset, top = tokens.cardInset, end = tokens.cardInset,
+        ),
+        verticalArrangement = Arrangement.spacedBy(tokens.cardDetailSpacing),
+    ) {
+      if (tabs.size == 1) {
+        Text(tab.label, color = style.text, style = MaterialTheme.typography.subtitle2,
+            modifier = Modifier.padding(
+                start = tokens.cardDetailSpacing, end = tokens.cardDetailSpacing, bottom = tokens.cardInset,
+            ))
+      } else {
+        Row(Modifier.fillMaxWidth().selectableGroup(),
+            horizontalArrangement = Arrangement.spacedBy(tokens.cardDetailSpacing)) {
+          tabs.forEach { entry ->
+            WorkbenchSelectionTab(
+                label = entry.label,
+                selected = tab == entry,
+                style = style,
+                modifier = Modifier.weight(1f),
+                labelInset = tokens.cardDetailSpacing,
+                onClick = {
+                  tabSelection = entry
+                  if (native && entry != ContextTab.COMMENTS) appState.hideEngagement()
+                },
+            )
           }
         }
       }
+      if (showPlaybackModes) {
+        Row(Modifier.fillMaxWidth().selectableGroup(),
+            horizontalArrangement = Arrangement.spacedBy(tokens.cardDetailSpacing)) {
+          CollectionPlaybackMode.entries.forEach { mode ->
+            WorkbenchSelectionTab(
+                label = mode.label,
+                selected = playbackMode == mode,
+                onClick = { appState.selectCollectionPlaybackMode(mode, related = tab == ContextTab.RELATED) },
+                modifier = Modifier.weight(1f),
+                labelInset = tokens.cardDetailSpacing,
+                style = style,
+            )
+          }
+        }
+      }
+      Divider(color = style.border.copy(alpha = tokens.dividerOpacity))
     }
     if (selected == null) {
       Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         WorkbenchSecondaryText("选择视频后查看分P、合集和相关推荐")
       }
-    } else if (tab == 2) {
-      if (state.engagementOpen) EngagementScreen(appState, com.m0e_n00b.spatialworkbench.core.CinemaPalette.DARK, inline = true)
+    } else if (tab == ContextTab.COMMENTS) {
+      if (state.engagementOpen) EngagementScreen(appState, LocalWorkbenchTheme.current.palette, inline = true)
       else if (context.loadingDetails) ContextStatus("正在加载评论…")
       else ContextStatus(context.detailsError ?: "视频评论暂不可用", appState::retryVideoContext)
     } else {
       // Separate both lazy identity and scroll state: tab changes must not reuse item anchors.
       key(tab) {
-        LazyColumn(state = if (tab == 0) collectionScroll else relatedScroll,
+        LazyColumn(state = if (tab == ContextTab.COLLECTION) collectionScroll else relatedScroll,
             modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(8.dp)) {
           if (state.isResolvingPlayback || state.error != null) {
             item("playback-status") {
@@ -106,11 +131,11 @@ internal fun ImmersiveRightPanel(
                   retry = if (state.isResolvingPlayback) null else appState::retrySelectedVideo)
             }
           }
-          if (!appState.supports(if (tab == 0) PlatformFeature.DETAILS else PlatformFeature.RELATED)) {
-            item { ContextStatus(if (tab == 0) "当前平台不支持详情和选集" else "当前平台不支持相关视频") }
+          if (!appState.supports(if (tab == ContextTab.COLLECTION) PlatformFeature.DETAILS else PlatformFeature.RELATED)) {
+            item { ContextStatus(if (tab == ContextTab.COLLECTION) "当前平台不支持详情和选集" else "当前平台不支持相关视频") }
           } else if (context.identity != selected.identity) {
             item { ContextStatus("正在加载…") }
-          } else if (tab == 0) {
+          } else if (tab == ContextTab.COLLECTION) {
             if (context.loadingDetails) item("loading") { ContextStatus("正在加载选集…") }
             context.detailsError?.let { error ->
               item("error") { ContextStatus(error, appState::retryVideoContext) }
@@ -192,27 +217,16 @@ private fun ContextRecommendationRow(
     onRetryThumbnail: () -> Unit,
     onClick: () -> Unit,
 ) {
-  val style = DefaultWorkbenchPanelStyle
-  Row(
-      modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)
-          .clip(RoundedCornerShape(8.dp)).background(if (selected) style.surfaceStrong else style.surface)
-          .clickable(onClick = onClick).padding(8.dp).heightIn(min = 88.dp),
-      horizontalArrangement = Arrangement.spacedBy(10.dp),
-      verticalAlignment = Alignment.CenterVertically,
-  ) {
-    Box(Modifier.width(112.dp).aspectRatio(16f / 9f)
-        .clip(RoundedCornerShape(4.dp)).background(style.border),
-        contentAlignment = Alignment.Center) {
-      ContextThumbnail(thumbnail, normalizedThumbnailUrl(video.coverUrl) != null, onRetryThumbnail)
+  val style = LocalWorkbenchTheme.current.panel
+  WorkbenchMediaCard(112.dp, 63.dp, onClick,
+      modifier = Modifier.padding(bottom = LocalWorkbenchTheme.current.cardDetailSpacing).heightIn(min = 88.dp),
+      style = style, selected = selected, thumbnail = {
+        ContextThumbnail(thumbnail, normalizedThumbnailUrl(video.coverUrl) != null, onRetryThumbnail)
       video.durationSeconds?.takeIf { it > 0 }?.let { duration ->
-        Text(formatTransportTimecode(duration * 1000L), color = style.text, fontSize = 10.sp,
-            modifier = Modifier.align(Alignment.BottomEnd).padding(3.dp)
-                .background(style.background.copy(alpha = .9f), RoundedCornerShape(3.dp))
-                .padding(horizontal = 4.dp, vertical = 1.dp))
-      }
-    }
-    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-      Text(video.title, color = if (selected) style.accent else style.text, fontSize = 14.sp, lineHeight = 19.sp,
+          WorkbenchMediaBadge(formatTransportTimecode(duration * 1000L))
+        }
+      }) {
+      Text(video.title, color = style.text, fontSize = 14.sp, lineHeight = 19.sp,
           fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
       Text("${if (selected) "正在播放 · " else ""}UP · ${video.authorName.takeUnless { it.isBlank() || it == "Unknown author" } ?: "未知UP主"}",
           color = style.secondaryText, fontSize = 12.sp, maxLines = 1,
@@ -220,13 +234,12 @@ private fun ContextRecommendationRow(
       Text("${formatMetric(video.viewCount, "播放")} · ${formatMetric(video.danmakuCount, "弹幕")}",
           color = style.secondaryText, fontSize = 11.sp, maxLines = 1,
           overflow = TextOverflow.Ellipsis)
-    }
   }
 }
 
 @Composable
 private fun ContextThumbnail(state: ThumbnailState?, hasCover: Boolean, onRetry: () -> Unit) {
-  val style = DefaultWorkbenchPanelStyle
+  val style = LocalWorkbenchTheme.current.panel
   when (state) {
     is ThumbnailState.Ready -> Image(state.bitmap.asImageBitmap(), null,
         contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
@@ -241,7 +254,7 @@ private fun ContextThumbnail(state: ThumbnailState?, hasCover: Boolean, onRetry:
 
 @Composable
 private fun ContextSectionTitle(title: String) {
-  Text(title, color = DefaultWorkbenchPanelStyle.secondaryText, fontSize = 12.sp,
+  Text(title, color = LocalWorkbenchTheme.current.panel.secondaryText, fontSize = 12.sp,
       modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp), maxLines = 2,
       overflow = TextOverflow.Ellipsis)
 }
@@ -263,15 +276,15 @@ private fun ContextVideoRow(
     onRetryThumbnail: () -> Unit,
     onClick: () -> Unit,
 ) {
-  val style = DefaultWorkbenchPanelStyle
-  Row(modifier = Modifier.fillMaxWidth().height(56.dp)
+  val style = LocalWorkbenchTheme.current.panel
+  Row(modifier = Modifier.fillMaxWidth().height(56.dp).clip(MaterialTheme.shapes.medium)
       .background(if (selected) style.surfaceStrong else style.surface)
       .clickable(onClick = onClick).padding(horizontal = 4.dp),
       verticalAlignment = Alignment.CenterVertically) {
     Box(Modifier.size(48.dp).background(style.border), contentAlignment = Alignment.Center) {
       ContextThumbnail(thumbnail, thumbnail != null, onRetryThumbnail)
     }
-    Text(title, color = if (selected) style.accent else style.text, fontSize = 13.sp,
+    Text(title, color = style.text, fontSize = 13.sp,
         fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
         modifier = Modifier.weight(1f).padding(horizontal = 8.dp), maxLines = 1,
         overflow = TextOverflow.Ellipsis)

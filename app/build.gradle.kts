@@ -127,6 +127,9 @@ android {
         (project.findProperty("viriviri.inputInjection") as String?)?.toBooleanStrictOrNull() ?: false
     buildConfigField("boolean", "INPUT_INJECTION_ENABLED", inputInjectionEnabled.toString())
 
+    val themeAuditEnabled = providers.gradleProperty("viriviri.themeAudit").orNull == "true"
+    buildConfigField("boolean", "THEME_AUDIT_ENABLED", themeAuditEnabled.toString())
+
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
     // Update the ndkVersion to the right version for your app

@@ -5,6 +5,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.AtomicFile
 import java.io.File
+import java.io.FileNotFoundException
 import java.net.HttpCookie
 import java.net.URI
 import java.security.KeyStore
@@ -40,7 +41,8 @@ internal class BilibiliCookies {
         val path = cookie.path?.takeIf { it.startsWith('/') } ?: "/"
         entries.removeAll { it.name == cookie.name && it.domain == domain && it.path == path }
         if (cookie.maxAge == 0L) continue
-        val ttl = if (cookie.maxAge < 0) 86400L else cookie.maxAge.coerceAtMost(180L * 86400)
+        val retention = if (cookie.name in CREDENTIALS) MAX_AGE_SECONDS else 86_400L
+        val ttl = if (cookie.maxAge < 0) retention else cookie.maxAge.coerceAtMost(MAX_AGE_SECONDS)
         entries += Entry(cookie.name, cookie.value, domain, path, cookie.domain == null,
             System.currentTimeMillis() + ttl * 1000)
       }
@@ -56,6 +58,8 @@ internal class BilibiliCookies {
         (path == it.path || path.startsWith(it.path.trimEnd('/') + "/"))
     }.sortedByDescending { it.path.length }.joinToString("; ") { "${it.name}=${it.value}" }.ifEmpty { null }
   }
+
+  @Synchronized fun hasStoredSession(): Boolean = entries.any { it.name == "SESSDATA" }
 
   /** Exact scoped lookup for protocol CSRF; never parse presentation headers. */
   @Synchronized fun value(name: String, url: String): String? {
@@ -78,6 +82,9 @@ internal class BilibiliCookies {
   @Synchronized fun copy(): BilibiliCookies = decode(encode())
 
   companion object {
+    private const val MAX_AGE_SECONDS = 180L * 86_400
+    private val CREDENTIALS = setOf("SESSDATA", "bili_jct", "DedeUserID", "DedeUserID__ckMd5")
+
     fun decode(bytes: ByteArray): BilibiliCookies = BilibiliCookies().apply {
       val array = JSONArray(String(bytes, Charsets.UTF_8))
       for (i in 0 until array.length()) {
@@ -104,8 +111,12 @@ internal class BilibiliSessionVault(context: Context) {
     }.generateKey()
   }
   fun read(): BilibiliCookies {
-    if (!file.baseFile.exists()) return BilibiliCookies()
-    val bytes = file.readFully()
+    val bytes = try {
+      file.readFully()
+    } catch (error: FileNotFoundException) {
+      if (file.baseFile.exists()) throw error
+      return BilibiliCookies()
+    }
     require(bytes.size > 29 && bytes[0] == 1.toByte())
     val cipher = Cipher.getInstance("AES/GCM/NoPadding")
     cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes.copyOfRange(1, 13)))

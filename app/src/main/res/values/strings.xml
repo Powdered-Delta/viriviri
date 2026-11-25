@@ -79,6 +79,7 @@
   <string name="search_refresh">刷新</string>
   <string name="search_unfold">展开</string>
   <string name="search_remove_history">删除历史记录</string>
+  <string name="search_clear_history">清空</string>
   <string name="search_results">搜索结果</string>
 
   <string name="canvas_size_label">画布大小: %1$s</string>
@@ -88,4 +89,7 @@
   <string name="canvas_size_large">宽大</string>
   <string name="grab_bar_hint">握住并拖动屏幕</string>
   <string name="grab_bar_desc">握住横条并拖动以移动屏幕</string>
+    <string name="danmaku_label">弹幕</string>
+    <string name="danmaku_turn_on">开启弹幕</string>
+    <string name="danmaku_turn_off">关闭弹幕</string>
 </resources>

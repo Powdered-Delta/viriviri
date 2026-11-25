@@ -24,7 +24,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.m0e_n00b.spatialworkbench.compose.WorkbenchPanelStyle
+import com.m0e_n00b.spatialworkbench.compose.LocalWorkbenchTheme
 import com.m0e_n00b.spatialworkbench.core.CinemaPalette
 
 /** Shared description/comment renderer; callbacks carry the displayed media request, never a player. */
@@ -32,7 +32,7 @@ import com.m0e_n00b.spatialworkbench.core.CinemaPalette
 internal fun VideoRichText(text: String, app: ViriViriAppState, palette: CinemaPalette, identity: MediaIdentity?,
     modifier: Modifier = Modifier, emotes: List<CommentEmote> = emptyList(), maxLines: Int = Int.MAX_VALUE,
     onTextLayout: (TextLayoutResult) -> Unit = {}, onOpen: (() -> Unit)? = null) {
-  val style = WorkbenchPanelStyle.fromPalette(palette)
+  val style = LocalWorkbenchTheme.current.panelFor(palette)
   val lifecycle = LocalLifecycleOwner.current.lifecycle
   val target = app.textPlaybackTarget(identity)
   val times = remember(text) { videoTimeLinks(text) }
@@ -48,7 +48,7 @@ internal fun VideoRichText(text: String, app: ViriViriAppState, palette: CinemaP
           val time = timesAt[offset]?.takeIf { it.end <= end }
           if (time != null) {
             pushStringAnnotation("video-time", "${time.seconds}")
-            pushStyle(SpanStyle(color = style.accent, textDecoration = TextDecoration.Underline))
+            pushStyle(SpanStyle(color = style.highlightText, textDecoration = TextDecoration.Underline))
             append(text.substring(time.start, time.end)); pop(); pop(); offset = time.end
           } else { append(text[offset]); offset++ }
         }
@@ -102,7 +102,7 @@ private fun ContentImage(app: ViriViriAppState, url: String, label: String, pale
   val states by app.commentImages.states.collectAsState()
   val normalized = normalizedThumbnailUrl(url)
   val state = states[normalized]
-  val style = WorkbenchPanelStyle.fromPalette(palette)
+  val style = LocalWorkbenchTheme.current.panelFor(palette)
   var attempt by remember(normalized) { mutableStateOf(0) }
   DisposableEffect(normalized, attempt) {
     val release = app.commentImages.acquire(normalized)

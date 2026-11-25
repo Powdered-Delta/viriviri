@@ -27,6 +27,14 @@ internal class LoginRisk(val page: String, val token: String, val requestId: Str
     val source: String, val phone: String)
 internal class LoginRiskRequired(val risk: LoginRisk) : Exception("需要验证绑定手机号")
 
+internal fun requireBilibiliSignIn(data: JSONObject) {
+  when (data.opt("isLogin")) {
+    true -> Unit
+    false -> throw LoginFailure("登录已失效，请重新登录", expired = true)
+    else -> throw LoginFailure("登录服务未返回有效状态，请重试")
+  }
+}
+
 /** Independent Kotlin adapter for the App login flow used by PiliPlus. IO thread only. */
 internal class BilibiliLoginApi(val cookies: BilibiliCookies, private val identity: BilibiliAppIdentity? = null) {
   private val passport = "https://passport.bilibili.com"
@@ -86,7 +94,7 @@ internal class BilibiliLoginApi(val cookies: BilibiliCookies, private val identi
 
   fun account(): BilibiliAccount {
     val data = checked(request("https://api.bilibili.com/x/web-interface/nav"))
-    if (!data.optBoolean("isLogin")) throw LoginFailure("登录已失效，请重新登录", expired = true)
+    requireBilibiliSignIn(data)
     val level = data.optJSONObject("level_info")
     return BilibiliAccount(data.getLong("mid"), data.getString("uname"), data.optInt("vipStatus") == 1,
         data.optDouble("money").takeIf { it.isFinite() && it >= 0 },

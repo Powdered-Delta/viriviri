@@ -10,12 +10,12 @@ import androidx.compose.material.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.FitScreen
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.ZoomIn
 import androidx.compose.material.icons.filled.ZoomOut
-import androidx.compose.material.icons.filled.FitScreen
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Pause
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -26,25 +26,26 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.m0e_n00b.spatialworkbench.compose.WorkbenchPanelStyle
+import com.m0e_n00b.spatialworkbench.compose.LocalWorkbenchTheme
+import com.m0e_n00b.spatialworkbench.compose.WorkbenchPage
+import com.m0e_n00b.spatialworkbench.compose.WorkbenchPageHeader
 import com.m0e_n00b.spatialworkbench.core.CinemaPalette
 
 /** Shared visual component. Its host launches native sharing; it owns no scene or video output. */
 @Composable
 internal fun ImageViewerPanel(controller: ImageViewerController, onShare: (Intent) -> Boolean,
-    palette: CinemaPalette = CinemaPalette.DARK, modifier: Modifier = Modifier,
+    palette: CinemaPalette = LocalWorkbenchTheme.current.palette, modifier: Modifier = Modifier,
     hostKey: Any? = null, hostActive: Boolean = true) {
   val state by controller.state.collectAsState()
   if (state.source == null) return
   val token = state.token
-  val style = WorkbenchPanelStyle.fromPalette(palette)
+  val style = LocalWorkbenchTheme.current.panelFor(palette)
   val lifecycle = LocalLifecycleOwner.current.lifecycle
   val hostOwner = hostKey ?: LocalContext.current
   var lease by remember(token, lifecycle) { mutableStateOf<ImageViewerLease?>(null) }
@@ -73,59 +74,56 @@ internal fun ImageViewerPanel(controller: ImageViewerController, onShare: (Inten
     val maximumY = ((image?.bitmap?.height ?: 0) * fit * scale - viewport.height).coerceAtLeast(0f) / 2f
     offset = Offset((offset.x + pan.x).coerceIn(-maximumX, maximumX), (offset.y + pan.y).coerceIn(-maximumY, maximumY))
   }
-  Surface(color = style.surface, modifier = modifier.fillMaxSize()) {
-    Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-      Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text("图片", color = style.text, modifier = Modifier.weight(1f))
-        PanelIconButton(Icons.Default.Download, "保存原图到本地", style, enabled = state.image != null && !state.exporting) {
-          action(controller::save)
-        }
-        PanelIconButton(Icons.Default.Share, "分享原图", style, enabled = state.image != null && !state.exporting) {
-          action { controller.share(it) { intent -> currentShare(intent) } }
-        }
-        PanelIconButton(Icons.Default.Close, "关闭图片", style) { action(controller::close) }
+  WorkbenchPage(modifier, style) {
+    WorkbenchPageHeader("图片", style) {
+      PanelIconButton(Icons.Default.Download, "保存原图到本地", style, enabled = state.image != null && !state.exporting) {
+        action(controller::save)
       }
-      Box(Modifier.weight(1f).fillMaxWidth().clipToBounds().background(style.surfaceStrong)
-          .onSizeChanged { viewport = it; transform(1f, Offset.Zero) }
-          .pointerInput(token, state.image) { detectTransformGestures { _, pan, zoom, _ -> transform(zoom, pan) } },
-          contentAlignment = Alignment.Center) {
-        val image = state.image
-        val visual = Modifier.fillMaxSize().graphicsLayer {
-          scaleX = scale; scaleY = scale; translationX = offset.x; translationY = offset.y
-        }
-        val activeLease = lease?.takeIf { it.host == state.activeHost && controller.valid(it) }
-        if (image?.animation != null && activeLease != null) {
-          key(token, activeLease.host) {
-            AndroidView(factory = { context -> ImageView(context).apply {
-              scaleType = ImageView.ScaleType.FIT_CENTER
-              contentDescription = "评论原始动图"
-            } }, modifier = visual, update = { view -> controller.bind(activeLease, view) },
-                onRelease = { view -> controller.unbind(activeLease, view) })
-          }
-        } else if (image != null) Image(image.bitmap.asImageBitmap(), "评论原图", visual, contentScale = ContentScale.Fit)
-        else if (state.loading) CircularProgressIndicator(color = style.accent)
-        else Column(horizontalAlignment = Alignment.CenterHorizontally) {
-          Text(state.error ?: "图片加载失败", color = style.text)
-          TextButton(onClick = { action(controller::retry) }) { Text("重试", color = style.accent) }
-        }
+      PanelIconButton(Icons.Default.Share, "分享原图", style, enabled = state.image != null && !state.exporting) {
+        action { controller.share(it) { intent -> currentShare(intent) } }
       }
-      Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-        if (state.image?.animation != null) {
-          PanelIconButton(if (state.playing) Icons.Default.Pause else Icons.Default.PlayArrow,
-              if (state.playing) "暂停动图" else "播放动图", style) { action(controller::togglePlayback) }
-          Text(if (state.playing) "播放中" else "已暂停", color = style.secondaryText)
-        }
-        PanelIconButton(Icons.Default.ZoomOut, "缩小", style, enabled = state.image != null && scale > 1f) { transform(1f / 1.5f, Offset.Zero) }
-        Text("${(scale * 100).toInt()}%", color = style.secondaryText)
-        PanelIconButton(Icons.Default.ZoomIn, "放大", style, enabled = state.image != null && scale < 8f) { transform(1.5f, Offset.Zero) }
-        PanelIconButton(Icons.Default.FitScreen, "适应窗口", style) { scale = 1f; offset = Offset.Zero }
-      }
-      state.image?.let { Text("${it.width} × ${it.height} · 原始文件 ${(it.bytes.size / 1024)} KB", color = style.secondaryText) }
-      state.image?.animation?.let { Text("${it.format} · 暂停保留当前帧", color = style.secondaryText) }
-      if (state.image?.animation?.format in setOf("GIF", "动态 WebP")) Text("继续播放将从头开始", color = style.secondaryText)
-      state.image?.animationNotice?.let { Text(it, color = style.secondaryText) }
-      if (state.exporting) Text("正在处理原图…", color = style.secondaryText)
-      state.message?.let { Text(it, color = style.text) }
+      PanelIconButton(Icons.Default.Close, "关闭图片", style) { action(controller::close) }
     }
+    Box(Modifier.weight(1f).fillMaxWidth().clipToBounds().background(style.surfaceStrong)
+        .onSizeChanged { viewport = it; transform(1f, Offset.Zero) }
+        .pointerInput(token, state.image) { detectTransformGestures { _, pan, zoom, _ -> transform(zoom, pan) } },
+        contentAlignment = Alignment.Center) {
+      val image = state.image
+      val visual = Modifier.fillMaxSize().graphicsLayer {
+        scaleX = scale; scaleY = scale; translationX = offset.x; translationY = offset.y
+      }
+      val activeLease = lease?.takeIf { it.host == state.activeHost && controller.valid(it) }
+      if (image?.animation != null && activeLease != null) {
+        key(token, activeLease.host) {
+          AndroidView(factory = { context -> ImageView(context).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            contentDescription = "评论原始动图"
+          } }, modifier = visual, update = { view -> controller.bind(activeLease, view) },
+              onRelease = { view -> controller.unbind(activeLease, view) })
+        }
+      } else if (image != null) Image(image.bitmap.asImageBitmap(), "评论原图", visual, contentScale = ContentScale.Fit)
+      else if (state.loading) CircularProgressIndicator(color = style.accent)
+      else Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(state.error ?: "图片加载失败", color = style.text)
+        TextButton(onClick = { action(controller::retry) }) { Text("重试", color = style.highlightText) }
+      }
+    }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+      if (state.image?.animation != null) {
+        PanelIconButton(if (state.playing) Icons.Default.Pause else Icons.Default.PlayArrow,
+            if (state.playing) "暂停动图" else "播放动图", style) { action(controller::togglePlayback) }
+        Text(if (state.playing) "播放中" else "已暂停", color = style.secondaryText)
+      }
+      PanelIconButton(Icons.Default.ZoomOut, "缩小", style, enabled = state.image != null && scale > 1f) { transform(1f / 1.5f, Offset.Zero) }
+      Text("${(scale * 100).toInt()}%", color = style.secondaryText)
+      PanelIconButton(Icons.Default.ZoomIn, "放大", style, enabled = state.image != null && scale < 8f) { transform(1.5f, Offset.Zero) }
+      PanelIconButton(Icons.Default.FitScreen, "适应窗口", style) { scale = 1f; offset = Offset.Zero }
+    }
+    state.image?.let { Text("${it.width} × ${it.height} · 原始文件 ${(it.bytes.size / 1024)} KB", color = style.secondaryText) }
+    state.image?.animation?.let { Text("${it.format} · 暂停保留当前帧", color = style.secondaryText) }
+    if (state.image?.animation?.format in setOf("GIF", "动态 WebP")) Text("继续播放将从头开始", color = style.secondaryText)
+    state.image?.animationNotice?.let { Text(it, color = style.secondaryText) }
+    if (state.exporting) Text("正在处理原图…", color = style.secondaryText)
+    state.message?.let { Text(it, color = style.text) }
   }
 }

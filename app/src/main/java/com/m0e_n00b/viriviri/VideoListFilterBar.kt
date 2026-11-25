@@ -1,17 +1,13 @@
 package com.m0e_n00b.viriviri
 
+import androidx.compose.ui.semantics.Role
+import com.m0e_n00b.spatialworkbench.compose.WorkbenchSelectionTab
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material.Button
-import androidx.compose.material.ButtonDefaults
-import androidx.compose.material.Icon
-import androidx.compose.material.IconButton
-import androidx.compose.material.Text
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.ArrowUpward
@@ -19,10 +15,9 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.ViewModule
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.m0e_n00b.spatialworkbench.compose.LocalWorkbenchTheme
 import com.m0e_n00b.spatialworkbench.compose.WorkbenchPanelStyle
 
 private data class VideoListFilterOption<T>(val value: T, val label: String)
@@ -132,17 +127,7 @@ internal fun FilterButton(
     style: WorkbenchPanelStyle,
     onClick: () -> Unit,
 ) {
-  Button(
-      onClick = onClick,
-      enabled = enabled,
-      contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-      colors = ButtonDefaults.buttonColors(
-          backgroundColor = if (selected) style.accent else Color.Transparent,
-          contentColor = if (selected) style.accentContent else style.text,
-          disabledContentColor = style.secondaryText.copy(alpha = 0.45f),
-          disabledBackgroundColor = Color.Transparent,
-      ),
-  ) { Text(label, fontSize = 11.sp) }
+  WorkbenchSelectionTab(label, selected, onClick, style, enabled = enabled, role = Role.Button)
 }
 
 @androidx.compose.runtime.Composable

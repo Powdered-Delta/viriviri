@@ -16,15 +16,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.unit.dp
-import com.m0e_n00b.spatialworkbench.compose.WorkbenchPanelStyle
+import com.m0e_n00b.spatialworkbench.compose.LocalWorkbenchTheme
 import com.m0e_n00b.spatialworkbench.core.CinemaPalette
 
 /** Left circle is the spatial grab target; reset stays outside its collider. */
 @Composable
 internal fun ImmersiveInputGrabBar(onReset: () -> Unit, captureInputAdmission: () -> (() -> Boolean)) {
-  val style = WorkbenchPanelStyle.fromPalette(CinemaPalette.DARK)
+  val style = LocalWorkbenchTheme.current.panel
   val admitted = captureInputAdmission()
-  val circle = Modifier.size(64.dp).background(style.surface.copy(alpha = 0.45f), CircleShape)
+  val circle = Modifier.size(64.dp).background(style.surface.copy(alpha = LocalWorkbenchTheme.current.grabHandleOpacity), CircleShape)
   Row(
       Modifier.fillMaxSize().focusProperties { canFocus = false },
       horizontalArrangement = Arrangement.SpaceBetween,

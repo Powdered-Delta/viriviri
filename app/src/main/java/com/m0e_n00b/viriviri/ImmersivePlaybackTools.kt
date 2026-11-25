@@ -8,8 +8,6 @@ import android.os.Handler
 import android.view.PixelCopy
 import android.view.Surface
 import androidx.compose.foundation.layout.*
-import androidx.compose.material.MaterialTheme
-import androidx.compose.material.darkColors
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -30,7 +28,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
-internal enum class ImmersiveTool { PREVIEW, SEEK, FRAME, FRAME_HIDDEN, TRANSPORT_OPTIONS }
+internal enum class ImmersiveTool { PREVIEW, SEEK, FRAME, FRAME_HIDDEN, TRANSPORT_OPTIONS, CAPTIONS }
 
 @Composable
 internal fun ImmersivePlaybackTools(
@@ -51,6 +49,7 @@ internal fun ImmersivePlaybackTools(
 ) {
   val player = app.playerSession.player
   val ui by app.state.collectAsState()
+  val captionMenu by app.playerSession.captions.menu.collectAsState()
   val context = LocalContext.current
   val source by app.playerSession.frameSource.collectAsState()
   val displayed by app.playerSession.renderedFrame.collectAsState()
@@ -94,66 +93,64 @@ internal fun ImmersivePlaybackTools(
     }
   }
 
-  MaterialTheme(colors = darkColors()) {
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-      when (tool) {
-        ImmersiveTool.PREVIEW -> PancakeSeekThumbnail(app, source, position, duration,
-            Modifier.fillMaxWidth().padding(bottom = 10.dp))
-        ImmersiveTool.SEEK -> PancakeSeekEditor(position, duration, duration > 0 && player.isCurrentMediaItemSeekable,
-            onSeek, { onSeek(position + it) }, onClose, onConfirm, Modifier.padding(6.dp), stickInput)
-        ImmersiveTool.FRAME -> {
-          val size = player.videoSize
-          val rate = frame?.frameRate ?: source?.frameRate
-          val format = if (frame == null || size.width <= 0) null else {
-            val suffix = rate?.let { "@" + String.format(Locale.ROOT, "%.3f", it).trimEnd('0').trimEnd('.') + "fps" }.orEmpty()
-            "${size.width}×${size.height}$suffix"
-          }
-          PancakeFramePanel(frame?.presentationTimeUs, format, null, step, { step = it },
-              ready && !busy && (step.unit == FrameStepUnit.SECONDS || index != null),
-              onStep = { direction ->
-                val current = frame
-                if (ready && current != null) runAction {
-                  stepImmersiveFrame(app, current, index, step, direction)
-                }
-              },
-              quality = ui.playbackQuality, qualityEnabled = ready && !busy,
-              onQuality = { quality ->
-                status = null
-                frame?.let { app.reloadPausedFrameAtQuality(quality, it) }
-              },
-              subtitles = subtitles, onSubtitles = onSubtitles, danmaku = danmaku,
-              onDanmaku = onDanmaku.takeIf { app.supports(PlatformFeature.DANMAKU) },
-              exportEnabled = ready && !busy,
-              onExport = { share ->
-                runAction {
-                  val bitmap = capture()
-                  try {
-                    val chooser = withContext(Dispatchers.IO) {
-                      val bytes = ByteArrayOutputStream()
-                      if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, bytes)) throw IOException("截图编码失败")
-                      val image = ViewerImage(bytes.toByteArray(), bitmap, "image/png", "png", bitmap.width, bitmap.height)
-                      if (share) viewerShareIntent(context, image) else { saveViewerImage(context, image); null }
-                    }
-                    if (chooser != null) context.startActivity(chooser)
-                    else status = "截图已保存"
-                  } finally {
-                    bitmap.recycle()
-                  }
-                }
-              },
-              status = when {
-                busy -> "处理中…"
-                ui.isResolvingPlayback -> "正在切换清晰度…"
-                ui.error != null -> ui.error
-                status != null -> status
-                frame == null -> "等待当前清晰度的画面…"
-                index == null && step.unit == FrameStepUnit.FRAMES -> "当前片源不支持帧步进"
-                else -> null
-              },
-              onHide = onHide, onExit = onClose, modifier = Modifier.padding(6.dp))
+  Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+    when (tool) {
+      ImmersiveTool.PREVIEW -> PancakeSeekThumbnail(app, source, position, duration,
+          Modifier.fillMaxWidth().padding(bottom = 10.dp))
+      ImmersiveTool.SEEK -> PancakeSeekEditor(position, duration, duration > 0 && player.isCurrentMediaItemSeekable,
+          onSeek, { onSeek(position + it) }, onClose, onConfirm, Modifier.padding(6.dp), stickInput)
+      ImmersiveTool.FRAME -> {
+        val size = player.videoSize
+        val rate = frame?.frameRate ?: source?.frameRate
+        val format = if (frame == null || size.width <= 0) null else {
+          val suffix = rate?.let { "@" + String.format(Locale.ROOT, "%.3f", it).trimEnd('0').trimEnd('.') + "fps" }.orEmpty()
+          "${size.width}×${size.height}$suffix"
         }
-        ImmersiveTool.FRAME_HIDDEN, ImmersiveTool.TRANSPORT_OPTIONS -> Unit
+        PancakeFramePanel(frame?.presentationTimeUs, format, null, step, { step = it },
+            ready && !busy && (step.unit == FrameStepUnit.SECONDS || index != null),
+            onStep = { direction ->
+              val current = frame
+              if (ready && current != null) runAction {
+                stepImmersiveFrame(app, current, index, step, direction)
+              }
+            },
+            quality = ui.playbackQuality, qualityEnabled = ready && !busy,
+            onQuality = { quality ->
+              status = null
+              frame?.let { app.reloadPausedFrameAtQuality(quality, it) }
+            },
+            subtitles = subtitles, onSubtitles = onSubtitles.takeIf { captionMenu.selected != null }, danmaku = danmaku,
+            onDanmaku = onDanmaku.takeIf { app.supports(PlatformFeature.DANMAKU) },
+            exportEnabled = ready && !busy,
+            onExport = { share ->
+              runAction {
+                val bitmap = capture()
+                try {
+                  val chooser = withContext(Dispatchers.IO) {
+                    val bytes = ByteArrayOutputStream()
+                    if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, bytes)) throw IOException("截图编码失败")
+                    val image = ViewerImage(bytes.toByteArray(), bitmap, "image/png", "png", bitmap.width, bitmap.height)
+                    if (share) viewerShareIntent(context, image) else { saveViewerImage(context, image); null }
+                  }
+                  if (chooser != null) context.startActivity(chooser)
+                  else status = "截图已保存"
+                } finally {
+                  bitmap.recycle()
+                }
+              }
+            },
+            status = when {
+              busy -> "处理中…"
+              ui.isResolvingPlayback -> "正在切换清晰度…"
+              ui.error != null -> ui.error
+              status != null -> status
+              frame == null -> "等待当前清晰度的画面…"
+              index == null && step.unit == FrameStepUnit.FRAMES -> "当前片源不支持帧步进"
+              else -> null
+            },
+            onHide = onHide, onExit = onClose, modifier = Modifier.padding(6.dp))
       }
+      ImmersiveTool.FRAME_HIDDEN, ImmersiveTool.TRANSPORT_OPTIONS, ImmersiveTool.CAPTIONS -> Unit
     }
   }
 }

@@ -21,7 +21,11 @@ internal class EngagementSession(val uid: Long, val revision: Long, private val 
       ?: throw EngagementFailure("登录会话缺少操作凭证，请重新登录")
   override fun toString() = "EngagementSession(redacted)"
 }
-internal class EngagementFailure(val readable: String, val commentsClosed: Boolean = false) : Exception(readable)
+internal class EngagementFailure(
+    val readable: String,
+    val commentsClosed: Boolean = false,
+    val retryableRead: Boolean = false,
+) : Exception(readable)
 internal class EngagementUnknown : Exception("操作结果未确认")
 internal data class EngagementRelation(val liked: Boolean, val coins: Int, val favorite: Boolean)
 internal data class FavoriteFolder(val id: Long, val title: String, val contains: Boolean)
@@ -82,9 +86,10 @@ internal class BilibiliEngagementApi {
           requireNotNull(session).requireCurrent()
           connection.outputStream.use { output -> requireNotNull(session).requireCurrent(); output.write(bytes) }
         }
-        if (connection.responseCode != 200) {
+        val status = connection.responseCode
+        if (status != 200) {
           if (write) throw EngagementUnknown()
-          throw EngagementFailure("请求失败（HTTP ${connection.responseCode}），请重试")
+          throw EngagementFailure("请求失败（HTTP $status），请重试", retryableRead = status in 500..599)
         }
         val bytes = connection.inputStream.use { input ->
           val output = java.io.ByteArrayOutputStream()
@@ -111,7 +116,8 @@ internal class BilibiliEngagementApi {
         if (continuation.isActive) continuation.resume(json)
       } catch (e: Exception) {
         if (continuation.isActive) continuation.resumeWithException(
-            if (e is EngagementFailure || e is EngagementUnknown) e else if (write) EngagementUnknown() else EngagementFailure("网络请求未完成，请重试"))
+            if (e is EngagementFailure || e is EngagementUnknown) e else if (write) EngagementUnknown()
+            else EngagementFailure("网络请求未完成，请重试", retryableRead = e is java.io.IOException))
       } finally { connection.disconnect() }
     }
   }

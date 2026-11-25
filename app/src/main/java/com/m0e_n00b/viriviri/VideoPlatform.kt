@@ -33,6 +33,9 @@ internal class UnsupportedPlatformCapabilityException(platformId: String, capabi
 internal interface CreatorProfileProvider {
   fun loadProfile(identity: CreatorIdentity): CreatorProfile
   fun loadUploads(identity: CreatorIdentity, request: VideoPageRequest = VideoPageRequest()): VideoPage
+  val supportsUploadSearch: Boolean get() = false
+  fun searchUploads(identity: CreatorIdentity, query: String, request: VideoPageRequest): VideoPage =
+      throw UnsupportedPlatformCapabilityException(identity.platformId, "creator upload search")
 }
 
 /**
@@ -66,7 +69,11 @@ internal interface VideoPlatform {
       quality: PlaybackQuality = PlaybackQuality.AUTO,
   ): PlaybackSource
 
+  fun resolvePlaybackSource(identity: MediaIdentity, quality: PlaybackQuality, tryGuest1080p: Boolean): PlaybackSource =
+      resolvePlaybackSource(identity, quality)
+
   fun danmakuSource(identity: MediaIdentity): DanmakuDataSource = EmptyDanmakuDataSource
+  fun loadCaptionTracks(identity: MediaIdentity): List<CaptionTrack.External> = emptyList()
 
   /** Public non-credential headers only. The platform must not return account/session cookies. */
   fun imageRequestHeaders(): Map<String, String> = emptyMap()

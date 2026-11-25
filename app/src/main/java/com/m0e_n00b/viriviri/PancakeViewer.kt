@@ -1,39 +1,37 @@
 package com.m0e_n00b.viriviri
 
+import androidx.compose.ui.unit.Dp
+import com.m0e_n00b.spatialworkbench.compose.WorkbenchIconButton
+import android.content.ContextWrapper
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
-import android.content.ContextWrapper
 import android.view.TextureView
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
-import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.*
+import androidx.compose.material.SliderDefaults
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -41,13 +39,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.DpOffset
-import androidx.media3.common.C
+import androidx.compose.ui.unit.dp
 import androidx.media3.common.Player
-import androidx.media3.common.text.CueGroup
 import androidx.media3.exoplayer.SeekParameters
+import com.m0e_n00b.spatialworkbench.compose.LocalWorkbenchTheme
 import com.m0e_n00b.spatialworkbench.core.CinemaPalette
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -58,13 +56,13 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withTimeoutOrNull
 
-private enum class PancakeOverlay { NONE, MENU, QUALITY, SPEED, VOLUME, RATIO, SEEK, PARTS, INTRO, FRAME, FRAME_HIDDEN }
+private enum class PancakeOverlay { NONE, MENU, QUALITY, SPEED, VOLUME, RATIO, CAPTIONS, PLAYBACK_INFO, SEEK, PARTS, INTRO, FRAME, FRAME_HIDDEN }
 
 @Composable
 internal fun PancakeViewer(
@@ -78,6 +76,7 @@ internal fun PancakeViewer(
     onReturnToImmersive: () -> Unit,
 ) {
   val player = app.playerSession.player
+  val seekSeconds = state.playbackPreferences.seekSeconds
   val identity = state.selected?.identity
   var overlay by remember(identity) { mutableStateOf(PancakeOverlay.NONE) }
   var transportVisible by remember(identity, fullscreen) { mutableStateOf(true) }
@@ -99,8 +98,9 @@ internal fun PancakeViewer(
   }
   var speed by remember(player) { mutableStateOf(player.playbackParameters.speed) }
   var volume by remember(player) { mutableStateOf(player.volume) }
-  var captions by remember(player) { mutableStateOf(player.currentCues.cues.mapNotNull { it.text }.joinToString("\n")) }
-  var captionsEnabled by remember(player) { mutableStateOf(!player.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT)) }
+  val captionSession = app.playerSession.captions
+  val captionMenu by captionSession.menu.collectAsState()
+  val captionsEnabled = captionMenu.selected != null
   val danmakuVisible by app.playerSession.danmakuVisible.collectAsState()
   val hasDanmaku = app.supports(PlatformFeature.DANMAKU)
   var frameStep by remember(identity) { mutableStateOf(FrameStep()) }
@@ -122,25 +122,6 @@ internal fun PancakeViewer(
   var frameOperation by remember { mutableStateOf<Job?>(null) }
   var frameStatus by remember(identity) { mutableStateOf<String?>(null) }
   var frameOffset by remember(identity) { mutableStateOf<Int?>(0) }
-  if (frameMode) {
-    DisposableEffect(player) {
-      val textDisabled = C.TRACK_TYPE_TEXT in player.trackSelectionParameters.disabledTrackTypes
-      if (textDisabled) {
-        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
-            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false).build()
-      }
-      onDispose {
-        if (textDisabled) {
-          player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
-              .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
-        }
-      }
-    }
-  }
-  val immersiveInteraction = remember { MutableInteractionSource() }
-  val immersiveHovered by immersiveInteraction.collectIsHoveredAsState()
-  val immersiveFocused by immersiveInteraction.collectIsFocusedAsState()
-
   fun refresh() {
     position = player.currentPosition.coerceAtLeast(0)
     duration = player.duration.coerceAtLeast(0)
@@ -151,14 +132,10 @@ internal fun PancakeViewer(
     playing = player.playWhenReady
     speed = player.playbackParameters.speed
     volume = player.volume
-    captionsEnabled = !player.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT)
   }
   DisposableEffect(player) {
     val listener = object : Player.Listener {
       override fun onEvents(player: Player, events: Player.Events) = refresh()
-      override fun onCues(cueGroup: CueGroup) {
-        captions = cueGroup.cues.mapNotNull { it.text }.joinToString("\n")
-      }
     }
     player.addListener(listener)
     refresh()
@@ -184,7 +161,7 @@ internal fun PancakeViewer(
     generateSequence(context) { (it as? ContextWrapper)?.baseContext }.filterIsInstance<PancakeActivity>().firstOrNull()
   }
   val seekByStick by rememberUpdatedState<(Int) -> Unit> { direction ->
-    seekTo(player.currentPosition + direction * 10_000L)
+    seekTo(player.currentPosition + direction * seekSeconds * 1_000L)
   }
   DisposableEffect(activity, pointerOverVideo, overlay, canSeek) {
     var held = 0
@@ -229,10 +206,21 @@ internal fun PancakeViewer(
   }
   val speedOptions: @Composable () -> Unit = {
     PancakeOption("盯帧", icon = Icons.Default.SlowMotionVideo, enabled = canSeek, onClick = ::beginFrameMode)
-    PlaybackSpeedControl.supportedSpeeds.forEach { option ->
+    state.playbackPreferences.speeds.forEach { option ->
       PancakeOption(PlaybackSpeedControl.label(option), selected = option == speed) {
         player.playbackParameters = player.playbackParameters.withSpeed(option)
         dismissSelect()
+      }
+    }
+  }
+  fun openCaptions() {
+    app.loadCaptionTracks()
+    overlay = PancakeOverlay.CAPTIONS
+  }
+  val captionOptions: @Composable () -> Unit = {
+    captionMenu.items().forEach { item ->
+      PancakeOption(item.label, selected = item.enabled && item.track == captionMenu.selected, enabled = item.enabled) {
+        captionSession.select(item.track)
       }
     }
   }
@@ -419,7 +407,8 @@ internal fun PancakeViewer(
       else -> onDetailBack()
     }
   }
-  BackHandler(!state.accountOpen && !state.profileOpen && !state.inputUi.visible, onBack = ::back)
+  BackHandler(!state.accountOpen && !state.profileOpen && !state.guestProfileOpen && !state.settingsOpen &&
+      !state.inputUi.visible, onBack = ::back)
 
   Box(Modifier.fillMaxSize()) {
     Row(
@@ -427,7 +416,7 @@ internal fun PancakeViewer(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
       Column(Modifier.weight(1f).fillMaxHeight()) {
-        Box(Modifier.fillMaxWidth().weight(1f).background(Color.Black).pointerInput(Unit) {
+        Box(Modifier.fillMaxWidth().weight(1f).background(LocalWorkbenchTheme.current.mediaBackground).pointerInput(Unit) {
           awaitPointerEventScope {
             while (true) {
               val event = awaitPointerEvent(PointerEventPass.Initial)
@@ -461,32 +450,36 @@ internal fun PancakeViewer(
               DanmakuOverlay(DanmakuOverlayProps(state.appliedDanmakuRequest(), app::danmakuStreamSource,
                   { player.currentPosition }, { player.isPlaying }), visible = !frameMode || frameDanmaku)
             }
-            if ((if (frameMode) frameSubtitles else captionsEnabled) && captions.isNotBlank()) {
+            val captions = if (!state.isResolvingPlayback && state.appliedPlaybackIdentity == identity &&
+                (if (frameMode) frameSubtitles else captionsEnabled)) {
+              playbackCaptionText(app.playerSession)
+            } else ""
+            if (captions.isNotBlank()) {
               val bottom = when (overlay) {
                 PancakeOverlay.SEEK -> 214.dp
                 PancakeOverlay.FRAME -> 280.dp
                 PancakeOverlay.FRAME_HIDDEN -> 12.dp
                 else -> if (transportVisible) 92.dp else 12.dp
               }
-              Text(captions, color = Color.White, modifier = Modifier.align(Alignment.BottomCenter)
+              Text(captions, color = LocalWorkbenchTheme.current.mediaForeground, modifier = Modifier.align(Alignment.BottomCenter)
                   .padding(bottom = bottom)
-                  .background(Color.Black.copy(alpha = 0.75f)).padding(6.dp))
+                  .background(LocalWorkbenchTheme.current.subtitleScrim).padding(6.dp))
             }
           }
           if (transportVisible && !frameMode) {
-            Row(Modifier.align(Alignment.TopCenter).fillMaxWidth().background(Color.Black.copy(alpha = 0.7f)),
+            Row(Modifier.align(Alignment.TopCenter).fillMaxWidth().background(LocalWorkbenchTheme.current.upperControlsScrim),
                 horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
               if (fullscreen) {
-                PancakeIcon(Icons.AutoMirrored.Filled.ArrowBack, "返回视频详情", onClick = ::back)
-                PancakeIcon(Icons.Default.Home, "主页", onClick = onHome)
+                PancakeIcon(Icons.AutoMirrored.Filled.ArrowBack, "返回视频详情", overVideo = true, mediaScrim = false, onClick = ::back)
+                PancakeIcon(Icons.Default.Home, "主页", overVideo = true, mediaScrim = false, onClick = onHome)
                 Spacer(Modifier.weight(1f))
-                PancakeIcon(Icons.Default.PlaylistPlay, "选集") { overlay = PancakeOverlay.PARTS }
-                PancakeIcon(Icons.Default.Info, "简介") { overlay = PancakeOverlay.INTRO }
+                PancakeIcon(Icons.Default.PlaylistPlay, "选集", overVideo = true, mediaScrim = false) { overlay = PancakeOverlay.PARTS }
+                PancakeIcon(Icons.Default.Info, "简介", overVideo = true, mediaScrim = false) { overlay = PancakeOverlay.INTRO }
               }
-              PancakeIcon(Icons.Default.PictureInPictureAlt, "画中画", onClick = onMinimize)
-              if (!fullscreen) PancakeIcon(Icons.Default.Fullscreen, "全屏") { onFullscreenChange(true) }
+              PancakeIcon(Icons.Default.PictureInPictureAlt, "画中画", overVideo = true, mediaScrim = false, onClick = onMinimize)
+              if (!fullscreen) PancakeIcon(Icons.Default.Fullscreen, "全屏", overVideo = true, mediaScrim = false) { onFullscreenChange(true) }
               PancakeSelect(fromMenu, ::dismissSelect, anchor = {
-                PancakeIcon(Icons.Default.MoreVert, "更多播放设置") {
+                PancakeIcon(Icons.Default.MoreVert, "更多播放设置", overVideo = true, mediaScrim = false) {
                   fromMenu = true
                   overlay = PancakeOverlay.MENU
                 }
@@ -497,11 +490,14 @@ internal fun PancakeViewer(
                 }
                 when (overlay) {
                   PancakeOverlay.MENU -> {
+                    PancakeOption("字幕（CC）", onClick = ::openCaptions)
                     listOf("倍速" to PancakeOverlay.SPEED, "清晰度" to PancakeOverlay.QUALITY,
-                        "音量" to PancakeOverlay.VOLUME, "画面比例" to PancakeOverlay.RATIO).forEach { (label, target) ->
+                        "音量" to PancakeOverlay.VOLUME, "画面比例" to PancakeOverlay.RATIO,
+                        "播放信息" to PancakeOverlay.PLAYBACK_INFO).forEach { (label, target) ->
                       PancakeOption(label) { overlay = target }
                     }
                   }
+                  PancakeOverlay.CAPTIONS -> captionOptions()
                   PancakeOverlay.SPEED -> speedOptions()
                   PancakeOverlay.QUALITY -> qualityOptions()
                   PancakeOverlay.RATIO -> PlaybackDisplayRatio.entries.forEach { ratio ->
@@ -510,53 +506,57 @@ internal fun PancakeViewer(
                       dismissSelect()
                     }
                   }
+                  PancakeOverlay.PLAYBACK_INFO -> Text(app.currentPlaybackInfo(), Modifier.padding(12.dp))
                   PancakeOverlay.VOLUME -> PancakeVolumeSlider(volume) { player.volume = it }
                   else -> Unit
                 }
               }
               if (fullscreen) {
-                PancakeImmersiveAction(immersiveInteraction, onClick = onReturnToImmersive)
+                PancakeImmersiveAction(overVideo = true, onClick = onReturnToImmersive)
               }
             }
             if (overlay != PancakeOverlay.SEEK) {
               Row(Modifier.align(Alignment.Center), horizontalArrangement = Arrangement.spacedBy(12.dp),
                   verticalAlignment = Alignment.CenterVertically) {
-                PancakeIcon(Icons.Default.Replay10, "快退 10 秒", enabled = canSeek, overVideo = true) { seekTo(position - 10_000) }
-                Button(onClick = { player.togglePlayback() },
-                    colors = ButtonDefaults.buttonColors(backgroundColor = Color(0xFF2456AB), contentColor = Color.White),
-                    modifier = Modifier.size(64.dp), shape = CircleShape,
-                    contentPadding = PaddingValues(0.dp), enabled = identity != null) {
-                  Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, if (playing) "暂停" else "播放")
+                PancakeIcon(Icons.Default.Replay10, "快退 $seekSeconds 秒", enabled = canSeek, overVideo = true) { seekTo(position - seekSeconds * 1_000L) }
+                PancakeIcon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow,
+                    if (playing) "暂停" else "播放", size = 64.dp, enabled = identity != null, overVideo = true) {
+                  player.togglePlayback()
                 }
-                PancakeIcon(Icons.Default.Forward10, "快进 10 秒", enabled = canSeek, overVideo = true) { seekTo(position + 10_000) }
+                PancakeIcon(Icons.Default.Forward10, "快进 $seekSeconds 秒", enabled = canSeek, overVideo = true) { seekTo(position + seekSeconds * 1_000L) }
               }
               if (seekPreview != null && overlay == PancakeOverlay.NONE && canSeek) {
                 PancakeSeekThumbnail(app, frameSource, seekPreview!!, duration,
                     Modifier.align(Alignment.BottomCenter).padding(bottom = 92.dp))
               }
-              Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color.Black.copy(alpha = 0.8f)).padding(horizontal = 8.dp)) {
+              Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(LocalWorkbenchTheme.current.timelineScrim).padding(horizontal = 8.dp)) {
                 val max = duration.coerceAtLeast(1).toFloat()
                 Slider(value = (seekPreview ?: position).toFloat().coerceIn(0f, max), valueRange = 0f..max,
                     onValueChange = { seekPreview = it.toLong() },
+                    colors = SliderDefaults.colors(thumbColor = LocalWorkbenchTheme.current.activeTrack,
+                        activeTrackColor = LocalWorkbenchTheme.current.activeTrack,
+                        inactiveTrackColor = LocalWorkbenchTheme.current.inactiveTrack,
+                        disabledThumbColor = LocalWorkbenchTheme.current.mediaForeground,
+                        disabledActiveTrackColor = LocalWorkbenchTheme.current.inactiveTrack,
+                        disabledInactiveTrackColor = LocalWorkbenchTheme.current.inactiveTrack),
                     onValueChangeFinished = { seekPreview?.let(::seekTo); seekPreview = null }, enabled = canSeek)
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                  Text("${pancakeTime(seekPreview ?: position)} / ${pancakeTime(duration)}", color = Color.White,
+                  Text("${pancakeTime(seekPreview ?: position)} / ${pancakeTime(duration)}", color = LocalWorkbenchTheme.current.mediaForeground,
                       modifier = Modifier.weight(1f), maxLines = 1)
-                  PancakeIcon(Icons.Default.Schedule, "空降", enabled = canSeek) {
+                  PancakeIcon(Icons.Default.Schedule, "空降", enabled = canSeek, overVideo = true, mediaScrim = false) {
                     seekPreview = position.coerceIn(0, duration)
                     overlay = PancakeOverlay.SEEK
                   }
-                  PancakeIcon(Icons.Default.ClosedCaption, if (captionsEnabled) "关闭字幕" else "开启字幕",
-                      selected = captionsEnabled) {
-                    player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
-                        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, captionsEnabled).build()
-                  }
+                  PancakeSelect(overlay == PancakeOverlay.CAPTIONS && !fromMenu, ::dismissSelect, anchor = {
+                    PancakeIcon(Icons.Default.ClosedCaption, "字幕（CC）", selected = captionsEnabled,
+                        overVideo = true, mediaScrim = false, onClick = ::openCaptions)
+                  }, options = captionOptions)
                   if (hasDanmaku) PancakeIcon(Icons.Default.Subtitles, if (danmakuVisible) "关闭弹幕" else "开启弹幕",
-                      selected = danmakuVisible) {
+                      selected = danmakuVisible, overVideo = true, mediaScrim = false) {
                     app.playerSession.setDanmakuVisible(!danmakuVisible)
                   }
                   PancakeSelect(overlay == PancakeOverlay.VOLUME && !fromMenu, ::dismissSelect, anchor = {
-                    PancakeIcon(Icons.Default.VolumeUp, "音量 ${PlaybackVolumeControl.compactLabel(volume)}") {
+                    PancakeIcon(Icons.Default.VolumeUp, "音量 ${PlaybackVolumeControl.compactLabel(volume)}", overVideo = true, mediaScrim = false) {
                       overlay = PancakeOverlay.VOLUME
                     }
                   }) {
@@ -564,12 +564,12 @@ internal fun PancakeViewer(
                   }
                   PancakeSelect(overlay == PancakeOverlay.SPEED && !fromMenu, ::dismissSelect, anchor = {
                     TextButton(onClick = { overlay = PancakeOverlay.SPEED }) {
-                      Text(PlaybackSpeedControl.label(speed), color = Color.White)
+                      Text(PlaybackSpeedControl.label(speed), color = LocalWorkbenchTheme.current.mediaForeground)
                     }
                   }, options = speedOptions)
                   PancakeSelect(overlay == PancakeOverlay.QUALITY && !fromMenu, ::dismissSelect, anchor = {
                     TextButton(onClick = { overlay = PancakeOverlay.QUALITY }) {
-                      Text(state.playbackQuality.label, color = Color.White)
+                      Text(state.playbackQuality.label, color = LocalWorkbenchTheme.current.mediaForeground)
                     }
                   }, options = qualityOptions)
                 }
@@ -604,7 +604,7 @@ internal fun PancakeViewer(
                   }
                 },
                 subtitles = frameSubtitles,
-                onSubtitles = { frameSubtitles = !frameSubtitles },
+                onSubtitles = if (captionsEnabled) { { frameSubtitles = !frameSubtitles } } else null,
                 danmaku = frameDanmaku,
                 onDanmaku = if (hasDanmaku) ({
                   frameDanmakuCreated = true
@@ -630,7 +630,7 @@ internal fun PancakeViewer(
             val contentPanel = overlay == PancakeOverlay.PARTS || overlay == PancakeOverlay.INTRO
             Surface(
                 modifier = Modifier.align(Alignment.TopEnd).padding(top = 48.dp, end = 8.dp).width(if (contentPanel) 320.dp else 224.dp),
-                color = Color(0xFF202936), contentColor = Color.White,
+                color = LocalWorkbenchTheme.current.menuSurface, contentColor = LocalWorkbenchTheme.current.panel.text,
                 shape = MaterialTheme.shapes.medium, elevation = 8.dp,
             ) {
               Column(Modifier.heightIn(max = 310.dp).verticalScroll(rememberScrollState()).padding(8.dp)) {
@@ -645,7 +645,7 @@ internal fun PancakeViewer(
                       }
                     }
                   }
-                  PancakeOverlay.INTRO -> VideoDescription(app, CinemaPalette.DARK)
+                  PancakeOverlay.INTRO -> VideoDescription(app, LocalWorkbenchTheme.current.palette)
                   else -> Unit
                 }
                 PancakeIcon(Icons.Default.Close, "关闭", onClick = ::closeOverlay)
@@ -656,10 +656,10 @@ internal fun PancakeViewer(
         if (!fullscreen) {
           Column(Modifier.fillMaxWidth().heightIn(max = 156.dp).verticalScroll(rememberScrollState()).padding(top = 6.dp)) {
             CreatorProfileEntry(app, inlineFollow = true)
-            EngagementEntry(app, CinemaPalette.DARK, includeComments = false, besideComments = true)
-            VideoMetadata(app, CinemaPalette.DARK)
-            VideoDescription(app, CinemaPalette.DARK)
-            state.error?.let { Text(it, color = Color(0xFFFFB4AB)) }
+            EngagementEntry(app, LocalWorkbenchTheme.current.palette, includeComments = false, besideComments = true)
+            VideoMetadata(app, LocalWorkbenchTheme.current.palette)
+            VideoDescription(app, LocalWorkbenchTheme.current.palette)
+            state.error?.let { Text(it, color = LocalWorkbenchTheme.current.danger) }
           }
         }
       }
@@ -672,21 +672,12 @@ internal fun PancakeViewer(
         PancakeIcon(Icons.AutoMirrored.Filled.ArrowBack, "返回列表", onClick = ::back)
         PancakeIcon(Icons.Default.Home, "主页", onClick = onHome)
         Text(state.selected?.title.orEmpty(), Modifier.weight(1f).padding(horizontal = 8.dp),
-            color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        PancakeImmersiveAction(immersiveInteraction, onClick = onReturnToImmersive)
+            color = LocalWorkbenchTheme.current.panel.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        PancakeImmersiveAction(onClick = onReturnToImmersive)
       }
     } else if (frameMode) {
       Box(Modifier.align(Alignment.TopEnd)) {
-        PancakeImmersiveAction(immersiveInteraction, onClick = onReturnToImmersive, overVideo = true)
-      }
-    }
-    if ((!fullscreen || frameMode || transportVisible) &&
-        (overlay == PancakeOverlay.NONE || frameMode) &&
-        (immersiveHovered || immersiveFocused)) {
-      Surface(Modifier.align(Alignment.TopEnd).padding(top = 52.dp, end = 8.dp),
-          shape = MaterialTheme.shapes.small, color = Color(0xFF202936), contentColor = Color.White) {
-        Text(PANCAKE_IMMERSIVE_LABEL, Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-            style = MaterialTheme.typography.body2)
+        PancakeImmersiveAction(overVideo = true, onClick = onReturnToImmersive)
       }
     }
     if (overlay == PancakeOverlay.SEEK) {
@@ -755,11 +746,12 @@ private fun PancakeOption(
     onClick: () -> Unit,
 ) {
   DropdownMenuItem(onClick = onClick, enabled = enabled) {
+    val content = if (selected) LocalWorkbenchTheme.current.highlight else LocalContentColor.current
     Box(Modifier.width(26.dp)) {
       val leading = if (selected) Icons.Default.Check else icon
-      if (leading != null) Icon(leading, contentDescription = null, modifier = Modifier.size(18.dp))
+      if (leading != null) Icon(leading, contentDescription = null, modifier = Modifier.size(18.dp), tint = content)
     }
-    Text(label, color = if (selected) MaterialTheme.colors.primary else LocalContentColor.current)
+    Text(label, color = content)
   }
 }
 
@@ -783,7 +775,7 @@ internal fun PancakeFramePanel(
     qualityEnabled: Boolean,
     onQuality: (PlaybackQuality) -> Unit,
     subtitles: Boolean,
-    onSubtitles: () -> Unit,
+    onSubtitles: (() -> Unit)?,
     danmaku: Boolean,
     onDanmaku: (() -> Unit)?,
     exportEnabled: Boolean,
@@ -793,10 +785,10 @@ internal fun PancakeFramePanel(
     onExit: () -> Unit,
     modifier: Modifier,
 ) {
-  val accent = Color(0xFFFFD666)
+  val accent = LocalWorkbenchTheme.current.highlight
   var qualityExpanded by remember { mutableStateOf(false) }
-  Surface(modifier.widthIn(max = 600.dp).fillMaxWidth(), color = Color(0xFF1A2230),
-      contentColor = Color.White, shape = MaterialTheme.shapes.medium, elevation = 8.dp) {
+  Surface(modifier.widthIn(max = 600.dp).fillMaxWidth(), color = LocalWorkbenchTheme.current.panel.surface,
+      contentColor = LocalWorkbenchTheme.current.panel.text, shape = MaterialTheme.shapes.large, elevation = 8.dp) {
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
       Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Column(Modifier.weight(1f)) {
@@ -823,7 +815,7 @@ internal fun PancakeFramePanel(
         FramePanelButton("隐藏面板", onClick = onHide)
         FramePanelButton("退出盯帧", onClick = onExit)
       }
-      Divider(color = Color.White.copy(alpha = 0.2f))
+      Divider(color = LocalWorkbenchTheme.current.panel.border.copy(alpha = LocalWorkbenchTheme.current.dividerOpacity))
       Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
         Column(Modifier.weight(1.5f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
           Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -849,7 +841,8 @@ internal fun PancakeFramePanel(
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
           Text("画面与截图", style = MaterialTheme.typography.caption)
           Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            FramePanelButton("字幕", Modifier.weight(1f), Icons.Default.ClosedCaption, selected = subtitles, onClick = onSubtitles)
+            FramePanelButton("字幕", Modifier.weight(1f), Icons.Default.ClosedCaption, selected = subtitles,
+                enabled = onSubtitles != null) { onSubtitles?.invoke() }
             FramePanelButton("弹幕", Modifier.weight(1f), Icons.Default.Subtitles, selected = danmaku,
                 enabled = onDanmaku != null) { onDanmaku?.invoke() }
           }
@@ -883,8 +876,9 @@ private fun FramePanelButton(
   Button(onClick = onClick, enabled = enabled, modifier = modifier.heightIn(min = 48.dp),
       elevation = null, contentPadding = PaddingValues(horizontal = 6.dp),
       colors = ButtonDefaults.buttonColors(
-          backgroundColor = if (selected) Color(0xFF2456AB) else Color(0xFF374355),
-          contentColor = Color.White,
+          backgroundColor = if (selected) LocalWorkbenchTheme.current.mainColor else LocalWorkbenchTheme.current.panel.surfaceStrong,
+          contentColor = if (selected) LocalWorkbenchTheme.current.onMainColor else LocalWorkbenchTheme.current.panel.text,
+          disabledContentColor = LocalWorkbenchTheme.current.panel.secondaryText,
       )) {
     if (icon != null) {
       Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -899,12 +893,10 @@ private val PANCAKE_ACTION_SIZE = 48.dp
 
 @Composable
 internal fun PancakeImmersiveAction(
-    interactionSource: MutableInteractionSource? = null,
     overVideo: Boolean = false,
     onClick: () -> Unit,
 ) {
-  PancakeIcon(Icons.Default.Vrpano, PANCAKE_IMMERSIVE_LABEL, overVideo = overVideo,
-      interactionSource = interactionSource, onClick = onClick)
+  PancakeIcon(Icons.Default.Vrpano, PANCAKE_IMMERSIVE_LABEL, overVideo = overVideo, onClick = onClick)
 }
 
 @Composable
@@ -914,13 +906,21 @@ internal fun PancakeIcon(
     enabled: Boolean = true,
     selected: Boolean = false,
     overVideo: Boolean = false,
-    interactionSource: MutableInteractionSource? = null,
+    mediaScrim: Boolean = overVideo,
+    size: Dp = PANCAKE_ACTION_SIZE,
     onClick: () -> Unit,
 ) {
-  val modifier = if (overVideo) Modifier.background(Color.Black.copy(alpha = 0.72f), CircleShape) else Modifier
+  val tokens = LocalWorkbenchTheme.current
+  val modifier = if (mediaScrim) Modifier.background(tokens.mediaButtonScrim, CircleShape) else Modifier
   com.m0e_n00b.spatialworkbench.compose.WorkbenchIconButton(
       icon, label, onClick, modifier = modifier, enabled = enabled, selected = selected,
-      size = PANCAKE_ACTION_SIZE, interactionSource = interactionSource,
+      size = size,
+      tint = when {
+        selected && overVideo -> tokens.mediaAccent
+        selected -> tokens.highlight
+        overVideo -> tokens.mediaForeground
+        else -> tokens.panel.text
+      },
   )
 }
 
@@ -974,7 +974,7 @@ internal fun PancakeSeekEditor(
     }
   }
   val pixelsPerStep = with(LocalDensity.current) { 36.dp.toPx() }
-  Surface(modifier, color = Color(0xFF202936), contentColor = Color.White,
+  Surface(modifier, color = LocalWorkbenchTheme.current.menuSurface, contentColor = LocalWorkbenchTheme.current.panel.text,
       shape = MaterialTheme.shapes.medium, elevation = 8.dp) {
     Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
       Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1012,7 +1012,7 @@ internal fun PancakeSeekEditor(
                     }
                   }
                 },
-                color = Color(0xFF141B26), contentColor = Color.White, shape = MaterialTheme.shapes.small,
+                color = LocalWorkbenchTheme.current.panel.background, contentColor = LocalWorkbenchTheme.current.panel.text, shape = MaterialTheme.shapes.small,
                 border = if (activeField == index) BorderStroke(2.dp, MaterialTheme.colors.primary) else null) {
               Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 PancakeIcon(Icons.Default.KeyboardArrowUp, "增加一$label", enabled && preview <= duration - unit) {

@@ -3,8 +3,6 @@ package com.m0e_n00b.viriviri
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.Text
@@ -15,10 +13,9 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
+import com.m0e_n00b.spatialworkbench.compose.LocalWorkbenchTheme
 import com.m0e_n00b.spatialworkbench.compose.WorkbenchFooterAction
 import com.m0e_n00b.spatialworkbench.compose.WorkbenchPanelShell
-import com.m0e_n00b.spatialworkbench.compose.WorkbenchPanelStyle
 import com.m0e_n00b.spatialworkbench.compose.WorkbenchSecondaryText
 import com.m0e_n00b.spatialworkbench.compose.WorkbenchSection
 import com.m0e_n00b.spatialworkbench.compose.WorkbenchTitle
@@ -28,7 +25,7 @@ import com.m0e_n00b.spatialworkbench.core.CinemaPalette
 internal fun ImmersiveLeftPanel(
     // Required, not defaulted: see ImmersiveCenterContentPanel.
     appState: ViriViriAppState,
-    palette: CinemaPalette = CinemaPalette.DARK,
+    palette: CinemaPalette = LocalWorkbenchTheme.current.palette,
     onOpenCreator: (() -> Unit)? = null,
     onReturnProfile: (() -> Unit)? = null,
     onOpenEngagement: ((EngagementIdentity, EngagementMode) -> Unit)? = null,
@@ -54,7 +51,7 @@ private fun ImmersiveVideoDetailPanel(
     onOpenEngagement: ((EngagementIdentity, EngagementMode) -> Unit)?,
     detailScroll: androidx.compose.foundation.ScrollState,
 ) {
-  val style = WorkbenchPanelStyle.fromPalette(palette)
+  val style = LocalWorkbenchTheme.current.panelFor(palette)
   val controller = appState.engagement
   val engagement = controller?.state?.collectAsState()?.value
   val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle

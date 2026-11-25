@@ -1,5 +1,6 @@
 package com.m0e_n00b.spatialworkbench.compose
 
+import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -47,6 +48,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -140,7 +142,7 @@ fun SearchCandidateStrip(
 
   Surface(
       color = style.compositionBackground,
-      shape = RoundedCornerShape(4.dp),
+      shape = RoundedCornerShape(style.candidateRadius),
       modifier = modifier.fillMaxWidth().height(style.skin.candidateStripHeight),
   ) {
     val gap = 4.dp
@@ -152,7 +154,8 @@ fun SearchCandidateStrip(
                 label = candidate.label,
                 style = style,
                 onClick = { onSelect(candidate) },
-                modifier = if (index == 0) Modifier.fillMaxHeight().border(1.dp, style.selectedLanguage, RoundedCornerShape(4.dp)) else Modifier.fillMaxHeight(),
+                selected = index == 0,
+                modifier = Modifier.fillMaxHeight(),
             )
           }
           // Expand toggle is always composed (last child) but only placed when items
@@ -161,7 +164,7 @@ fun SearchCandidateStrip(
           Surface(
               color = style.candidate.background,
               contentColor = style.candidate.content,
-              shape = RoundedCornerShape(4.dp),
+              shape = RoundedCornerShape(style.candidateRadius),
               modifier =
                   Modifier.width(EXPAND_BUTTON_WIDTH)
                       .fillMaxHeight()
@@ -229,18 +232,20 @@ private fun CandidateChip(
     style: InputConsoleStyle,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    selected: Boolean = false,
 ) {
+  val contentColor = if (selected) style.candidate.selectedContent else style.candidate.content
   Surface(
-      color = style.candidate.background,
-      contentColor = style.candidate.content,
-      shape = RoundedCornerShape(4.dp),
+      color = if (selected) style.candidate.selectedBackground else style.candidate.background,
+      contentColor = contentColor,
+      shape = RoundedCornerShape(style.candidateRadius),
       modifier = modifier.focusProperties { canFocus = false }.clickable(onClick = onClick),
   ) {
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier.padding(horizontal = 12.dp).fillMaxHeight(),
     ) {
-      Text(label, color = style.candidate.content, maxLines = 1, softWrap = false)
+      Text(label, color = contentColor, maxLines = 1, softWrap = false)
     }
   }
 }
@@ -270,6 +275,7 @@ fun SearchInputMethodBoard(
     if (numberRows.isNotEmpty()) InputConsoleZone(
         background = style.numberKey.background,
         border = style.popupBorder,
+        radius = style.zoneRadius,
         modifier = Modifier.weight(style.skin.numberColumnWeight),
     ) {
       KeyboardRows(
@@ -282,6 +288,7 @@ fun SearchInputMethodBoard(
     InputConsoleZone(
         background = style.compositionBackground,
         border = style.popupBorder,
+        radius = style.zoneRadius,
         modifier = Modifier.weight(style.skin.mainColumnWeight + if (numberRows.isEmpty()) style.skin.numberColumnWeight else 0f),
     ) {
       Box {
@@ -297,6 +304,7 @@ fun SearchInputMethodBoard(
     InputConsoleZone(
         background = style.actionKey.background,
         border = style.popupBorder,
+        radius = style.zoneRadius,
         modifier = Modifier.weight(style.skin.actionColumnWeight),
     ) {
       Column(verticalArrangement = Arrangement.spacedBy(style.skin.keyRowSpacing)) {
@@ -317,13 +325,14 @@ fun SearchInputMethodBoard(
 private fun InputConsoleZone(
     background: Color,
     border: Color,
+    radius: Dp,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
   Surface(
       color = background,
-      shape = RoundedCornerShape(4.dp),
-      modifier = modifier.border(1.dp, border, RoundedCornerShape(4.dp)),
+      shape = RoundedCornerShape(radius),
+      modifier = modifier.border(1.dp, border, RoundedCornerShape(radius)),
   ) {
     Box(modifier = Modifier.padding(4.dp)) { content() }
   }
@@ -373,12 +382,13 @@ private fun InputConsoleKeyButton(
       onClick = onClick,
       enabled = key.enabled,
       interactionSource = interaction,
+      shape = RoundedCornerShape(style.cornerRadius),
       border = if (hovered && key.enabled) BorderStroke(1.dp, style.content) else null,
       modifier = modifier.focusProperties { canFocus = false }.height(style.height),
       contentPadding = PaddingValues(horizontal = 3.dp, vertical = 2.dp),
       colors =
           ButtonDefaults.buttonColors(
-              backgroundColor = if (pressed) style.background.copy(alpha = 0.78f) else style.background,
+              backgroundColor = if (pressed) style.background.copy(alpha = style.pressedOpacity) else style.background,
               contentColor = style.content,
               disabledBackgroundColor = style.disabledBackground,
               disabledContentColor = style.disabledContent,
@@ -488,8 +498,9 @@ fun CinemaInputConsole(
     }
     actions.onSystemIme()
   }
+  val shellModifier = modifier.clip(RoundedCornerShape(style.shellRadius))
   SpatialPanelShell(
-      modifier = if (showQueryField) modifier else modifier.focusProperties { canFocus = false },
+      modifier = if (showQueryField) shellModifier else shellModifier.focusProperties { canFocus = false },
       style =
           style.shell.copy(
               background = if (transparentRoot) Color.Transparent else style.shell.background,
@@ -520,7 +531,7 @@ fun CinemaInputConsole(
             if (numberRows.isNotEmpty()) Spacer(Modifier.weight(style.skin.numberColumnWeight))
             Surface(
                 color = style.compositionBackground,
-                shape = RoundedCornerShape(4.dp),
+                shape = RoundedCornerShape(style.popupRadius),
                 modifier =
                     Modifier.weight(style.skin.mainColumnWeight)
                         .height(style.skin.compositionHeight),
@@ -571,11 +582,11 @@ fun CinemaInputConsole(
                   Surface(
                       color = style.compositionBackground,
                       contentColor = style.candidate.content,
-                      shape = RoundedCornerShape(4.dp),
+                      shape = RoundedCornerShape(style.popupRadius),
                       modifier =
                           Modifier.fillMaxSize()
                               .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }
-                              .border(1.dp, style.popupBorder, RoundedCornerShape(4.dp)),
+                              .border(1.dp, style.popupBorder, RoundedCornerShape(style.popupRadius)),
                   ) {
                     LazyVerticalGrid(
                         columns = GridCells.Adaptive(minSize = 84.dp),
@@ -587,7 +598,7 @@ fun CinemaInputConsole(
                         Surface(
                             color = style.candidate.background,
                             contentColor = style.candidate.content,
-                            shape = RoundedCornerShape(4.dp),
+                            shape = RoundedCornerShape(style.popupRadius),
                             modifier =
                                 Modifier.height(40.dp).focusProperties { canFocus = false }.clickable { onSelectCandidate(candidate) },
                         ) {

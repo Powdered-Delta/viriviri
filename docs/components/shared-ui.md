@@ -43,6 +43,12 @@
 
 当前参数是 `overlay`，没有 `actionBox`。不要把架构草案中的槽位名称当作可调用参数。
 
+### WorkbenchTheme、WorkbenchPage 与媒体卡片
+
+[主题参数](../../spatial-workbench-compose/src/main/java/com/m0e_n00b/spatialworkbench/compose/WorkbenchTheme.kt)由调用者注入，并映射到 Material 色表、圆角与字体。组件通过组合局部读取同一份参数。活动主题缺省为默认深色。
+[页面原语](../../spatial-workbench-compose/src/main/java/com/m0e_n00b/spatialworkbench/compose/WorkbenchPage.kt)提供页底、边距、头栏、媒体卡片和弹窗表面。页面调用者提供事件回调与滚动容器，标题栏提供前后操作槽，媒体卡片提供封面、正文和附加操作槽。应用页面保留原有 Back、滚动恢复、弹窗遮罩与控制器准入。
+迁移列表及验证范围见[原生 UI 审计](../theme-token-readiness-audit.md#实施核对)。
+
 ### WorkbenchPanelShell 与 WorkbenchSection
 
 两者参数同为 `style = DefaultWorkbenchPanelStyle`、`modifier`、必填 `content: @Composable ColumnScope.() -> Unit`。

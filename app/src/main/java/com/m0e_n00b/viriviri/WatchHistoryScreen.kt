@@ -12,15 +12,9 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.runtime.*
-import androidx.compose.ui.draw.clip
-import com.m0e_n00b.spatialworkbench.compose.WorkbenchPanelShell
-import com.m0e_n00b.spatialworkbench.compose.WorkbenchPanelStyle
-import com.m0e_n00b.spatialworkbench.compose.WorkbenchTitle
-import com.m0e_n00b.spatialworkbench.compose.WorkbenchSecondaryText
-import com.m0e_n00b.spatialworkbench.core.CinemaPalette
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -32,6 +26,15 @@ import androidx.compose.ui.semantics.invisibleToUser
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.m0e_n00b.spatialworkbench.compose.LocalWorkbenchTheme
+import com.m0e_n00b.spatialworkbench.compose.WorkbenchDialogSurface
+import com.m0e_n00b.spatialworkbench.compose.WorkbenchMediaCard
+import com.m0e_n00b.spatialworkbench.compose.WorkbenchPage
+import com.m0e_n00b.spatialworkbench.compose.WorkbenchPageHeader
+import com.m0e_n00b.spatialworkbench.compose.WorkbenchPanelStyle
+import com.m0e_n00b.spatialworkbench.compose.WorkbenchSecondaryText
+import com.m0e_n00b.spatialworkbench.compose.WorkbenchTitle
+import com.m0e_n00b.spatialworkbench.core.CinemaPalette
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -45,9 +48,9 @@ internal fun WatchHistoryScreen(
     onBack: () -> Unit,
     onImmersive: (() -> Unit)?,
     onSelect: (WatchRecord) -> Unit,
-    palette: CinemaPalette = CinemaPalette.DARK,
+    palette: CinemaPalette = LocalWorkbenchTheme.current.palette,
 ) {
-  val style = remember(palette) { WorkbenchPanelStyle.fromPalette(palette) }
+  val style = LocalWorkbenchTheme.current.panelFor(palette)
   val account = app.accountController?.state?.collectAsState()?.value
   val uid = account?.account?.uid
   val revision = account?.sessionRevision ?: 0
@@ -140,46 +143,42 @@ internal fun WatchHistoryScreen(
     if (visible) {
       HostBackHandler { if (pendingDelete != null) pendingDelete = null else onBack() }
       Box(Modifier.fillMaxSize()) {
-        WorkbenchPanelShell(style = style, modifier = Modifier
+        WorkbenchPage(style = style, modifier = Modifier
             .then(if (pendingDelete != null) Modifier.semantics { invisibleToUser() } else Modifier)
             .clickable(indication = null,
             interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }) {}) {
-          Column(Modifier.fillMaxSize().padding(horizontal = style.horizontalPadding)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-              PanelIconButton(Icons.AutoMirrored.Filled.ArrowBack, "返回", style, onClick = onBack)
-              Column(Modifier.weight(1f)) {
-                WorkbenchTitle("观看历史", style)
-                WorkbenchSecondaryText(if (uid == null) "本机记录" else "本机和云端记录", style)
-              }
-              TextButton(onClick = { pendingDelete = HistoryRemoval.Bulk() },
-                  enabled = !deleting && (canClearLocal || canClearCloud),
-                  colors = ButtonDefaults.textButtonColors(contentColor = style.text)) {
-                Text("清空历史")
-              }
-              if (uid != null) {
-                PanelIconButton(Icons.Default.Refresh, "刷新历史", style, enabled = !loading && !deleting) { load(null) }
-              }
-              onImmersive?.let { PancakeImmersiveAction(onClick = it) }
+          WorkbenchPageHeader(
+              title = "观看历史", style = style,
+              subtitle = if (uid == null) "本机记录" else "本机和云端记录",
+              leading = { PanelIconButton(Icons.AutoMirrored.Filled.ArrowBack, "返回", style, onClick = onBack) },
+          ) {
+            TextButton(onClick = { pendingDelete = HistoryRemoval.Bulk() },
+                enabled = !deleting && (canClearLocal || canClearCloud),
+                colors = ButtonDefaults.textButtonColors(contentColor = style.text)) {
+              Text("清空历史")
             }
-            Divider(color = style.border)
-            deleteError?.let { Text(it, color = style.text) }
-            val records = mergeWatchHistory(local.filter { it.video.platformId == app.platformDescriptor.id }, cloud)
-            LazyColumn(state = listState, contentPadding = PaddingValues(top = style.sectionSpacing, bottom = if (miniPlayerVisible) 214.dp else style.sectionSpacing),
-                verticalArrangement = Arrangement.spacedBy(8.dp)) {
-              items(records, key = { (it.cloud ?: it.resume).video.identity.stableKey }) { record ->
-                WatchHistoryRow(app, record, style, deleteEnabled = !deleting,
-                    onDelete = { pendingDelete = HistoryRemoval.Single(record) }) {
-                  val current = app.accountController?.state?.value
-                  if (record.resume == record.local || (current?.account?.uid == uid && (current?.sessionRevision ?: 0L) == revision)) onSelect(record.resume)
-                }
+            if (uid != null) {
+              PanelIconButton(Icons.Default.Refresh, "刷新历史", style, enabled = !loading && !deleting) { load(null) }
+            }
+            onImmersive?.let { PancakeImmersiveAction(onClick = it) }
+          }
+          deleteError?.let { Text(it, color = style.text) }
+          val records = mergeWatchHistory(local.filter { it.video.platformId == app.platformDescriptor.id }, cloud)
+          LazyColumn(state = listState, contentPadding = PaddingValues(bottom = if (miniPlayerVisible) 214.dp else style.sectionSpacing),
+              verticalArrangement = Arrangement.spacedBy(LocalWorkbenchTheme.current.pageSpacing)) {
+            items(records, key = { (it.cloud ?: it.resume).video.identity.stableKey }) { record ->
+              WatchHistoryRow(app, record, style, deleteEnabled = !deleting,
+                  onDelete = { pendingDelete = HistoryRemoval.Single(record) }) {
+                val current = app.accountController?.state?.value
+                if (record.resume == record.local || (current?.account?.uid == uid && (current?.sessionRevision ?: 0L) == revision)) onSelect(record.resume)
               }
-              item {
-                when {
-                  loading || resolvingAccount -> WorkbenchSecondaryText("正在加载…", style)
-                  failed -> TextButton(onClick = { load(failedCursor) }) { Text("云端加载失败，重试", color = style.accent) }
-                  next != null -> TextButton(onClick = { load(next) }) { Text("加载更多", color = style.accent) }
-                  records.isEmpty() -> WorkbenchSecondaryText("暂无观看记录", style)
-                }
+            }
+            item {
+              when {
+                loading || resolvingAccount -> WorkbenchSecondaryText("正在加载…", style)
+                failed -> TextButton(onClick = { load(failedCursor) }) { Text("云端加载失败，重试", color = style.highlightText) }
+                next != null -> TextButton(onClick = { load(next) }) { Text("加载更多", color = style.highlightText) }
+                records.isEmpty() -> WorkbenchSecondaryText("暂无观看记录", style)
               }
             }
           }
@@ -209,38 +208,35 @@ private fun WatchHistoryDeleteConfirmation(
   val clearLocal = localSelected && canClearLocal
   val clearCloud = cloudSelected && canClearCloud
   Box(Modifier.fillMaxSize()) {
-    Box(Modifier.matchParentSize().background(style.background.copy(alpha = 0.72f))
+    Box(Modifier.matchParentSize().background(LocalWorkbenchTheme.current.overlayScrim)
         .pointerInput(Unit) { detectTapGestures {} })
-    Surface(
+    WorkbenchDialogSurface(
         modifier = Modifier.align(Alignment.Center).padding(style.horizontalPadding)
             .widthIn(max = 400.dp).fillMaxWidth().semantics { paneTitle = action.title },
-        shape = MaterialTheme.shapes.medium,
-        color = style.surface,
-        contentColor = style.text,
-    ) {
-      Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(style.sectionSpacing)) {
-        WorkbenchTitle(action.title, style)
-        Text(action.message)
-        if (bulk) {
-          HistorySourceChoice("本机 · 当前平台在此设备上的观看记录", clearLocal, canClearLocal, style) {
-            localSelected = it
-          }
-          HistorySourceChoice("云端 · 当前哔哩哔哩账号的全部云端历史", clearCloud, canClearCloud, style) {
-            cloudSelected = it
-          }
-          if (clearCloud) {
-            WorkbenchSecondaryText("包括其他设备同步的记录。若同时选择本机，将在云端确认成功后清空本机。", style)
-          }
+        style = style,
+  ) {
+      WorkbenchTitle(action.title, style)
+      Text(action.message)
+      if (bulk) {
+        HistorySourceChoice("本机 · 当前平台在此设备上的观看记录", clearLocal, canClearLocal, style) {
+          localSelected = it
         }
-        Row(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-          TextButton(onClick = onCancel, colors = ButtonDefaults.textButtonColors(contentColor = style.text)) {
-            Text("取消")
-          }
-          Button(onClick = { onConfirm(if (bulk) HistoryRemoval.Bulk(clearLocal, clearCloud) else action) },
-              enabled = !bulk || clearLocal || clearCloud, colors = ButtonDefaults.buttonColors(
-              backgroundColor = style.accent, contentColor = style.accentContent)) {
-            Text(action.confirmLabel)
-          }
+        HistorySourceChoice("云端 · 当前哔哩哔哩账号的全部云端历史", clearCloud, canClearCloud, style) {
+          cloudSelected = it
+        }
+        if (clearCloud) {
+          WorkbenchSecondaryText("包括其他设备同步的记录。若同时选择本机，将在云端确认成功后清空本机。", style)
+        }
+      }
+      Row(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TextButton(onClick = onCancel, colors = ButtonDefaults.textButtonColors(contentColor = style.text)) {
+          Text("取消")
+        }
+        Button(onClick = { onConfirm(if (bulk) HistoryRemoval.Bulk(clearLocal, clearCloud) else action) },
+            enabled = !bulk || clearLocal || clearCloud, colors = ButtonDefaults.buttonColors(
+            backgroundColor = LocalWorkbenchTheme.current.danger,
+            contentColor = LocalWorkbenchTheme.current.onDanger)) {
+          Text(action.confirmLabel)
         }
       }
     }
@@ -299,14 +295,13 @@ private fun WatchHistoryRow(
   val url = normalizedThumbnailUrl(video.coverUrl)
   LaunchedEffect(url) { app.requestThumbnail(url) }
   val thumbnail = thumbnails[url]
-  Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).background(style.surface).clickable(onClick = onClick).padding(8.dp),
-      horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-    Box(Modifier.size(104.dp, 58.5.dp).clip(MaterialTheme.shapes.small).background(style.background)) {
+  WorkbenchMediaCard(104.dp, 58.5.dp, onClick, style = style, thumbnail = {
       if (thumbnail is ThumbnailState.Ready) {
         Image(thumbnail.bitmap.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
       }
-    }
-    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+  }, trailing = {
+    PanelIconButton(Icons.Default.DeleteOutline, "删除观看记录", style, enabled = deleteEnabled, onClick = onDelete)
+  }) {
       Text(video.title, color = style.text, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
       val part = video.partNumber?.let { "P" + it + " " + video.partTitle.orEmpty() }
       val progress = if (record.completed) "已看完" else formatTransportTimecode(record.positionMs) +
@@ -318,7 +313,5 @@ private fun WatchHistoryRow(
         Text(entry.sourceLabel, Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
             style = MaterialTheme.typography.caption)
       }
-    }
-    PanelIconButton(Icons.Default.DeleteOutline, "删除观看记录", style, enabled = deleteEnabled, onClick = onDelete)
   }
 }

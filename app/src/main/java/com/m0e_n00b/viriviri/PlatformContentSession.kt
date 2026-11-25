@@ -115,13 +115,23 @@ internal class PlatformContentSession(private val platform: VideoPlatform) {
 
   fun currentPlayback(): ContentPlaybackRequest? = playbackRequest
 
-  fun resolvePlaybackSource(request: ContentPlaybackRequest, quality: PlaybackQuality = PlaybackQuality.AUTO): PlaybackSource {
+  fun resolvePlaybackSource(
+      request: ContentPlaybackRequest,
+      quality: PlaybackQuality = PlaybackQuality.AUTO,
+      tryGuest1080p: Boolean = true,
+  ): PlaybackSource {
     requireIdentity(request.identity)
     requireCapability(PlatformFeature.PLAYBACK)
     check(isCurrent(request)) { "播放请求已失效" }
-    return platform.resolvePlaybackSource(request.identity, quality).also {
+    return platform.resolvePlaybackSource(request.identity, quality, tryGuest1080p).also {
       check(isCurrent(request)) { "播放请求已失效" }
     }
+  }
+
+  fun loadCaptionTracks(identity: MediaIdentity): List<CaptionTrack.External> {
+    requireIdentity(identity)
+    requireCapability(PlatformFeature.PLAYBACK)
+    return platform.loadCaptionTracks(identity)
   }
 
   @Synchronized
@@ -144,9 +154,14 @@ internal class PlatformContentSession(private val platform: VideoPlatform) {
     }
   }
 
-  fun loadCreatorUploads(identity: CreatorIdentity, request: VideoPageRequest): VideoPage {
+  val supportsCreatorUploadSearch: Boolean
+    get() = supports(PlatformFeature.CREATOR_PROFILES) && platform.creatorProfiles?.supportsUploadSearch == true
+
+  fun loadCreatorUploads(identity: CreatorIdentity, request: VideoPageRequest, query: String = ""): VideoPage {
     requireCreator(identity)
-    return validatePage(checkNotNull(platform.creatorProfiles).loadUploads(identity, request))
+    val provider = checkNotNull(platform.creatorProfiles)
+    return validatePage(if (query.isBlank()) provider.loadUploads(identity, request)
+        else provider.searchUploads(identity, query, request))
   }
 
   private fun requireCreator(identity: CreatorIdentity) {

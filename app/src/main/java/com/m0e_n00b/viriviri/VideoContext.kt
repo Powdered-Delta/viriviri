@@ -49,6 +49,36 @@ internal data class VideoContextState(
   val videoId: String? get() = identity?.videoId
 }
 
+internal enum class ContextTab(val label: String) {
+  COLLECTION("合集"),
+  RELATED("相关视频"),
+  COMMENTS("评论"),
+}
+
+internal fun contextTabs(
+    supportsDetails: Boolean,
+    supportsRelated: Boolean,
+    includeComments: Boolean,
+    collectionKnownEmpty: Boolean,
+): List<ContextTab> = buildList {
+  if (supportsDetails && (!collectionKnownEmpty || !supportsRelated)) add(ContextTab.COLLECTION)
+  if (supportsRelated) add(ContextTab.RELATED)
+  if (includeComments) add(ContextTab.COMMENTS)
+  if (isEmpty()) add(ContextTab.COLLECTION)
+}
+
+internal fun selectedContextTab(
+    tabs: List<ContextTab>,
+    selection: ContextTab?,
+    default: ContextTab,
+    commentsOpen: Boolean,
+): ContextTab = when {
+  commentsOpen && ContextTab.COMMENTS in tabs -> ContextTab.COMMENTS
+  selection != null && selection in tabs -> selection
+  default in tabs -> default
+  else -> tabs.first()
+}
+
 /** Default selection highlights the first part, but never a part owned by another video/platform. */
 internal fun Recommendation.matchesPart(part: VideoPart): Boolean =
     identity.videoIdentity() == part.identity.videoIdentity() &&

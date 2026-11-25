@@ -31,7 +31,7 @@ data class VideoListFilterState(
     val duration: VideoListDurationFilter = VideoListDurationFilter.ANY,
     val fromDay: Long? = null,
     val throughDay: Long? = null,
-) {
+) : java.io.Serializable {
   fun filterRecommendations(
       recommendations: List<Recommendation>,
       nowEpochSeconds: Long = System.currentTimeMillis() / 1_000L,

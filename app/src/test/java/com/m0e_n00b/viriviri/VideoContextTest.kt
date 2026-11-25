@@ -5,6 +5,29 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class VideoContextTest {
+  @Test fun collectionAndRelatedRemainSwitchableWhileLoadingOrWithCollectionContent() {
+    val tabs = contextTabs(true, true, includeComments = false, collectionKnownEmpty = false)
+    assertEquals(listOf(ContextTab.COLLECTION, ContextTab.RELATED), tabs)
+    assertEquals(ContextTab.COLLECTION,
+        selectedContextTab(tabs, ContextTab.COLLECTION, ContextTab.RELATED, commentsOpen = false))
+    assertEquals(ContextTab.RELATED,
+        selectedContextTab(tabs, ContextTab.RELATED, ContextTab.COLLECTION, commentsOpen = false))
+  }
+
+  @Test fun provenEmptyCollectionFallsBackToRelatedAndKeepsNativeComments() {
+    val immersiveTabs = contextTabs(true, true, includeComments = false, collectionKnownEmpty = true)
+    assertEquals(listOf(ContextTab.RELATED), immersiveTabs)
+    assertEquals(ContextTab.RELATED,
+        selectedContextTab(immersiveTabs, ContextTab.COLLECTION, ContextTab.COLLECTION, commentsOpen = false))
+
+    val nativeTabs = contextTabs(true, true, includeComments = true, collectionKnownEmpty = true)
+    assertEquals(listOf(ContextTab.RELATED, ContextTab.COMMENTS), nativeTabs)
+    assertEquals(ContextTab.RELATED,
+        selectedContextTab(nativeTabs, ContextTab.COLLECTION, ContextTab.COLLECTION, commentsOpen = false))
+    assertEquals(ContextTab.COMMENTS,
+        selectedContextTab(nativeTabs, ContextTab.RELATED, ContextTab.COLLECTION, commentsOpen = true))
+  }
+
   @Test fun collectionUsesEpisodeMetadataWithoutBorrowingAnotherVideosCover() {
     val details = parseVideoContext(JSONObject("""{"bvid":"BVcurrent","pic":"https://current.jpg",
       "owner":{"name":"Season owner"},"ugc_season":{"sections":[{"episodes":[

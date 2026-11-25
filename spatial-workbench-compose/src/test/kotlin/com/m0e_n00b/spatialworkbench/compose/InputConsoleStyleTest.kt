@@ -1,12 +1,11 @@
 package com.m0e_n00b.spatialworkbench.compose
 
-import androidx.compose.ui.graphics.Color
+import com.m0e_n00b.spatialworkbench.core.CinemaColorRole
 import com.m0e_n00b.spatialworkbench.core.CinemaPalette
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import kotlin.math.roundToInt
 
 class InputConsoleStyleTest {
   @Test
@@ -16,8 +15,13 @@ class InputConsoleStyleTest {
 
     assertNotEquals(dark.shell.background, light.shell.background)
     assertNotEquals(dark.alphabetKey.background, light.alphabetKey.background)
-    val expectedSurfaceAlpha = (CinemaPalette.DARK.surfaceOpacity * 255f).roundToInt() / 255f
-    assertEquals(expectedSurfaceAlpha, dark.shell.background.alpha, 0f)
+    assertEquals(CinemaPalette.DARK.composeColor(CinemaColorRole.SURFACE), dark.shell.background)
+    assertEquals(CinemaPalette.LIGHT.composeColor(CinemaColorRole.SURFACE), light.shell.background)
+    for (style in listOf(dark, light)) {
+      assertEquals(1f, style.shell.background.alpha, 0f)
+      assertEquals(1f, style.candidate.background.alpha, 0f)
+      assertEquals(1f, style.candidate.selectedBackground.alpha, 0f)
+    }
     assertTrue(dark.skin.candidateStripHeight.value > 0f)
   }
 

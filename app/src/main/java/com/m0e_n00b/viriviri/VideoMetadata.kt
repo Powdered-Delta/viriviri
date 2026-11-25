@@ -1,11 +1,11 @@
 package com.m0e_n00b.viriviri
 
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.material.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.unit.dp
-import com.m0e_n00b.spatialworkbench.compose.WorkbenchPanelStyle
+import com.m0e_n00b.spatialworkbench.compose.LocalWorkbenchTheme
 import com.m0e_n00b.spatialworkbench.core.CinemaPalette
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -17,7 +17,7 @@ internal fun VideoMetadata(app: ViriViriAppState, palette: CinemaPalette) {
   val ui by app.state.collectAsState()
   val context by app.videoContext.collectAsState()
   val selected = ui.selected ?: return
-  val style = WorkbenchPanelStyle.fromPalette(palette)
+  val style = LocalWorkbenchTheme.current.panelFor(palette)
   val details = context.takeIf { it.identity == selected.identity && it.detailsLoaded }?.details
   val date = details?.publishedAt ?: selected.publishedAtEpochSeconds?.takeIf { it > 0 && it <= Long.MAX_VALUE / 1000 }
   val metrics = listOfNotNull(
