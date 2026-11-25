@@ -1,16 +1,17 @@
 package com.m0e_n00b.viriviri
 
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.*
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.automirrored.outlined.Comment
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material.icons.filled.Toll
-import androidx.compose.material.icons.automirrored.outlined.Comment
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.material.icons.outlined.Toll
@@ -24,6 +25,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.m0e_n00b.spatialworkbench.compose.LocalWorkbenchTheme
+import com.m0e_n00b.spatialworkbench.compose.WorkbenchDialogSurface
+import com.m0e_n00b.spatialworkbench.compose.WorkbenchPageHeader
 import com.m0e_n00b.spatialworkbench.compose.WorkbenchPanelStyle
 import com.m0e_n00b.spatialworkbench.core.CinemaPalette
 
@@ -38,7 +42,7 @@ internal fun EngagementEntry(app: ViriViriAppState, palette: CinemaPalette,
   val ui by app.state.collectAsState()
   val context by app.videoContext.collectAsState()
   val lifecycle = LocalLifecycleOwner.current.lifecycle
-  val style = WorkbenchPanelStyle.fromPalette(palette)
+  val style = LocalWorkbenchTheme.current.panelFor(palette)
   val hostContext = androidx.compose.ui.platform.LocalContext.current
   val id = s.identity
   val mediaIdentity = ui.selected?.identity
@@ -131,10 +135,9 @@ internal fun EngagementEntry(app: ViriViriAppState, palette: CinemaPalette,
       }
       val dismissSheet = { sheet = null; recovery = false }
       val sheetContent: @Composable () -> Unit = {
-        Column(Modifier.padding(16.dp).heightIn(max = 480.dp).verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(4.dp)) {
-          Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text(if (sheet == EngagementMode.COINS) "投币" else "选择收藏夹", color = style.text, modifier = Modifier.weight(1f))
+        Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(LocalWorkbenchTheme.current.pageSpacing)) {
+          WorkbenchPageHeader(if (sheet == EngagementMode.COINS) "投币" else "选择收藏夹", style) {
             PanelIconButton(Icons.Filled.Close, "关闭", style, onClick = dismissSheet)
           }
           if (sheet == EngagementMode.COINS) {
@@ -215,9 +218,9 @@ internal fun EngagementEntry(app: ViriViriAppState, palette: CinemaPalette,
       if (sheet != null) {
         androidx.compose.ui.window.Dialog(onDismissRequest = dismissSheet,
             properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
-          Surface(color = style.surface, modifier = Modifier.widthIn(max = 400.dp).fillMaxWidth(0.86f),
-              shape = MaterialTheme.shapes.medium, elevation = 8.dp,
-              content = sheetContent)
+          WorkbenchDialogSurface(Modifier.widthIn(max = 400.dp).fillMaxWidth(0.86f), style) {
+            sheetContent()
+          }
         }
       }
     }
@@ -227,11 +230,14 @@ internal fun EngagementEntry(app: ViriViriAppState, palette: CinemaPalette,
 @Composable
 private fun EngagementIcon(icon: ImageVector, label: String, selected: Boolean, busy: Boolean,
     enabled: Boolean, style: WorkbenchPanelStyle, modifier: Modifier, onClick: () -> Unit) {
-  val tint = if (selected) style.accent else style.text
-  TextButton(enabled = enabled, onClick = onClick, modifier = modifier.heightIn(min = 56.dp)
+  val filled = selected && enabled
+  val tint = if (filled) style.accentContent else style.text
+  TextButton(enabled = enabled, onClick = onClick,
+      colors = ButtonDefaults.textButtonColors(backgroundColor = if (filled) style.accent else Color.Transparent),
+      modifier = modifier.heightIn(min = 56.dp)
       .semantics { stateDescription = if (busy) "正在提交" else if (selected) "已选中" else "未选中" }) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-      if (busy) CircularProgressIndicator(Modifier.size(24.dp), color = style.accent, strokeWidth = 2.dp)
+      if (busy) CircularProgressIndicator(Modifier.size(24.dp), color = tint, strokeWidth = 2.dp)
       else Icon(icon, contentDescription = null, tint = if (enabled) tint else style.secondaryText, modifier = Modifier.size(24.dp))
       Text(label, color = if (enabled) tint else style.secondaryText, style = MaterialTheme.typography.caption)
     }

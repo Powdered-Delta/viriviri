@@ -98,6 +98,11 @@ internal class LocalWatchHistory(
     persist(updated)
   }
 
+  fun flush() {
+    save()
+    prefs.edit().putString("records", JSONArray(records.value.map(::encodeWatchRecord)).toString()).commit()
+  }
+
   fun delete(record: WatchRecord) {
     if (video?.let { sameWatchPart(it, record.video) } == true) {
       watched = false

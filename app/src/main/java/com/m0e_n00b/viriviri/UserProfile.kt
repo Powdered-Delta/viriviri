@@ -46,6 +46,7 @@ internal data class UserProfileState(
     val profileLoaded: Boolean = false,
     val profileError: String? = null,
     val pages: List<CreatorUploadPage> = emptyList(),
+    val uploadsQuery: String = "",
     val loadingUploads: Boolean = false,
     val uploadsPaused: Boolean = false,
     val uploadsError: String? = null,
@@ -120,6 +121,8 @@ internal class UserProfileController(
   val state = mutableState.asStateFlow()
   // Three creators, each with five 30-item pages and at most 128 opaque cursor bookmarks.
   private val cache = LinkedHashMap<CreatorIdentity, UserProfileState>()
+  private val unfilteredWindows = mutableMapOf<CreatorIdentity, UserProfileState>()
+  val supportsUploadSearch get() = session.supportsCreatorUploadSearch
   private var generation = 0L
   private var activeView: UserProfileView? = null
   private var detailsJob: Job? = null
@@ -131,7 +134,11 @@ internal class UserProfileController(
     next.creator?.let { creator ->
       cache.remove(creator)
       cache[creator] = next.copy(loadingProfile = false, loadingUploads = false)
-      while (cache.size > 3) cache.remove(cache.keys.first())
+      while (cache.size > 3) {
+        val evicted = cache.keys.first()
+        cache.remove(evicted)
+        unfilteredWindows.remove(evicted)
+      }
     }
   }
 
@@ -178,6 +185,40 @@ internal class UserProfileController(
     uploadsJob?.cancel()
     uploadsJob = null
     publish(state.value.copy(loadingUploads = false, uploadsPaused = true))
+  }
+
+  fun searchUploads(view: UserProfileView, query: String, position: ListScrollPosition) {
+    if (!supportsUploadSearch || !isCurrentView(view)) return
+    val current = state.value
+    val creator = current.creator ?: return
+    val keyword = normalizeSearchQuery(query)
+    if (keyword == current.uploadsQuery) return
+
+    uploadsRequestId++
+    uploadsJob?.cancel()
+    uploadsJob = null
+    if (current.uploadsQuery.isEmpty()) {
+      unfilteredWindows[creator] = current.copy(scroll = position, loadingUploads = false)
+    }
+    val window = if (keyword.isEmpty()) unfilteredWindows.remove(creator) else null
+    val next = current.copy(
+        uploadsQuery = keyword,
+        pages = window?.pages.orEmpty(),
+        loadingUploads = false,
+        uploadsPaused = window?.uploadsPaused ?: false,
+        uploadsError = window?.uploadsError,
+        failedPage = window?.failedPage,
+        failedReset = window?.failedReset ?: false,
+        scroll = window?.scroll ?: ListScrollPosition(),
+        windowRevision = current.windowRevision + 1,
+        requestCursors = window?.requestCursors ?: mapOf(1 to null),
+    )
+    publish(next)
+    if (!next.uploadsPaused && next.uploadsError == null) {
+      val pending = next.failedPage
+      if (pending != null) loadPage(pending, next.failedReset)
+      else if (next.pages.isEmpty()) loadPage(1)
+    }
   }
 
   fun retryProfile(view: UserProfileView) {
@@ -229,7 +270,7 @@ internal class UserProfileController(
     uploadsJob = scope.launch {
       try {
         val result = awaitPlatformOperation(scope) {
-          session.loadCreatorUploads(creator, VideoPageRequest(cursor, pageSize = CREATOR_UPLOAD_PAGE_SIZE))
+          session.loadCreatorUploads(creator, VideoPageRequest(cursor, pageSize = CREATOR_UPLOAD_PAGE_SIZE), current.uploadsQuery)
         }
         if (request != generation || uploadRequest != uploadsRequestId || state.value.creator != creator) return@launch
         publish(state.value.applyCreatorUploadPage(page, cursor, result, resetWindow))

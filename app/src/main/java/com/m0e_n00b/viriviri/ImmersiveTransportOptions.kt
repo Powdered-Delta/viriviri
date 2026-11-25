@@ -1,15 +1,15 @@
 package com.m0e_n00b.viriviri
 
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.material.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
@@ -18,7 +18,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -28,64 +27,68 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.unit.dp
+import com.m0e_n00b.spatialworkbench.compose.LocalWorkbenchTheme
 
 internal data class ImmersiveOptionMenu(
     val title: String,
     val labels: List<String>,
     val selected: Int,
+    val readOnly: Boolean = false,
+    val disabledIndices: Set<Int> = emptySet(),
     val choose: (Int) -> Unit,
 )
 
 @Composable
 internal fun ImmersiveTransportOptions(
     menu: ImmersiveOptionMenu?,
-    focusedOption: Int?,
     volume: Float,
     onVolume: (Float) -> Unit,
     onClose: () -> Unit,
 ) {
-  val tokens = com.m0e_n00b.spatialworkbench.compose.WorkbenchPanelStyle.fromPalette(
-      com.m0e_n00b.spatialworkbench.core.CinemaPalette.DARK)
-  val surface = tokens.surface.copy(alpha = 0.9f)
+  val theme = LocalWorkbenchTheme.current
+  val tokens = theme.panel
+  val surface = theme.menuSurface
   val accent = tokens.accent
-  MaterialTheme(colors = darkColors(primary = accent, surface = surface, onSurface = tokens.text)) {
-    Box(Modifier.fillMaxSize().clickable(onClickLabel = "关闭播放选项", onClick = onClose), contentAlignment = Alignment.BottomCenter) {
-      Surface(
-          Modifier.padding(bottom = 8.dp).width(if (menu == null) 116.dp else 174.dp).clickable {},
-          color = surface, contentColor = tokens.text, shape = MaterialTheme.shapes.medium,
-      ) {
-        Column {
-          Row(Modifier.fillMaxWidth().height(34.dp).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(menu?.title ?: "音量", Modifier.weight(1f), style = MaterialTheme.typography.subtitle2)
-            com.m0e_n00b.spatialworkbench.compose.WorkbenchIconButton(Icons.Default.Close, "关闭", onClose,
-                style = tokens, size = 34.dp, focusable = false)
+  Box(Modifier.fillMaxSize().clickable(onClickLabel = "关闭播放选项", onClick = onClose), contentAlignment = Alignment.BottomCenter) {
+    Surface(
+        Modifier.padding(bottom = 8.dp)
+            .width(if (menu == null) 116.dp else if (menu.readOnly) 240.dp else 174.dp)
+            .clickable {},
+        color = surface, contentColor = tokens.text, shape = MaterialTheme.shapes.medium,
+    ) {
+      Column {
+        Row(Modifier.fillMaxWidth().height(34.dp).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+          Text(menu?.title ?: "音量", Modifier.weight(1f), style = MaterialTheme.typography.subtitle2)
+          com.m0e_n00b.spatialworkbench.compose.WorkbenchIconButton(Icons.Default.Close, "关闭", onClose,
+              style = tokens, size = 34.dp, focusable = false)
+        }
+        if (menu == null) {
+          Column(Modifier.fillMaxWidth().padding(bottom = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(PlaybackVolumeControl.compactLabel(volume))
+            VerticalVolumeSlider(volume, accent, tokens.secondaryText, onVolume)
           }
-          if (menu == null) {
-            Column(Modifier.fillMaxWidth().padding(bottom = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-              Text(PlaybackVolumeControl.compactLabel(volume))
-              VerticalVolumeSlider(volume, accent, tokens.secondaryText, onVolume)
-            }
-          } else {
-            val list = rememberLazyListState()
-            LaunchedEffect(menu, focusedOption) {
-              val target = focusedOption ?: menu.selected.takeIf { it >= 0 }
-              if (target != null && list.layoutInfo.visibleItemsInfo.none { it.index == target }) list.scrollToItem(target)
-            }
-            LazyColumn(state = list, modifier = Modifier.heightIn(max = 200.dp), contentPadding = PaddingValues(4.dp)) {
-              itemsIndexed(menu.labels) { index, label ->
-                val selected = index == menu.selected
-                val focused = index == focusedOption
-                Surface(color = if (focused) accent.copy(alpha = 0.22f) else Color.Transparent, shape = MaterialTheme.shapes.small) {
-                  val click = { menu.choose(index) }
-                  val itemModifier = if (menu.selected >= 0) {
-                    Modifier.selectable(selected = selected, role = Role.RadioButton, onClick = click)
-                  } else Modifier.clickable(role = Role.Button, onClick = click)
-                  Row(itemModifier.fillMaxWidth().heightIn(min = 32.dp).padding(horizontal = 12.dp),
-                      verticalAlignment = Alignment.CenterVertically) {
-                    Text(label, Modifier.weight(1f), color = if (selected) accent else tokens.text, style = MaterialTheme.typography.body2)
-                    if (selected) Icon(Icons.Default.Check, null, tint = accent, modifier = Modifier.size(20.dp))
-                  }
-                }
+        } else {
+          val list = rememberLazyListState()
+          LaunchedEffect(menu.title, menu.selected) {
+            val target = menu.selected.takeIf { it >= 0 }
+            if (target != null && list.layoutInfo.visibleItemsInfo.none { it.index == target }) list.scrollToItem(target)
+          }
+          LazyColumn(state = list, modifier = Modifier.heightIn(max = 200.dp), contentPadding = PaddingValues(4.dp)) {
+            itemsIndexed(menu.labels) { index, label ->
+              val selected = index == menu.selected
+              val disabled = index in menu.disabledIndices
+              val click = { menu.choose(index) }
+              val itemModifier = if (menu.readOnly || disabled) Modifier else if (menu.selected >= 0) {
+                Modifier.selectable(selected = selected, role = Role.RadioButton, onClick = click)
+              } else Modifier.clickable(role = Role.Button, onClick = click)
+              Row(itemModifier.fillMaxWidth().heightIn(min = 32.dp).padding(horizontal = 12.dp),
+                  verticalAlignment = Alignment.CenterVertically) {
+                Text(label, Modifier.weight(1f), color = when {
+                  disabled -> tokens.secondaryText
+                  selected -> theme.highlight
+                  else -> tokens.text
+                }, style = MaterialTheme.typography.body2)
+                if (selected) Icon(Icons.Default.Check, null, tint = theme.highlight, modifier = Modifier.size(20.dp))
               }
             }
           }

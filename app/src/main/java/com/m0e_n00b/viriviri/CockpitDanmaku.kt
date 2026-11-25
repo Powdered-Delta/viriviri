@@ -6,7 +6,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.m0e_n00b.spatialworkbench.core.DanmakuLaneFamily
 
+internal enum class CockpitDanmakuMode { SIDE, STAGE, HEADSET }
 internal enum class CockpitDanmakuSide { LEFT, RIGHT }
+
+internal enum class CockpitDanmakuOutput(val side: CockpitDanmakuSide? = null) {
+  STAGE,
+  LEFT_RAIL(CockpitDanmakuSide.LEFT),
+  RIGHT_RAIL(CockpitDanmakuSide.RIGHT),
+  HEADSET,
+}
 
 internal data class DanmakuFrameItem(
     val text: String,
@@ -22,15 +30,15 @@ internal data class DanmakuFrame(
     val items: List<DanmakuFrameItem>,
 )
 
-/** The stage panel produces frames. Side panels read snapshots and own neither source nor clock. */
+/** The stage panel is the only producer. Every output reads the same playback snapshot. */
 internal class CockpitDanmakuFrames {
   private var producer: Any? by mutableStateOf(null)
   private var frame: DanmakuFrame? by mutableStateOf(null)
-  private var railsEnabled by mutableStateOf(false)
-  val sideRailsEnabled: Boolean get() = railsEnabled
+  private var selectedMode by mutableStateOf(CockpitDanmakuMode.STAGE)
+  val mode: CockpitDanmakuMode get() = selectedMode
 
-  fun setSideRailsEnabled(enabled: Boolean) {
-    railsEnabled = enabled
+  fun setMode(mode: CockpitDanmakuMode) {
+    selectedMode = mode
   }
 
   fun attach(owner: Any) {
@@ -50,20 +58,26 @@ internal class CockpitDanmakuFrames {
     frame = null
   }
 
-  fun forStage(owner: Any): DanmakuFrame? = if (owns(owner)) frame else null
+  fun forStage(owner: Any): DanmakuFrame? =
+      if (owns(owner) && mode != CockpitDanmakuMode.HEADSET) frame else null
 
-  fun forSide(): DanmakuFrame? = if (sideRailsEnabled) frame else null
+  fun forSide(): DanmakuFrame? = if (mode == CockpitDanmakuMode.SIDE) frame else null
+
+  fun forHeadset(): DanmakuFrame? = if (mode == CockpitDanmakuMode.HEADSET) frame else null
 }
 
-internal fun danmakuBelongsToOutput(
+internal fun danmakuOutput(
     family: DanmakuLaneFamily,
     lane: Int,
-    sideRailsEnabled: Boolean,
-    side: CockpitDanmakuSide?,
-): Boolean = when {
-  !sideRailsEnabled || family != DanmakuLaneFamily.SCROLLING -> side == null
-  lane % 2 == 0 -> side == CockpitDanmakuSide.LEFT
-  else -> side == CockpitDanmakuSide.RIGHT
+    mode: CockpitDanmakuMode,
+): CockpitDanmakuOutput = when (mode) {
+  CockpitDanmakuMode.STAGE -> CockpitDanmakuOutput.STAGE
+  CockpitDanmakuMode.HEADSET -> CockpitDanmakuOutput.HEADSET
+  CockpitDanmakuMode.SIDE -> when {
+    family != DanmakuLaneFamily.SCROLLING -> CockpitDanmakuOutput.STAGE
+    lane % 2 == 0 -> CockpitDanmakuOutput.LEFT_RAIL
+    else -> CockpitDanmakuOutput.RIGHT_RAIL
+  }
 }
 
 internal fun scrollingDanmakuX(
@@ -71,10 +85,17 @@ internal fun scrollingDanmakuX(
     textWidth: Float,
     progress: Float,
     side: CockpitDanmakuSide?,
-): Float = if (side == CockpitDanmakuSide.LEFT) {
-  -textWidth + progress * (width + textWidth)
-} else {
-  width - progress * (width + textWidth)
+    edgeMargin: Float = 0f,
+): Float {
+  val left = -textWidth - edgeMargin
+  val right = width + edgeMargin
+  return if (side == CockpitDanmakuSide.LEFT) left + progress * (right - left)
+  else right - progress * (right - left)
+}
+
+internal fun sideDanmakuOpacity(progress: Float): Float {
+  val ramp = minOf(progress / .10f, (1f - progress) / .15f).coerceIn(0f, 1f)
+  return ramp * ramp * (3f - 2f * ramp)
 }
 
 @Composable
@@ -83,8 +104,20 @@ internal fun CockpitSideDanmaku(
     side: CockpitDanmakuSide,
 ) {
   DanmakuFrameCanvas(
-      side = side,
-      sideRailsEnabled = { frames.sideRailsEnabled },
+      output = when (side) {
+        CockpitDanmakuSide.LEFT -> CockpitDanmakuOutput.LEFT_RAIL
+        CockpitDanmakuSide.RIGHT -> CockpitDanmakuOutput.RIGHT_RAIL
+      },
+      mode = { frames.mode },
       frame = frames::forSide,
+  )
+}
+
+@Composable
+internal fun CockpitHeadsetDanmaku(frames: CockpitDanmakuFrames) {
+  DanmakuFrameCanvas(
+      output = CockpitDanmakuOutput.HEADSET,
+      mode = { frames.mode },
+      frame = frames::forHeadset,
   )
 }

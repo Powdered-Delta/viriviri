@@ -16,6 +16,8 @@ data class InputConsoleKeyStyle(
     val disabledBackground: Color,
     val disabledContent: Color,
     val height: Dp = 44.dp,
+    val cornerRadius: Dp = 4.dp,
+    val pressedOpacity: Float = 0.78f,
 )
 
 data class InputConsoleCandidateStyle(
@@ -39,6 +41,10 @@ data class InputConsoleStyle(
     val numberKey: InputConsoleKeyStyle,
     val alphabetKey: InputConsoleKeyStyle,
     val actionKey: InputConsoleKeyStyle,
+    val shellRadius: Dp = 8.dp,
+    val candidateRadius: Dp = 4.dp,
+    val zoneRadius: Dp = 4.dp,
+    val popupRadius: Dp = 4.dp,
     val skin: InputConsoleSkin = GboardQwertyInputConsoleSkin,
 ) {
   companion object {
@@ -60,7 +66,7 @@ data class InputConsoleStyle(
       val disabledContent = secondaryText.copy(alpha = 0.62f)
 
       return InputConsoleStyle(
-          shell = shell.copy(background = surface.copy(alpha = palette.surfaceOpacity)),
+          shell = shell.copy(background = surface),
           compositionText = normalText,
           compositionBackground = surface,
           candidate =
@@ -76,10 +82,6 @@ data class InputConsoleStyle(
           popupBorder = border,
           selectedLanguage = highlight,
           secondaryText = secondaryText,
-          // UX dark theme: all three key zones (number column, letter block, action column)
-          // share one dark key color (elevated secondary surface) so the keyboard reads as
-          // a single dark console; the blue primary stays on accents (language indicator,
-          // clear/submit in the footer) rather than on every key.
           numberKey = InputConsoleKeyStyle(secondary, secondaryLabel, disabled, disabledContent),
           alphabetKey = InputConsoleKeyStyle(secondary, secondaryLabel, disabled, disabledContent),
           actionKey = InputConsoleKeyStyle(secondary, secondaryLabel, disabled, disabledContent),

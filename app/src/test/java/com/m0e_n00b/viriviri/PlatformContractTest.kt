@@ -306,6 +306,34 @@ class PlatformContractTest {
     assertEquals(count, protocol.jsonRequests.size)
   }
 
+  @Test fun creatorUploadSearchSignsKeywordAndScopesItsCursor() {
+    val protocol = Protocol(json = { url ->
+      if (URI(url).path == "/x/web-interface/nav") nav()
+      else JSONObject().put("code", 0).put("data", JSONObject()
+          .put("page", JSONObject().put("count", 4))
+          .put("list", JSONObject().put("vlist", JSONArray()
+              .put(videoItem("BVkeyword").put("mid", 45))
+              .put(videoItem("BVwrongCreator").put("mid", 46)))))
+    })
+    val creator = CreatorIdentity("bilibili", "45")
+    val provider = protocol.platform.creatorProfiles
+    val first = provider.searchUploads(creator, "  VR   投稿 ", VideoPageRequest(pageSize = 2))
+    val request = protocol.jsonRequests.last()
+    assertEquals("45", params(request.url)["mid"])
+    assertEquals("VR 投稿", params(request.url)["keyword"])
+    assertWbi(request.url, mapOf("mid" to "45", "pn" to "1", "ps" to "2", "tid" to "0",
+        "order" to "pubdate", "platform" to "web", "web_location" to "333.1387", "keyword" to "VR 投稿"))
+    assertEquals(listOf("BVkeyword"), first.items.map { it.identity.videoId })
+    val next = VideoPageRequest(requireNotNull(first.nextCursor), 2)
+    assertThrows(IllegalArgumentException::class.java) { provider.searchUploads(creator, "其他", next) }
+    assertThrows(IllegalArgumentException::class.java) { provider.loadUploads(creator, next) }
+    assertThrows(IllegalArgumentException::class.java) {
+      provider.searchUploads(CreatorIdentity("bilibili", "46"), "VR 投稿", next)
+    }
+    provider.searchUploads(creator, "VR 投稿", next)
+    assertEquals("2", params(protocol.jsonRequests.last().url)["pn"])
+  }
+
   @Test fun danmakuSourceIsLazyAndMapsHalfOpenWindowsToOneBasedBilibiliSegments() {
     val protocol = Protocol(json = { view("BVsample", 101) }, binary = { url ->
       if (params(url)["segment_index"] == "1") event(1, 0) + event(2, 359_999) + event(3, 360_000)

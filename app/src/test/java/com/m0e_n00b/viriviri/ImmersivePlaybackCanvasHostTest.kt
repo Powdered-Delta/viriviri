@@ -36,16 +36,18 @@ class ImmersivePlaybackCanvasHostTest {
   }
 
   @Test
-  fun primaryStageActionAndIdleTimeoutApplyPlaybackThenQuietSlots() {
+  fun playbackStateChangesKeepTransportVisibleUntilExplicitStageAction() {
     val applied = mutableListOf<Set<PanelSlot>>()
     val host = ImmersivePlaybackCanvasHost(applyVisibleSlots = applied::add)
 
     host.dispatch(PlaybackCanvasEvent.PrimaryStageAction)
     host.dispatch(PlaybackCanvasEvent.PlaybackStateChanged(isActuallyPlaying = true))
-    host.dispatch(PlaybackCanvasEvent.IdleTimeout)
+    host.dispatch(PlaybackCanvasEvent.PlaybackStateChanged(isActuallyPlaying = false))
+    assertEquals(PlaybackCanvas.PLAYBACK, host.state.canvas)
+    assertTrue(PanelSlot.TRANSPORT in applied.single())
 
+    host.dispatch(PlaybackCanvasEvent.PrimaryStageAction)
     assertEquals(PlaybackCanvas.QUIET_WATCH, host.state.canvas)
-    assertTrue(PanelSlot.TRANSPORT in applied[0])
     assertFalse(PanelSlot.TRANSPORT in applied.last())
   }
 
@@ -61,5 +63,18 @@ class ImmersivePlaybackCanvasHostTest {
     assertFalse(PanelSlot.CONTEXT in applied[0])
     assertTrue(PanelSlot.CONTEXT in applied[1])
     assertFalse(PanelSlot.BROWSE in applied[1])
+  }
+
+  @Test
+  fun dismissingAnImmersivePageHidesCenterContentEvenWithPlaybackPaused() {
+    val workbench = ImmersiveWorkbenchHost(applyModules = {})
+    val host = ImmersivePlaybackCanvasHost(applyVisibleSlots = workbench::applyCanvasSlots)
+    host.dispatch(PlaybackCanvasEvent.OpenBrowse)
+    assertTrue(WorkbenchModule.CENTER_CONTENT in ImmersiveWorkbenchReducer.modules(workbench.state))
+
+    host.dispatch(PlaybackCanvasEvent.Dismiss)
+
+    assertEquals(PlaybackCanvas.QUIET_WATCH, host.state.canvas)
+    assertTrue(ImmersiveWorkbenchReducer.modules(workbench.state).isEmpty())
   }
 }

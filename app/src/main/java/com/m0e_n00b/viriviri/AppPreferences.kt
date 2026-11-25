@@ -7,6 +7,10 @@ import java.util.Base64
 
 /** Non-sensitive application preferences. Authentication credentials belong in a separate secure store. */
 interface AppPreferences {
+  fun loadPlaybackPreferences(): PlaybackPreferences = PlaybackPreferences()
+
+  fun savePlaybackPreferences(preferences: PlaybackPreferences) = Unit
+
   fun loadSearchHistory(): List<String>
 
   fun saveSearchHistory(history: List<String>)
@@ -35,6 +39,13 @@ interface AppPreferences {
 internal class SharedPreferencesAppPreferences(context: Context) : AppPreferences {
   private val preferences: SharedPreferences =
       context.applicationContext.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+
+  override fun loadPlaybackPreferences() =
+      PlaybackPreferences.decode(preferences.getString("playback_preferences", null))
+
+  override fun savePlaybackPreferences(preferences: PlaybackPreferences) {
+    this.preferences.edit().putString("playback_preferences", preferences.encode()).apply()
+  }
 
   override fun loadSearchHistory(): List<String> =
       AppPreferenceCodec.decodeHistory(preferences.getString(KEY_SEARCH_HISTORY, null))

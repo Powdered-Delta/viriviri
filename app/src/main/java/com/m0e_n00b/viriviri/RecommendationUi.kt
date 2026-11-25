@@ -1,22 +1,33 @@
 package com.m0e_n00b.viriviri
 
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import com.m0e_n00b.spatialworkbench.compose.LocalTransparentWorkbenchPage
 import android.graphics.Matrix
 import android.view.TextureView
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.MaterialTheme
+import androidx.compose.ui.draw.clip
+import com.m0e_n00b.spatialworkbench.compose.LocalWorkbenchTheme
+import com.m0e_n00b.spatialworkbench.compose.WorkbenchMediaBadge
+import com.m0e_n00b.spatialworkbench.compose.WorkbenchMediaCard
+import com.m0e_n00b.spatialworkbench.compose.WorkbenchPage
+import com.m0e_n00b.spatialworkbench.compose.WorkbenchSecondaryText
 
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -69,7 +80,6 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.OndemandVideo
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.Close
@@ -83,13 +93,11 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.m0e_n00b.spatialworkbench.compose.ContentAccessBadge
 import com.m0e_n00b.spatialworkbench.compose.MediaThumbnailFrame
-import com.m0e_n00b.spatialworkbench.compose.TransientMessageHost
 import com.m0e_n00b.spatialworkbench.compose.WorkbenchPanelStyle
 import com.m0e_n00b.spatialworkbench.compose.composeColor
 import com.m0e_n00b.spatialworkbench.core.CinemaColorRole
 import com.m0e_n00b.spatialworkbench.core.CinemaPalette
 import com.m0e_n00b.spatialworkbench.core.ContentAccess
-import com.m0e_n00b.spatialworkbench.core.TransientMessage
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -126,8 +134,7 @@ fun RecommendationContent(
     state: ViriViriUiState,
     appState: ViriViriAppState,
     showPlayer: Boolean,
-    onReturnToPlayback: (() -> Unit)? = null,
-    palette: CinemaPalette = CinemaPalette.DARK,
+    palette: CinemaPalette = LocalWorkbenchTheme.current.palette,
     showViewerContent: Boolean = true,
     onVideoSelected: (() -> Unit)? = null,
     onDismissWorkbench: (() -> Unit)? = null,
@@ -140,30 +147,34 @@ fun RecommendationContent(
     // Native 2D renders comments in its detail rail.
     val commentsHere = state.engagementOpen && showViewerContent && pancakeViewer == null
     // Retain the 2D decoder output while account or profile UI covers it.
-    if ((!state.accountOpen && !commentsHere) || (showPlayer && showViewerContent && state.destination == ViriViriDestination.VIEWER)) {
-      when (state.destination) {
-        ViriViriDestination.RECOMMENDATIONS ->
-            CenterContentWorkspace(
-                state = state,
-                appState = appState,
-                palette = palette,
-                onVideoSelected = onVideoSelected,
-                onDismissWorkbench = onDismissWorkbench,
-                onReturnToPlayback = onReturnToPlayback,
-                listActions = listActions,
-            )
-        ViriViriDestination.VIEWER -> {
-          if (showViewerContent) {
-            if (showPlayer && pancakeViewer != null) pancakeViewer() else Viewer(state, appState)
-          } else {
-            CenterContentWorkspace(
-                state = state,
-                appState = appState,
-                palette = palette,
-                onVideoSelected = onVideoSelected,
-                onDismissWorkbench = onDismissWorkbench,
-                onReturnToPlayback = onReturnToPlayback,
-            )
+    val immersive = onDismissWorkbench != null
+    val covered = state.accountOpen || state.profileOpen || state.guestProfileOpen || state.settingsOpen
+    val savedBrowse = rememberSaveableStateHolder()
+    if (!(immersive && covered) &&
+        ((!state.accountOpen && !commentsHere) || (showPlayer && showViewerContent && state.destination == ViriViriDestination.VIEWER))) {
+      savedBrowse.SaveableStateProvider("browse") {
+        when (state.destination) {
+          ViriViriDestination.RECOMMENDATIONS ->
+              CenterContentWorkspace(
+                  state = state,
+                  appState = appState,
+                  palette = palette,
+                  onVideoSelected = onVideoSelected,
+                  onDismissWorkbench = onDismissWorkbench,
+                  listActions = listActions,
+              )
+          ViriViriDestination.VIEWER -> {
+            if (showViewerContent) {
+              if (showPlayer && pancakeViewer != null) pancakeViewer() else Viewer(state, appState)
+            } else {
+              CenterContentWorkspace(
+                  state = state,
+                  appState = appState,
+                  palette = palette,
+                  onVideoSelected = onVideoSelected,
+                  onDismissWorkbench = onDismissWorkbench,
+              )
+            }
           }
         }
       }
@@ -171,9 +182,18 @@ fun RecommendationContent(
     if (commentsHere) {
       EngagementScreen(appState, palette)
     }
-    if (state.profileOpen) {
+    if (state.guestProfileOpen && !state.settingsOpen && !state.accountOpen) {
+      GuestProfileScreen(appState, onOpenHistory)
+    }
+    if (state.profileOpen && !state.settingsOpen && !state.accountOpen) {
       Box(Modifier.fillMaxSize().clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) {}) {
         UserProfileScreen(appState, palette, onVideoSelected, profileActions, onOpenHistory)
+      }
+    }
+    if (state.settingsOpen && !state.accountOpen) {
+      Box(Modifier.fillMaxSize().clickable(indication = null,
+          interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }) {}) {
+        PlaybackSettingsScreen(appState, state)
       }
     }
     if (state.accountOpen) {
@@ -181,13 +201,6 @@ fun RecommendationContent(
         AccountScreen(appState, palette, appState::backFromAccountWorkspace, profileActions, onOpenHistory)
       }
     }
-    TransientMessageHost(
-        state = state.transientMessages,
-        palette = palette,
-        onEvent = appState::dispatchTransientMessage,
-        onAction = { _: TransientMessage, _: String -> },
-        modifier = Modifier.align(Alignment.BottomCenter),
-    )
   }
 }
 
@@ -195,8 +208,7 @@ fun RecommendationContent(
 fun RecommendationPanel(
     // Required, not defaulted: see ImmersiveCenterContentPanel.
     appState: ViriViriAppState,
-    onReturnToPlayback: (() -> Unit)? = null,
-    palette: CinemaPalette = CinemaPalette.DARK,
+    palette: CinemaPalette = LocalWorkbenchTheme.current.palette,
     showViewerContent: Boolean = true,
     onVideoSelected: (() -> Unit)? = null,
     onDismissWorkbench: (() -> Unit)? = null,
@@ -209,7 +221,6 @@ fun RecommendationPanel(
         state = state,
         appState = appState,
         showPlayer = false,
-        onReturnToPlayback = onReturnToPlayback,
         palette = palette,
         showViewerContent = showViewerContent,
         onVideoSelected = onVideoSelected,
@@ -226,7 +237,6 @@ private fun CenterContentWorkspace(
     palette: CinemaPalette,
     onVideoSelected: (() -> Unit)?,
     onDismissWorkbench: (() -> Unit)?,
-    onReturnToPlayback: (() -> Unit)?,
     listActions: (@Composable () -> Unit)? = null,
 ) {
   val savedScrollPosition =
@@ -244,7 +254,7 @@ private fun CenterContentWorkspace(
   val thumbnailStates by appState.thumbnailStates.collectAsState()
   val route = state.searchWorkspace.route
   var isGridView by rememberSaveable { mutableStateOf(true) }
-  var recommendationFilter by remember { mutableStateOf(VideoListFilterState()) }
+  var recommendationFilter by rememberSaveable { mutableStateOf(VideoListFilterState()) }
   val filterState = if (state.isShowingSearchResults) state.searchOptions else recommendationFilter
   val searchCategory = state.searchWorkspace.category
   val showCategoryTabs = route == SearchWorkspaceRoute.SEARCH_RESULTS && appState.supportsSearchCategories
@@ -254,7 +264,8 @@ private fun CenterContentWorkspace(
     if (state.isShowingSearchResults) appState.submitSearch(next) else recommendationFilter = next
   }
 
-  val panelStyle = remember(palette) { WorkbenchPanelStyle.fromPalette(palette) }
+  val tokens = LocalWorkbenchTheme.current
+  val panelStyle = tokens.panelFor(palette)
   val selectRecommendation: (Recommendation) -> Unit = { recommendation ->
     val position =
         if (isGridView) {
@@ -280,16 +291,13 @@ private fun CenterContentWorkspace(
   // there the Workbench is only dismissible from outside it, via `WorkbenchOuterDismiss`.
   val isBlankSpaceDismissable =
       onDismissWorkbench != null && route == SearchWorkspaceRoute.WORKBENCH_EMPTY
-  Column(
-      modifier =
-          Modifier.fillMaxSize()
-              .clickable(enabled = isBlankSpaceDismissable) { onDismissWorkbench?.invoke() }
-              .padding(16.dp),
-      verticalArrangement = Arrangement.spacedBy(8.dp),
+  WorkbenchPage(
+      modifier = Modifier.clickable(enabled = isBlankSpaceDismissable) { onDismissWorkbench?.invoke() },
+      style = panelStyle,
   ) {
     // Page headers own Back and the query. Host-wide actions stay at the trailing edge.
     if (route == SearchWorkspaceRoute.SEARCH_EMPTY || route == SearchWorkspaceRoute.SEARCH_RESULTS) {
-      Surface(color = panelStyle.surface, shape = RoundedCornerShape(6.dp), modifier = Modifier.fillMaxWidth()) {
+      Surface(color = panelStyle.surface, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth()) {
         CenterWorkspaceHeader(
             nativeActions = listActions,
             state = state,
@@ -300,16 +308,13 @@ private fun CenterContentWorkspace(
         )
       }
     } else if (route == SearchWorkspaceRoute.RECOMMENDATIONS && listActions != null) {
-      Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text("首页", color = panelStyle.text, modifier = Modifier.weight(1f))
-        listActions()
-      }
+      Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { listActions() }
     }
     when (route) {
       SearchWorkspaceRoute.WORKBENCH_EMPTY ->
           Surface(
               color = panelStyle.surface,
-              shape = RoundedCornerShape(6.dp),
+              shape = MaterialTheme.shapes.medium,
               // UX: the [视频列表]/[搜索结果] return chip sizes to its label and is
               // centered in the workspace instead of stretching the full width.
               modifier = Modifier.align(Alignment.CenterHorizontally),
@@ -332,7 +337,7 @@ private fun CenterContentWorkspace(
       SearchWorkspaceRoute.SEARCH_RESULTS ->
           Surface(
               color = panelStyle.surface,
-              shape = RoundedCornerShape(6.dp),
+              shape = MaterialTheme.shapes.medium,
               modifier = Modifier.fillMaxWidth(),
           ) {
             Column {
@@ -371,9 +376,6 @@ private fun CenterContentWorkspace(
                     },
                     modifier = Modifier.weight(1f).padding(horizontal = 8.dp, vertical = 4.dp),
                 )
-                if (state.selected != null && onReturnToPlayback != null) {
-                  PanelIconButton(Icons.Default.OndemandVideo, "返回视频", panelStyle, onClick = onReturnToPlayback)
-                }
               }
               if (showCategoryTabs && searchCategory == SearchCategory.ALL) CombinedSearchSuggestions(appState, panelStyle)
             }
@@ -411,8 +413,8 @@ private fun CenterContentWorkspace(
           Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             Surface(
                 color = panelStyle.surface.copy(alpha = 0.92f),
-                shape = RoundedCornerShape(6.dp),
-                modifier = Modifier.fillMaxSize(),
+                shape = MaterialTheme.shapes.medium,
+                modifier = if (LocalTransparentWorkbenchPage.current) Modifier.fillMaxWidth() else Modifier.fillMaxSize(),
             ) {
               SearchDiscoveryContent(
                   workspace = state.searchWorkspace,
@@ -420,6 +422,7 @@ private fun CenterContentWorkspace(
                   style = panelStyle,
                   onSelectHistory = appState::selectSearchHistory,
                   onRemoveHistory = appState::removeSearchHistory,
+                  onClearHistory = appState::clearSearchHistory,
                   onToggleHistory = appState::toggleSearchHistoryExpanded,
                   onSelectSuggestion = appState::selectSearchSuggestion,
                   onRefreshSuggestions = appState::refreshSearchSuggestions,
@@ -480,11 +483,11 @@ private fun CenterWorkspaceHeader(
             onClick = back)
         Surface(
             color = style.surface,
-            shape = RoundedCornerShape(20.dp),
+            shape = MaterialTheme.shapes.small,
             modifier =
                 Modifier.weight(1f)
                     .height(40.dp)
-                    .border(1.dp, style.border, RoundedCornerShape(20.dp)),
+                    .border(1.dp, style.border, MaterialTheme.shapes.small),
         ) {
           Row(
               modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
@@ -524,6 +527,7 @@ private fun CenterWorkspaceHeader(
   }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SearchDiscoveryContent(
     workspace: SearchWorkspaceState,
@@ -531,38 +535,45 @@ private fun SearchDiscoveryContent(
     style: WorkbenchPanelStyle,
     onSelectHistory: (String) -> Unit,
     onRemoveHistory: (String) -> Unit,
+    onClearHistory: () -> Unit,
     onToggleHistory: () -> Unit,
     onSelectSuggestion: (String) -> Unit,
     onRefreshSuggestions: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+  val tokens = LocalWorkbenchTheme.current
+  val canExpand = workspace.history.size > MAX_VISIBLE_SEARCH_HISTORY
   val visibleHistory =
       if (workspace.isHistoryExpanded) workspace.history else workspace.history.take(MAX_VISIBLE_SEARCH_HISTORY)
   Column(
-      modifier = modifier,
-      verticalArrangement = Arrangement.spacedBy(12.dp),
+      modifier = modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+      verticalArrangement = Arrangement.spacedBy(tokens.pageSpacing),
   ) {
-    SearchDiscoverySectionHeader(
-        title = stringResource(R.string.search_history),
-        action = if (workspace.history.size > MAX_VISIBLE_SEARCH_HISTORY) {
-          if (workspace.isHistoryExpanded) stringResource(R.string.search_collapse) else stringResource(R.string.search_unfold)
-        } else {
-          null
-        },
-        onAction = onToggleHistory,
-        style = style,
-    )
+    SearchDiscoverySectionHeader(title = stringResource(R.string.search_history), style = style) {
+      if (visibleHistory.isNotEmpty() && (!canExpand || workspace.isHistoryExpanded)) {
+        TextButton(onClick = onClearHistory) {
+          Text(stringResource(R.string.search_clear_history), color = style.text)
+        }
+      }
+      if (canExpand) {
+        TextButton(onClick = onToggleHistory) {
+          val label = if (workspace.isHistoryExpanded) R.string.search_collapse else R.string.search_unfold
+          Text(stringResource(label), color = style.secondaryText)
+        }
+      }
+    }
     if (visibleHistory.isEmpty()) {
       Text(stringResource(R.string.search_history_empty), color = style.secondaryText)
     } else {
-      Row(
-          modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-          horizontalArrangement = Arrangement.spacedBy(4.dp),
+      FlowRow(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(tokens.cardDetailSpacing),
+          verticalArrangement = Arrangement.spacedBy(tokens.cardDetailSpacing),
       ) {
         visibleHistory.forEach { query ->
           Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = { onSelectHistory(query) }) {
-              Text(query, color = style.text, maxLines = 1)
+            TextButton(onClick = { onSelectHistory(query) }, modifier = Modifier.weight(1f, fill = false)) {
+              Text(query, color = style.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             com.m0e_n00b.spatialworkbench.compose.WorkbenchIconButton(Icons.Default.Close,
                 stringResource(R.string.search_remove_history), { onRemoveHistory(query) },
@@ -572,19 +583,19 @@ private fun SearchDiscoveryContent(
       }
     }
     if (!showSuggestions) return@Column
-    SearchDiscoverySectionHeader(
-        title = stringResource(R.string.search_recommendations),
-        action = stringResource(R.string.search_refresh),
-        onAction = onRefreshSuggestions,
-        style = style,
-    )
-    Row(
-        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    SearchDiscoverySectionHeader(title = stringResource(R.string.search_recommendations), style = style) {
+      TextButton(onClick = onRefreshSuggestions) {
+        Text(stringResource(R.string.search_refresh), color = style.secondaryText)
+      }
+    }
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(tokens.cardDetailSpacing),
+        verticalArrangement = Arrangement.spacedBy(tokens.cardDetailSpacing),
     ) {
       workspace.suggestedQueries.forEach { query ->
         TextButton(onClick = { onSelectSuggestion(query) }) {
-          Text(query, color = style.text, maxLines = 1)
+          Text(query, color = style.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
       }
     }
@@ -594,24 +605,17 @@ private fun SearchDiscoveryContent(
 @Composable
 private fun SearchDiscoverySectionHeader(
     title: String,
-    action: String?,
-    onAction: () -> Unit,
     style: WorkbenchPanelStyle,
+    actions: @Composable RowScope.() -> Unit,
 ) {
   Row(
       modifier = Modifier.fillMaxWidth(),
       verticalAlignment = Alignment.CenterVertically,
   ) {
-    Text(title, color = style.text, fontWeight = FontWeight.Medium)
-    Spacer(Modifier.weight(1f))
-    action?.let {
-      TextButton(onClick = onAction) {
-        Text(it, color = style.secondaryText)
-      }
-    }
+    Text(title, color = style.text, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+    actions()
   }
 }
-
 
 @Composable
 internal fun VideoListPanel(
@@ -751,15 +755,17 @@ private fun RecommendationCard(
   Column(
       modifier =
           Modifier.fillMaxWidth()
+              .clip(MaterialTheme.shapes.medium)
               .background(palette.composeColor(CinemaColorRole.SURFACE))
               .clickable(onClick = onClick)
-              .padding(8.dp),
-      verticalArrangement = Arrangement.spacedBy(5.dp),
+              .padding(LocalWorkbenchTheme.current.cardInset),
+      verticalArrangement = Arrangement.spacedBy(LocalWorkbenchTheme.current.cardDetailSpacing),
   ) {
     Box(
         modifier =
             Modifier.fillMaxWidth()
                 .aspectRatio(16f / 9f)
+                .clip(MaterialTheme.shapes.small)
                 .background(palette.composeColor(CinemaColorRole.SECONDARY_BUTTON)),
         contentAlignment = Alignment.Center,
     ) {
@@ -771,15 +777,7 @@ private fun RecommendationCard(
           modifier = Modifier.align(Alignment.TopStart),
       )
       recommendation.durationSeconds?.let { durationSeconds ->
-        Text(
-            text = formatTransportTimecode(durationSeconds * 1_000L),
-            color = palette.composeColor(CinemaColorRole.NORMAL_TEXT),
-            fontSize = 10.sp,
-            modifier =
-                Modifier.align(Alignment.BottomEnd)
-                    .background(palette.composeColor(CinemaColorRole.BACKGROUND).copy(alpha = 0.88f))
-                    .padding(horizontal = 4.dp, vertical = 2.dp),
-        )
+        WorkbenchMediaBadge(formatTransportTimecode(durationSeconds * 1_000L))
       }
     }
     Text(
@@ -851,45 +849,15 @@ private fun RecommendationRow(
     palette: CinemaPalette,
     onClick: () -> Unit,
 ) {
-  Row(
-      modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(8.dp),
-      verticalAlignment = Alignment.CenterVertically,
-  ) {
-    Thumbnail(
-        state = thumbnailState,
-        palette = palette,
-        access = recommendation.access,
-    )
-    Spacer(Modifier.width(10.dp))
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-      Text(recommendation.title, color = palette.composeColor(CinemaColorRole.NORMAL_TEXT))
-      Text(recommendation.authorName, color = palette.composeColor(CinemaColorRole.SECONDARY_TEXT))
-      recommendation.durationSeconds?.let {
-        Text(
-            formatTransportTimecode(it * 1_000L),
-            color = palette.composeColor(CinemaColorRole.SECONDARY_TEXT),
-        )
-      }
-    }
+  val style = LocalWorkbenchTheme.current.panelFor(palette)
+  WorkbenchMediaCard(128.dp, 72.dp, onClick, style = style, thumbnail = {
+    RecommendationThumbnailContent(thumbnailState, palette)
+    ContentAccessBadge(recommendation.access, palette, Modifier.align(Alignment.TopStart))
+    recommendation.durationSeconds?.let { WorkbenchMediaBadge(formatTransportTimecode(it * 1_000L)) }
+  }) {
+    Text(recommendation.title, color = style.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    WorkbenchSecondaryText(recommendation.authorName, style, maxLines = 1)
   }
-}
-
-@Composable
-private fun Thumbnail(
-    state: ThumbnailState?,
-    palette: CinemaPalette,
-    access: ContentAccess = ContentAccess.STANDARD,
-) {
-  MediaThumbnailFrame(
-      content = { RecommendationThumbnailContent(state, palette) },
-      overlay = {
-        ContentAccessBadge(
-            access = access,
-            palette = palette,
-            modifier = Modifier.align(Alignment.BottomEnd),
-        )
-      },
-  )
 }
 
 @Composable
@@ -898,11 +866,11 @@ private fun Viewer(state: ViriViriUiState, appState: ViriViriAppState) {
     androidx.activity.compose.BackHandler(enabled = !state.accountOpen && !state.profileOpen && !state.engagementOpen, onBack = appState::returnToRecommendations)
     Button(onClick = appState::returnToRecommendations) { Text(if (state.profilePlaybackReturn) "返回用户主页" else "Back to recommendations") }
     CreatorProfileEntry(appState)
-    EngagementEntry(appState, CinemaPalette.DARK)
-    Text(state.selected?.title ?: "Selected video", color = Color.White)
-    state.error?.let { Text(it, color = Color(0xFFFFB4AB)) }
-    VideoMetadata(appState, CinemaPalette.DARK)
-    VideoDescription(appState, CinemaPalette.DARK)
+    EngagementEntry(appState, LocalWorkbenchTheme.current.palette)
+    Text(state.selected?.title ?: "Selected video", color = LocalWorkbenchTheme.current.panel.text)
+    state.error?.let { Text(it, color = LocalWorkbenchTheme.current.danger) }
+    VideoMetadata(appState, LocalWorkbenchTheme.current.palette)
+    VideoDescription(appState, LocalWorkbenchTheme.current.palette)
   }
 }
 
@@ -930,7 +898,7 @@ internal fun PlayerOutput(
     session.player.addListener(listener)
     onDispose { session.player.removeListener(listener) }
   }
-  Box(modifier = modifier.background(Color.Black)) {
+  Box(modifier = modifier.background(LocalWorkbenchTheme.current.mediaBackground)) {
     AndroidView(
         factory = {
           AspectRatioTextureView(context).apply {

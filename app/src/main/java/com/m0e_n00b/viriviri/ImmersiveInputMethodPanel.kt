@@ -7,6 +7,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import com.m0e_n00b.spatialworkbench.compose.InputConsoleStyle
+import com.m0e_n00b.spatialworkbench.compose.LocalWorkbenchTheme
 import com.m0e_n00b.spatialworkbench.core.CinemaPalette
 
 /**
@@ -18,7 +19,7 @@ internal fun ImmersiveInputMethodPanel(
     // Required, not defaulted: see ImmersiveCenterContentPanel.
     appState: ViriViriAppState,
     captureInputAdmission: () -> (() -> Boolean),
-    palette: CinemaPalette = CinemaPalette.DARK,
+    palette: CinemaPalette = LocalWorkbenchTheme.current.palette,
 ) {
   val state by appState.state.collectAsState()
   if (!state.inputUi.visible) return
@@ -27,7 +28,6 @@ internal fun ImmersiveInputMethodPanel(
     AppInputConsole(
         controller = appState.inputController,
         style = InputConsoleStyle.fromPalette(palette),
-        transparentRoot = true,
         captureInputAdmission = captureInputAdmission,
     )
   }

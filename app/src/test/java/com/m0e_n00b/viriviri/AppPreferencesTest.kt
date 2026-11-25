@@ -18,6 +18,12 @@ class AppPreferencesTest {
   }
 
   @Test
+  fun clearedSearchHistoryReloadsAsEmpty() {
+    val encoded = AppPreferenceCodec.encodeHistory(emptyList())
+    assertEquals(emptyList<String>(), AppPreferenceCodec.decodeHistory(encoded))
+  }
+
+  @Test
   fun stageScaleCodecDefaultsAndClampsToSupportedRange() {
     assertEquals(PlaybackCanvasSize.STANDARD.scale, AppPreferenceCodec.decodeStageScale(null), 0f)
     assertEquals(PlaybackCanvasSize.MIN_STAGE_SCALE, AppPreferenceCodec.decodeStageScale("0.1"), 0f)

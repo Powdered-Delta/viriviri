@@ -9,7 +9,6 @@ package com.m0e_n00b.viriviri
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 
@@ -18,21 +17,23 @@ class MoviePanel : ComponentActivity() {
     super.onCreate(savedInstanceBundle)
     // UX: the original angled left panel owns Detail and its comment drawer.
     // The host passes its state explicitly; the panel itself must not reach for the singleton.
-    setContent {
+    setThemedContent {
       val environment by immersiveEnvironmentUi.collectAsState()
-      if (environment.environment == ImmersiveEnvironment.COCKPIT) return@setContent
+      if (environment.environment == ImmersiveEnvironment.COCKPIT) return@setThemedContent
 
-      ImmersiveLeftPanel(appState = ViriViriApplication.appState,
-          onOpenEngagement = { identity, mode ->
-            com.meta.spatial.toolkit.SpatialActivityManager.executeOnVrActivity<SpatialVideoSampleActivity> {
-              if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) && !isFinishing && !isDestroyed)
-                it.openEngagementCanvas(identity, mode)
-            }
-          }, onOpenCreator = {
-            com.meta.spatial.toolkit.SpatialActivityManager.executeOnVrActivity<SpatialVideoSampleActivity> { it.openCreatorProfileCanvas() }
-          }, onReturnProfile = {
-            com.meta.spatial.toolkit.SpatialActivityManager.executeOnVrActivity<SpatialVideoSampleActivity> { it.openProfileReturnCanvas() }
-          })
+      ImmersivePanelFrame {
+        ImmersiveLeftPanel(appState = ViriViriApplication.appState,
+            onOpenEngagement = { identity, mode ->
+              com.meta.spatial.toolkit.SpatialActivityManager.executeOnVrActivity<SpatialVideoSampleActivity> {
+                if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) && !isFinishing && !isDestroyed)
+                  it.openEngagementCanvas(identity, mode)
+              }
+            }, onOpenCreator = {
+              com.meta.spatial.toolkit.SpatialActivityManager.executeOnVrActivity<SpatialVideoSampleActivity> { it.openCreatorProfileCanvas() }
+            }, onReturnProfile = {
+              com.meta.spatial.toolkit.SpatialActivityManager.executeOnVrActivity<SpatialVideoSampleActivity> { it.openProfileReturnCanvas() }
+            })
+      }
     }
   }
 }

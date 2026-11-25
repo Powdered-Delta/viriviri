@@ -20,6 +20,8 @@ entities:
         - ref:CockpitLeftDanmakuAnchor
         - ref:CockpitRightDanmakuAnchor
         - ref:CockpitControlAnchor
+        - ref:CockpitBackdrop
+        - ref:CockpitTransportAnchor
     tag: Scene
   com.meta.models.SceneNode:
   - components:
@@ -168,9 +170,13 @@ entities:
       com.meta.components.SceneNode:
         rotation.format: Euler
         scale:
-        - 1
-        - 1
-        - 1
+        - 0.699999988079071
+        - 0.699999988079071
+        - 0.699999988079071
+        translation:
+        - 0
+        - 0
+        - -0.2199999988079071
         componentVersion: 1
       com.meta.components.Visibility: {}
       com.meta.spatial.toolkit.Hittable:
@@ -195,7 +201,7 @@ entities:
         translation:
         - 0
         - 2.5799999237060547
-        - 2.4500000476837158
+        - 2.1400001049041748
         componentVersion: 1
       com.meta.components.Visibility:
         visible: true
@@ -299,7 +305,7 @@ entities:
       com.meta.components.SceneNode:
         rotation.data:
         - 0
-        - 1.1693706512451172
+        - 1.0169181823730469
         - 0
         - 0
         rotation.format: Euler
@@ -308,9 +314,9 @@ entities:
         - 1
         - 1
         translation:
-        - 2.5350000858306885
+        - 1.9900000095367432
         - 1.565000057220459
-        - 1.934999942779541
+        - 2.2950000762939453
         componentVersion: 1
       com.meta.components.Visibility:
         visible: true
@@ -323,7 +329,7 @@ entities:
       com.meta.components.SceneNode:
         rotation.data:
         - 0
-        - -1.1693706512451172
+        - -1.0169181823730469
         - 0
         - 0
         rotation.format: Euler
@@ -332,9 +338,9 @@ entities:
         - 1
         - 1
         translation:
-        - -2.5350000858306885
+        - -1.9900000095367432
         - 1.565000057220459
-        - 1.934999942779541
+        - 2.2950000762939453
         componentVersion: 1
       com.meta.components.Visibility:
         visible: true
@@ -356,12 +362,55 @@ entities:
         - 1
         - 1
         translation:
-        - 0.60600000619888306
-        - 0.9100000262260437
-        - 1.2899999618530273
+        - 0.42419999837875366
+        - 0.63700002431869507
+        - 0.68300002813339233
         componentVersion: 1
       com.meta.components.Visibility:
         visible: true
     tag: CockpitControlAnchor
+  - components:
+      com.meta.components.Animatable: {}
+      com.meta.components.DocumentReference:
+        transformType: None
+        documentReference: projref:CockpitBackdrop/Main.metaspatialobj
+      com.meta.components.Name:
+        name: CockpitBackdrop
+      com.meta.components.PointerNodeInverseComponent: {}
+      com.meta.components.SceneNode:
+        rotation.format: Euler
+        scale:
+        - 1
+        - 1
+        - 1
+        componentVersion: 1
+      com.meta.components.Visibility: {}
+      com.meta.spatial.toolkit.Hittable:
+        hittable: 0
+    tag: CockpitBackdrop
+  - components:
+      com.meta.components.Animatable: {}
+      com.meta.components.Name:
+        name: CockpitTransportAnchor
+      com.meta.components.PointerNodeInverseComponent: {}
+      com.meta.components.SceneNode:
+        rotation.data:
+        - 0.73303830623626709
+        - 0
+        - 0
+        - 0
+        rotation.format: Euler
+        scale:
+        - 1
+        - 1
+        - 1
+        translation:
+        - 0
+        - 0.93000000715255737
+        - 1.3600000143051147
+        componentVersion: 1
+      com.meta.components.Visibility:
+        visible: true
+    tag: CockpitTransportAnchor
 metadata:
   version: 1.35

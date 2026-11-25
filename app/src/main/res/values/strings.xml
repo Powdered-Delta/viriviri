@@ -28,6 +28,20 @@
   <string name="cockpit_comments_select_video">选择视频后查看评论</string>
   <string name="cockpit_comments_loading">正在加载评论…</string>
   <string name="cockpit_comments_no_identity">视频评论暂不可用</string>
+  <string name="nav_more">更多</string>
+  <string name="nav_scene">场景</string>
+  <string name="nav_switch_light">浅色主题</string>
+  <string name="nav_switch_dark">深色主题</string>
+  <string name="cockpit_stage_settings">幕布设置</string>
+  <string name="cockpit_stage_size">幕布尺寸 %1$d%%</string>
+  <string name="cockpit_stage_radius">半径 %1$.1f m</string>
+  <string name="cockpit_stage_flat">平面</string>
+  <string name="cockpit_stage_curve_less">减小弯曲</string>
+  <string name="cockpit_stage_curve_more">增大弯曲</string>
+  <string name="cockpit_stage_make_flat">恢复平面</string>
+  <string name="cockpit_danmaku_side">舱侧纵深</string>
+  <string name="cockpit_danmaku_stage">幕布弹幕</string>
+  <string name="cockpit_danmaku_headset">头盔弹幕</string>
 
   <string name="detail_no_video">未选择视频</string>
   <string name="detail_browse_choose">浏览以选择视频</string>
@@ -92,6 +106,7 @@
   <string name="search_refresh">刷新</string>
   <string name="search_unfold">展开</string>
   <string name="search_remove_history">删除历史记录</string>
+  <string name="search_clear_history">清空</string>
   <string name="search_results">搜索结果</string>
 
   <string name="canvas_size_label">画布大小: %1$s</string>
@@ -101,4 +116,7 @@
   <string name="canvas_size_large">宽大</string>
   <string name="grab_bar_hint">握住并拖动屏幕</string>
   <string name="grab_bar_desc">握住横条并拖动以移动屏幕</string>
+    <string name="danmaku_label">弹幕</string>
+    <string name="danmaku_turn_on">开启弹幕</string>
+    <string name="danmaku_turn_off">关闭弹幕</string>
 </resources>

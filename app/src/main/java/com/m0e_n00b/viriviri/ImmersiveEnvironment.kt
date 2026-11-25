@@ -20,10 +20,14 @@ internal data class ImmersiveEnvironmentUi(
     val environment: ImmersiveEnvironment = ImmersiveEnvironment.MEDIA_ROOM,
     val lightsOff: Boolean = false,
     val cockpitAvailable: Boolean = false,
+    val cockpitStageScale: Float = PlaybackCanvasSize.STANDARD.scale,
+    val cockpitStageCurvature: PlaybackStageCurvature = PlaybackStageCurvature.Flat,
 )
 
 // MRPanel is an IntentPanel Activity in the same process as the spatial host.
 internal val immersiveEnvironmentUi = MutableStateFlow(ImmersiveEnvironmentUi())
+internal val cockpitDanmakuMode = MutableStateFlow(CockpitDanmakuMode.SIDE)
+internal val cockpitRayTargets = MutableStateFlow(emptySet<Int>())
 internal val cockpitDockSelection = MutableStateFlow(emptySet<CockpitDockAction>())
 
 internal fun cockpitDockSelectionAfter(
@@ -37,22 +41,56 @@ internal fun cockpitDockSelectionAfter(
 internal object CockpitStageLimits {
   val x = -.26f..0.26f
   val stageY = 1.60f..1.90f
-  val z = 2.30f..2.88f
-  val scale = .70f..1.13f
-  const val MIN_CURVATURE_RADIUS = 2.2f
+  val z = 1.80f..2.70f
+  val scale = .70f..1.65f
+  const val MIN_CURVATURE_RADIUS = 1.5f
   const val DEFAULT_Y = 1.75f
-  const val DEFAULT_Z = 2.60f
+  const val DEFAULT_Z = 2.14f
 
-  // The grab bar sits below the stage by the current half-height plus a fixed gap. Use the
-  // two allowed size extremes so changing zoom while idle cannot take the stage out of bounds.
-  fun grabY(baseHalfHeight: Float, fixedGap: Float): ClosedFloatingPointRange<Float> =
-      (stageY.start - baseHalfHeight * scale.start - fixedGap)..
-          (stageY.endInclusive - baseHalfHeight * scale.endInclusive - fixedGap)
+  // Limits are relative to the stage centre. Each committed size moves the bar below the stage.
+  fun grabY(stageOffset: Float): ClosedFloatingPointRange<Float> =
+      (stageY.start - stageOffset)..(stageY.endInclusive - stageOffset)
+
+  fun preserveStageY(barY: Float, oldOffset: Float, newOffset: Float): Float =
+      (barY + oldOffset).coerceIn(stageY) - newOffset
 
   fun constrainScale(value: Float) = PlaybackCanvasSize.clampStageScale(value).coerceIn(scale)
   fun constrainCurvature(value: PlaybackStageCurvature): PlaybackStageCurvature =
       value.radiusOrNull()?.let { PlaybackStageCurvature.fromRadius(it.coerceAtLeast(MIN_CURVATURE_RADIUS)) }
           ?: PlaybackStageCurvature.Flat
+}
+
+/** Reports ray focus for styling. Native panels continue to own button input. */
+internal class CockpitRayHoverSystem(
+    private val pointerInfo: PointerInfoSystem,
+    private val dock: () -> Entity?,
+    private val enabled: () -> Boolean,
+) : SystemBase() {
+  private val header = Entity(R.id.mr_panel)
+
+  override fun execute() {
+    if (!enabled()) {
+      cockpitRayTargets.value = emptySet()
+      return
+    }
+    val left = pointerInfo.leftEntity
+    val right = pointerInfo.rightEntity
+    val dockEntity = dock()
+    val aimsAtHeader = header == left || header == right
+    val aimsAtDock = dockEntity != null && (dockEntity == left || dockEntity == right)
+    cockpitRayTargets.value = when {
+      aimsAtHeader && aimsAtDock -> BOTH
+      aimsAtHeader -> HEADER
+      aimsAtDock -> DOCK
+      else -> emptySet()
+    }
+  }
+
+  private companion object {
+    val HEADER = setOf(R.id.mr_panel)
+    val DOCK = setOf(R.id.cockpit_dock)
+    val BOTH = HEADER + DOCK
+  }
 }
 
 /** View-relative ornament only. This entity has no input or video ownership. */
@@ -85,8 +123,12 @@ internal fun CockpitHelmetHud() {
     val unit = size.minDimension / 540f
     for (mirror in listOf(false, true)) {
       fun xy(x: Float, y: Float) = Offset(size.width * (if (mirror) 1f - x else x), size.height * y)
-      fun segment(x: Float, y: Float, toX: Float, toY: Float, alpha: Float = .54f) =
-          drawLine(cyan.copy(alpha = alpha), xy(x, y), xy(toX, toY), 1.2f * unit)
+      fun segment(x: Float, y: Float, toX: Float, toY: Float, alpha: Float = .54f) {
+        val start = xy(x, y)
+        val end = xy(toX, toY)
+        drawLine(cyan.copy(alpha = alpha * .14f), start, end, 4.4f * unit)
+        drawLine(cyan.copy(alpha = alpha), start, end, 1.2f * unit)
+      }
       segment(.055f, .16f, .151f, .16f)
       segment(.151f, .16f, .198f, .11f)
       segment(.198f, .11f, .274f, .11f)

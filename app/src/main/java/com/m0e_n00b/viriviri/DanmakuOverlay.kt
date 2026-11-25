@@ -1,6 +1,7 @@
 package com.m0e_n00b.viriviri
 
 import android.graphics.Paint
+import android.graphics.Rect
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -10,10 +11,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
+import com.m0e_n00b.spatialworkbench.compose.LocalWorkbenchTheme
 import com.m0e_n00b.spatialworkbench.core.DanmakuLaneFamily
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
@@ -22,7 +23,10 @@ private const val DANMAKU_FRAME_INTERVAL_MS = 33L
 
 @Composable
 internal fun StageBackdrop(alpha: Float = WorkbenchLayoutConfig.DEFAULT.stageBackdropAlpha) {
-  Canvas(modifier = Modifier.fillMaxSize()) { drawRect(Color.Black.copy(alpha = alpha)) }
+  val background = LocalWorkbenchTheme.current.mediaBackground
+  Canvas(modifier = Modifier.fillMaxSize()) {
+    drawRect(background.copy(alpha = alpha))
+  }
 }
 
 /** Request-bound source and time information owned by the playback host. */
@@ -54,8 +58,8 @@ internal fun DanmakuOverlay(
     while (frames.owns(owner)) {
       if (currentVisible) {
         val position = currentProps.playerPositionMs().coerceAtLeast(0L)
-        runtime.advance(position, distributeScrollingLanes = frames.sideRailsEnabled)
-        // The canvas runtime recycles active entries after retirement; readers need a stable frame.
+        runtime.advance(position, distributeScrollingLanes = frames.mode == CockpitDanmakuMode.SIDE)
+        // The runtime recycles active entries after retirement; readers need a stable frame.
         frames.publish(owner, DanmakuFrame(position, runtime.config, runtime.active.map { item ->
           DanmakuFrameItem(item.event.text, item.metrics, item.lane, item.family, item.startTickMs)
         }))
@@ -66,64 +70,110 @@ internal fun DanmakuOverlay(
     }
   }
   DanmakuFrameCanvas(
-      side = null,
-      sideRailsEnabled = { frames.sideRailsEnabled },
+      output = CockpitDanmakuOutput.STAGE,
+      mode = { frames.mode },
       frame = { if (visible) frames.forStage(owner) else null },
   )
 }
 
 @Composable
 internal fun DanmakuFrameCanvas(
-    side: CockpitDanmakuSide?,
-    sideRailsEnabled: () -> Boolean,
+    output: CockpitDanmakuOutput,
+    mode: () -> CockpitDanmakuMode,
     frame: () -> DanmakuFrame?,
 ) {
   val fillPaint = remember { Paint(Paint.ANTI_ALIAS_FLAG) }
-  val outlinePaint = remember { Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE } }
+  val outlinePaint = remember { Paint(Paint.ANTI_ALIAS_FLAG) }
   val fontMetrics = remember { Paint.FontMetrics() }
+  val textBounds = remember { Rect() }
   Canvas(Modifier.fillMaxSize()) {
     val currentFrame = frame() ?: return@Canvas
     val config = currentFrame.config
+    val side = output.side
+    val headset = output == CockpitDanmakuOutput.HEADSET
     val renderConfig = if (side == null) config else {
       config.copy(scrollingLaneCount = (config.scrollingLaneCount + 1) / 2)
     }
-    val drawableHeight = size.height * renderConfig.showArea
-    if (drawableHeight <= 0f) return@Canvas
-    val routeToSides = sideRailsEnabled()
-    val glyphScale = if (side == null) 1f else minOf(size.width / 960f, size.height / 540f)
-    clipRect(bottom = drawableHeight) {
+    val paddingX = if (headset) size.width * .055f else 0f
+    val paddingY = if (headset) size.height * .045f else 0f
+    val trackWidth = size.width - 2f * paddingX
+    val trackHeight = size.height - 2f * paddingY
+    val drawableHeight = trackHeight * renderConfig.showArea
+    if (trackWidth <= 0f || drawableHeight <= 0f) return@Canvas
+    val activeMode = mode()
+    val glyphScale = if (side == null && !headset) 1f else {
+      minOf(trackWidth / 960f, trackHeight / 540f)
+    }
+    clipRect(left = paddingX, top = paddingY, right = paddingX + trackWidth, bottom = paddingY + drawableHeight) {
       drawIntoCanvas { canvas ->
         for (item in currentFrame.items) {
-          if (!danmakuBelongsToOutput(item.family, item.lane, routeToSides, side)) continue
+          if (danmakuOutput(item.family, item.lane, activeMode) != output) continue
           val scrolling = item.family == DanmakuLaneFamily.SCROLLING
           val duration = if (scrolling) config.scrollingDurationMs else config.fixedDurationMs
           val progress = (currentFrame.positionMs - item.startTickMs).coerceIn(0L, duration).toFloat() / duration
           val metrics = item.metrics
+          val opacity = if (side == null) 1f else sideDanmakuOpacity(progress)
+          if (opacity <= 0f) continue
+
+          fillPaint.reset()
+          fillPaint.isAntiAlias = true
           fillPaint.textSize = DANMAKU_TEXT_SIZE_PX * metrics.fontScale * glyphScale
-          outlinePaint.textSize = fillPaint.textSize
-          outlinePaint.strokeWidth = metrics.outlineWidthPx * glyphScale
           fillPaint.color = metrics.textColorArgb
+          fillPaint.alpha = (fillPaint.alpha * opacity * if (headset) .64f else 1f).roundToInt()
+          if (fillPaint.alpha == 0) continue
+
+          // Fixed lines are fitted to the canvas before measuring their fallback-font ink bounds.
+          val fixedWidth = (trackWidth - 8f).coerceAtLeast(1f)
+          val advance = fillPaint.measureText(item.text)
+          val fit = if (!scrolling && advance > fixedWidth) fixedWidth / advance else 1f
+          fillPaint.textSize *= fit
+
+          outlinePaint.set(fillPaint)
+          outlinePaint.style = Paint.Style.STROKE
+          outlinePaint.strokeJoin = Paint.Join.ROUND
+          outlinePaint.strokeCap = Paint.Cap.ROUND
+          outlinePaint.strokeWidth = metrics.outlineWidthPx * glyphScale * fit
           outlinePaint.color = android.graphics.Color.BLACK
-          if (side != null) {
-            // Bring each phrase in gently and let it fade before reaching the far edge.
-            val opacity = minOf(1f, progress / .13f, (1f - progress) / .25f)
-            fillPaint.alpha = (fillPaint.alpha * opacity).roundToInt()
-            outlinePaint.alpha = (outlinePaint.alpha * opacity).roundToInt()
-          }
-          val textWidth = metrics.textWidthPx * glyphScale
-          val x = if (scrolling) {
-            scrollingDanmakuX(size.width, textWidth, progress, side)
-          } else {
-            (size.width - textWidth) / 2f
-          }
-          val lane = if (side == null) item.lane else item.lane / 2
+          outlinePaint.alpha = (fillPaint.alpha * if (headset) .58f else 1f).roundToInt()
+
+          fillPaint.getTextBounds(item.text, 0, item.text.length, textBounds)
           fillPaint.getFontMetrics(fontMetrics)
-          val baseline = danmakuBaseline(item.family, lane, renderConfig, size.height,
-              fontMetrics.top, fontMetrics.bottom, outlinePaint.strokeWidth)
-          canvas.nativeCanvas.drawText(item.text, x, baseline, outlinePaint)
-          canvas.nativeCanvas.drawText(item.text, x, baseline, fillPaint)
+          val inkWidth = maxOf(advance * fit, textBounds.right.toFloat()) - minOf(0f, textBounds.left.toFloat())
+          val inkLeft = minOf(0f, textBounds.left.toFloat())
+          val margin = outlinePaint.strokeWidth / 2f + 2f
+          val x = if (scrolling) {
+            scrollingDanmakuX(trackWidth, inkWidth, progress, side, margin)
+          } else {
+            (trackWidth - inkWidth) / 2f
+          } - inkLeft + paddingX
+          val lane = if (side == null) item.lane else item.lane / 2
+          val gridBaseline = danmakuBaseline(
+              item.family, lane, renderConfig, trackHeight,
+              fontMetrics.top, fontMetrics.bottom, outlinePaint.strokeWidth,
+          )
+          // Android fallback glyphs can extend beyond the primary typeface's normal font metrics.
+          val safeBaseline = danmakuInkBaseline(
+              gridBaseline, minOf(fontMetrics.top, textBounds.top.toFloat()),
+              maxOf(fontMetrics.bottom, textBounds.bottom.toFloat()), drawableHeight, margin,
+          ) ?: continue
+          val y = paddingY + safeBaseline
+          val native = canvas.nativeCanvas
+          if (outlinePaint.strokeWidth > 0f) native.drawText(item.text, x, y, outlinePaint)
+          native.drawText(item.text, x, y, fillPaint)
         }
       }
     }
   }
+}
+
+internal fun danmakuInkBaseline(
+    gridBaseline: Float,
+    inkTop: Float,
+    inkBottom: Float,
+    height: Float,
+    margin: Float,
+): Float? {
+  val minBaseline = margin - inkTop
+  val maxBaseline = height - margin - inkBottom
+  return if (minBaseline <= maxBaseline) gridBaseline.coerceIn(minBaseline, maxBaseline) else null
 }

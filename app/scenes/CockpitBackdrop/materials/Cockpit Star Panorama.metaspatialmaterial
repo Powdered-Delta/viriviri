@@ -1,0 +1,24 @@
+entities:
+  components:
+    com.meta.components.Name:
+      name: Cockpit Star Panorama
+    com.meta.components.PointerNodeInverseComponent: {}
+    com.meta.components.StandardMaterial:
+      isDoubleSided: true
+    com.meta.components.UnlitMaterial:
+      alphaCutoff: 0.5
+      alphaMode: Opaque
+      baseColorFactor.colorspace: RGB
+      baseColorFactor.data:
+      - 1
+      - 1
+      - 1
+      - 1
+      baseColorFactor.type: color4
+      baseColorTextureTransform.scale:
+      - 1
+      - 1
+      componentVersion: 1
+      baseColorTexture.texture: ref:texture1
+metadata:
+  version: 1.35

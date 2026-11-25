@@ -1,28 +1,29 @@
 package com.m0e_n00b.viriviri
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.semantics.Role
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.m0e_n00b.spatialworkbench.compose.LocalWorkbenchTheme
+import com.m0e_n00b.spatialworkbench.compose.WorkbenchPage
+import com.m0e_n00b.spatialworkbench.compose.WorkbenchPageHeader
 import com.m0e_n00b.spatialworkbench.compose.WorkbenchPanelStyle
 import com.m0e_n00b.spatialworkbench.core.CinemaPalette
 import com.m0e_n00b.spatialworkbench.core.InputMode
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
 
 @Composable
 internal fun AccountScreen(appState: ViriViriAppState, palette: CinemaPalette, onBack: () -> Unit, nativeActions: (@Composable () -> Unit)? = null, onOpenHistory: (() -> Unit)? = null) {
@@ -32,7 +33,7 @@ internal fun AccountScreen(appState: ViriViriAppState, palette: CinemaPalette, o
     return
   }
   val state by controller.state.collectAsState()
-  val style = remember(palette) { WorkbenchPanelStyle.fromPalette(palette) }
+  val style = LocalWorkbenchTheme.current.panelFor(palette)
   var method by remember { mutableStateOf(LoginPurpose.SMS) }
   var username by remember { mutableStateOf(TextFieldValue()) }
   var password by remember { mutableStateOf(TextFieldValue()) }
@@ -75,12 +76,9 @@ internal fun AccountScreen(appState: ViriViriAppState, palette: CinemaPalette, o
   }
   val ui by appState.state.collectAsState()
   if (nativeActions != null) HostBackHandler(enabled = !ui.inputUi.visible, onBack = onBack)
-  Column(Modifier.fillMaxSize().background(style.surface).padding(if (nativeActions == null) 16.dp else 0.dp),
-      verticalArrangement = Arrangement.spacedBy(10.dp)) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-      PanelIconButton(Icons.AutoMirrored.Filled.ArrowBack, "返回", style, onClick = onBack)
-      Text("账号", color = style.text, style = MaterialTheme.typography.h6)
-      Spacer(Modifier.weight(1f))
+  WorkbenchPage(style = style) {
+    WorkbenchPageHeader("账号", style,
+        leading = { PanelIconButton(Icons.AutoMirrored.Filled.ArrowBack, "返回", style, onClick = onBack) }) {
       if (state.account == null && onOpenHistory != null) TextButton(onClick = onOpenHistory) {
         Text("本地观看历史", color = style.text)
       }
@@ -118,11 +116,20 @@ internal fun AccountScreen(appState: ViriViriAppState, palette: CinemaPalette, o
       Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
           verticalArrangement = Arrangement.spacedBy(10.dp)) {
         val account = state.account
-        if (account != null || state.hasSession) {
+        if (state.guestMode) {
+          Text("游客模式", color = style.text, style = MaterialTheme.typography.h5)
+          Text("使用匿名请求，暂停保存本机搜索和观看记录。", color = style.secondaryText)
+          Button(onClick = { appState.setGuestMode(false) }) { Text("返回账号模式") }
+        } else if (account != null || state.hasSession || state.restoring) {
           Text(account?.name ?: "已保存的登录会话", color = style.text, style = MaterialTheme.typography.h5)
           account?.let { Text("UID ${it.uid}" + if (it.vip) " · 大会员" else "", color = style.secondaryText) }
-          TextButton(onClick = controller::restore, enabled = !state.busy) { Text("刷新登录状态", color = style.text) }
-          Button(onClick = controller::logout, enabled = !state.busy) { Text("退出登录") }
+          TextButton(onClick = controller::restore, enabled = !state.busy && !state.restoring) {
+            Text(if (state.restoring) "正在恢复登录状态…" else "刷新登录状态", color = style.text)
+          }
+          if (state.hasSession) {
+            Button(onClick = { appState.setGuestMode(true) }, enabled = !state.busy) { Text("切换到游客模式") }
+            TextButton(onClick = controller::logout, enabled = !state.busy) { Text("退出登录", color = style.text) }
+          }
         } else if (state.riskPhone != null) {
           Text("验证绑定手机号：${state.riskPhone}", color = style.text)
           if (!state.busy) {
@@ -160,8 +167,8 @@ internal fun AccountScreen(appState: ViriViriAppState, palette: CinemaPalette, o
             }
             val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
             Row {
-              TextButton(onClick = { uriHandler.openUri("https://www.bilibili.com/blackboard/protocal/licence.html") }) { Text("用户协议", color = style.accent) }
-              TextButton(onClick = { uriHandler.openUri("https://www.bilibili.com/blackboard/privacy-pc.html") }) { Text("隐私政策", color = style.accent) }
+              TextButton(onClick = { uriHandler.openUri("https://www.bilibili.com/blackboard/protocal/licence.html") }) { Text("用户协议", color = style.highlightText) }
+              TextButton(onClick = { uriHandler.openUri("https://www.bilibili.com/blackboard/privacy-pc.html") }) { Text("隐私政策", color = style.highlightText) }
             }
             if (method == LoginPurpose.SMS) {
               Text("未注册的手机号可能会创建账号。", color = style.secondaryText)
@@ -194,6 +201,12 @@ internal fun AccountScreen(appState: ViriViriAppState, palette: CinemaPalette, o
             Text("使用官方网页登录／完成安全验证", color = style.secondaryText)
           }
         }
+        state.restoreError?.takeUnless { state.guestMode }?.let { error ->
+          Text(error, color = style.secondaryText)
+          if (!state.hasSession) TextButton(onClick = controller::restore, enabled = !state.restoring) {
+            Text("重试恢复登录状态", color = style.text)
+          }
+        }
         if (state.busy) { LinearProgressIndicator(Modifier.fillMaxWidth()); Text("正在处理，请稍候…", color = style.secondaryText) }
         if (state.busy || method != LoginPurpose.SMS || account != null || state.hasSession || state.riskPhone != null) {
           (localError ?: state.error ?: state.message)?.let { Text(it, color = style.text) }
@@ -217,7 +230,7 @@ private fun LoginField(
       TextButton(onClick = handle::switchKeyboard) { Text(handle.alternateKeyboardLabel, color = style.secondaryText) }
     }
     AppInputField(id, value, changed, app.inputController,
-        modifier = Modifier.fillMaxWidth().border(1.dp, style.border, RoundedCornerShape(6.dp)).padding(12.dp),
+        modifier = Modifier.fillMaxWidth().border(1.dp, style.border, MaterialTheme.shapes.small).padding(LocalWorkbenchTheme.current.fieldInset),
         options = InputFieldOptions(kind, label = label), imeAction = action, handle = handle,
         admitted = { app.state.value.accountOpen && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) },
         textStyle = TextStyle(color = style.text), cursorColor = style.text, onEditorAction = onAction)

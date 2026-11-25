@@ -1,0 +1,382 @@
+package com.m0e_n00b.viriviri
+
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.ui.unit.Dp
+import com.m0e_n00b.spatialworkbench.core.RgbColor
+import androidx.compose.foundation.background
+import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.PlayCircle
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ExitToApp
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.unit.dp
+import com.m0e_n00b.spatialworkbench.compose.LocalWorkbenchTheme
+import com.m0e_n00b.spatialworkbench.compose.WorkbenchPage
+import com.m0e_n00b.spatialworkbench.compose.WorkbenchPageHeader
+
+@Composable
+internal fun GuestProfileScreen(app: ViriViriAppState, onOpenHistory: (() -> Unit)?) {
+  val style = LocalWorkbenchTheme.current.panel
+  HostBackHandler(onBack = app::closeUserProfile)
+  WorkbenchPage {
+    WorkbenchPageHeader("我的", leading = {
+      PanelIconButton(Icons.AutoMirrored.Filled.ArrowBack, "返回", style, onClick = app::closeUserProfile)
+    }) {
+      onOpenHistory?.let { PanelIconButton(Icons.Default.History, "观看历史", style, onClick = it) }
+      PanelIconButton(Icons.Default.Settings, "设置", style, onClick = app::openPlaybackSettings)
+    }
+    val account = app.accountController?.state?.collectAsState()?.value?.account
+    Text(account?.name ?: "游客", color = style.text)
+    TextButton(onClick = if (account == null) app::openAccountWorkspace else app::openOwnProfile) {
+      Text(if (account == null) "登录" else "打开个人资料")
+    }
+  }
+}
+
+enum class SettingsPage(val title: String) {
+  ROOT("设置"),
+  APPEARANCE("外观"),
+  PLAYBACK("音视频"),
+  ABOUT("关于"),
+}
+
+@Composable
+internal fun PlaybackSettingsScreen(app: ViriViriAppState, state: ViriViriUiState) {
+  val page = state.settingsPage ?: return
+  val tokens = LocalWorkbenchTheme.current
+  val style = tokens.panel
+  HostBackHandler(enabled = !state.inputUi.visible, onBack = app::closePlaybackSettings)
+  WorkbenchPage {
+    WorkbenchPageHeader(page.title, leading = {
+      PanelIconButton(Icons.AutoMirrored.Filled.ArrowBack, "返回", style, onClick = app::closePlaybackSettings)
+    })
+    key(page) {
+      Column(
+          Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+          verticalArrangement = Arrangement.spacedBy(tokens.pageSpacing),
+      ) {
+        when (page) {
+          SettingsPage.ROOT -> {
+            SettingsEntry(Icons.Default.Palette, "外观", "亮暗模式与自定义配色") {
+              app.openSettingsPage(SettingsPage.APPEARANCE)
+            }
+            SettingsEntry(Icons.Default.PlayCircle, "音视频", "解码、画质、倍速与播放行为") {
+              app.openSettingsPage(SettingsPage.PLAYBACK)
+            }
+            if (app.supports(PlatformFeature.LEGACY_ACCOUNT)) {
+              SettingsEntry(Icons.Default.AccountCircle, "账号管理", "登录与账号切换", app::openAccountWorkspace)
+            }
+            SettingsEntry(Icons.Default.Info, "关于", "版本、致谢与 GitHub 项目页") {
+              app.openSettingsPage(SettingsPage.ABOUT)
+            }
+            SettingsEntry(Icons.AutoMirrored.Filled.ExitToApp, "退出应用", "停止播放并关闭应用",
+                onClick = { ViriViriApplication.playbackLifecycle.exitFromSettings() })
+          }
+          SettingsPage.APPEARANCE -> AppearanceSettings(app)
+          SettingsPage.PLAYBACK -> PlaybackDefaultsSettings(app, state.playbackPreferences)
+          SettingsPage.ABOUT -> AboutSettings()
+        }
+      }
+    }
+  }
+}
+
+@OptIn(ExperimentalMaterialApi::class)
+@Composable
+private fun SettingsEntry(icon: ImageVector, title: String, detail: String, onClick: () -> Unit) {
+  val tokens = LocalWorkbenchTheme.current
+  val style = tokens.panel
+  Surface(onClick = onClick, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium,
+      color = style.surface, contentColor = style.text) {
+    Row(Modifier.padding(tokens.fieldInset), horizontalArrangement = Arrangement.spacedBy(tokens.fieldInset),
+        verticalAlignment = Alignment.CenterVertically) {
+      Icon(icon, contentDescription = null, tint = tokens.highlight)
+      Column(Modifier.weight(1f)) {
+        Text(title, style = MaterialTheme.typography.subtitle1)
+        Text(detail, color = style.secondaryText, style = MaterialTheme.typography.caption)
+      }
+      Icon(Icons.Default.ChevronRight, contentDescription = null, tint = style.secondaryText)
+    }
+  }
+}
+
+@Composable
+private fun AppearanceSettings(app: ViriViriAppState) {
+  val tokens = LocalWorkbenchTheme.current
+  val style = tokens.panel
+  val appearance = ViriViriApplication.appearance
+  val library by appearance.library.collectAsState()
+  val clockVisible by appearance.clockVisible.collectAsState()
+  val active = library.selected(library.dark)
+  var draft by remember { mutableStateOf<AppearanceScheme?>(null) }
+
+  val editing = draft
+  if (editing != null) {
+    AppearanceSchemeEditor(app, editing, library, onClose = { draft = null })
+    return
+  }
+
+  PlaybackSettingChoices("主题模式", listOf(false, true), library.dark, { if (it) "深色" else "浅色" }) {
+    if (it != library.dark) appearance.setDark(it)
+  }
+  Row(horizontalArrangement = Arrangement.spacedBy(tokens.pageSpacing)) {
+    Button(onClick = { draft = active.copy(id = "", name = "") }) { Text("新建主题") }
+    if (active.id.startsWith("custom-")) {
+      TextButton(onClick = { draft = active }) { Text("编辑当前主题", color = tokens.highlight) }
+    }
+  }
+  PlaybackSettingToggle("沉浸顶栏时钟", "显示系统本地时间", clockVisible, appearance::setClockVisible)
+  Text("预设配色", color = style.text)
+  appearancePresets.filter { it.dark == library.dark }.forEach { scheme ->
+    AppearanceSchemeRow(scheme, selected = active.id == scheme.id) { appearance.select(scheme) }
+  }
+  val custom = library.custom.filter { it.dark == library.dark }
+  if (custom.isNotEmpty()) {
+    Text("自定义主题", color = style.text)
+    custom.forEach { scheme ->
+      AppearanceSchemeRow(scheme, selected = active.id == scheme.id) { appearance.select(scheme) }
+    }
+  }
+}
+
+@OptIn(ExperimentalMaterialApi::class)
+@Composable
+private fun AppearanceSchemeRow(scheme: AppearanceScheme, selected: Boolean, onClick: () -> Unit) {
+  val tokens = LocalWorkbenchTheme.current
+  val style = tokens.panel
+  Surface(onClick = onClick, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium,
+      color = if (selected) style.surfaceStrong else style.surface, contentColor = style.text) {
+    Row(Modifier.padding(horizontal = tokens.fieldInset, vertical = tokens.cardInset),
+        horizontalArrangement = Arrangement.spacedBy(tokens.pageSpacing), verticalAlignment = Alignment.CenterVertically) {
+      AppearanceSwatch(scheme.colors.background.toComposeColor(), style.border, 26.dp)
+      AppearanceSwatch(scheme.colors.main.toComposeColor(), style.border, 26.dp)
+      Text(scheme.name, Modifier.weight(1f), color = style.text)
+      if (selected) Icon(Icons.Default.Check, contentDescription = "当前方案", tint = tokens.highlight)
+    }
+  }
+}
+
+@Composable
+private fun AppearanceSchemeEditor(
+    app: ViriViriAppState,
+    draft: AppearanceScheme,
+    library: AppearanceThemeLibrary,
+    onClose: () -> Unit,
+) {
+  val tokens = LocalWorkbenchTheme.current
+  val style = tokens.panel
+  var name by remember(draft) { mutableStateOf(TextFieldValue(draft.name)) }
+  var dark by remember(draft) { mutableStateOf(draft.dark) }
+  var background by remember(draft) { mutableStateOf(TextFieldValue(draft.colors.background.toHex())) }
+  var main by remember(draft) { mutableStateOf(TextFieldValue(draft.colors.main.toHex())) }
+  val nextBackground = parseAppearanceColor(background.text)
+  val nextMain = parseAppearanceColor(main.text)
+  val colors = if (nextBackground != null && nextMain != null) AppearanceColors(nextBackground, nextMain) else null
+  val normalizedName = name.text.trim()
+  val duplicate = library.schemes(dark).any { it.id != draft.id && it.name.equals(normalizedName, ignoreCase = true) }
+  val canSave = normalizedName.isNotEmpty() && !duplicate && colors != null
+  fun close() {
+    app.inputController.hide()
+    onClose()
+  }
+  fun save() {
+    if (!canSave) return
+    ViriViriApplication.appearance.save(draft.id.ifEmpty { null }, normalizedName, dark, colors)
+    close()
+  }
+  Text(if (draft.id.isEmpty()) "新建主题" else "编辑主题", style = MaterialTheme.typography.subtitle1, color = style.text)
+  Text("主题名称", color = style.text)
+  AppInputField("appearance-name", name, { if (it.text.length <= 36) name = it }, app.inputController,
+      modifier = Modifier.fillMaxWidth().border(1.dp, style.border, MaterialTheme.shapes.small).padding(tokens.fieldInset),
+      textStyle = TextStyle(color = style.text), cursorColor = style.text)
+  if (duplicate) Text("此模式已有同名主题", color = tokens.danger)
+  PlaybackSettingChoices("归属模式", listOf(false, true), dark, { if (it) "深色" else "浅色" }) { dark = it }
+  Text("输入六位 HEX 色值。", color = style.secondaryText)
+  AppearanceColorField(app, "appearance-background", "页面底色",
+      (nextBackground ?: draft.colors.background).toComposeColor(), background, { background = it }, ::save)
+  AppearanceColorField(app, "appearance-main", "重点色",
+      (nextMain ?: draft.colors.main).toComposeColor(), main, { main = it }, ::save)
+  Row(horizontalArrangement = Arrangement.spacedBy(tokens.pageSpacing)) {
+    Button(onClick = ::save, enabled = canSave) { Text("保存并使用") }
+    TextButton(onClick = ::close) { Text("取消", color = tokens.highlight) }
+  }
+}
+
+private fun RgbColor.toComposeColor() = Color(red, green, blue)
+
+@Composable
+private fun AppearanceSwatch(color: Color, border: Color, size: Dp) {
+  val shape = MaterialTheme.shapes.small
+  Box(Modifier.size(size).background(color, shape).border(1.dp, border, shape))
+}
+
+@Composable
+private fun AppearanceColorField(
+    app: ViriViriAppState,
+    id: String,
+    label: String,
+    swatch: Color,
+    value: TextFieldValue,
+    onChange: (TextFieldValue) -> Unit,
+    onApply: () -> Unit,
+) {
+  val tokens = LocalWorkbenchTheme.current
+  val style = tokens.panel
+  Text(label, color = style.text)
+  Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(tokens.pageSpacing),
+      verticalAlignment = Alignment.CenterVertically) {
+    AppearanceSwatch(swatch, style.border, 36.dp)
+    AppInputField(id, value, onChange, app.inputController,
+        modifier = Modifier.weight(1f).border(1.dp, style.border, MaterialTheme.shapes.small).padding(tokens.fieldInset),
+        textStyle = TextStyle(color = style.text), cursorColor = style.text, onEditorAction = onApply)
+  }
+}
+
+@Composable
+private fun PlaybackDefaultsSettings(app: ViriViriAppState, settings: PlaybackPreferences) {
+  val update = app::updatePlaybackPreferences
+  PlaybackSettingToggle("开启硬解", "关闭后优先使用设备可用的软件解码器", settings.preferHardware) {
+    update { old -> old.copy(preferHardware = it) }
+  }
+  if (app.platformDescriptor.id == "bilibili") {
+    PlaybackSettingToggle("游客尝试 1080p", "未登录时尝试获取 1080p，以实际返回的码流为准", settings.tryGuest1080p) {
+      update { old -> old.copy(tryGuest1080p = it) }
+    }
+  }
+  PlaybackSettingChoices("默认画质", PlaybackQuality.entries, settings.quality, { it.label }) {
+    update { old -> old.copy(quality = it) }
+  }
+  PlaybackSettingChoices("默认倍速", settings.speeds, settings.speed, PlaybackSpeedControl::label) {
+    update { old -> old.copy(speed = it) }
+  }
+  PlaybackSpeedEditor(app, settings)
+  PlaybackSettingChoices("默认画面比例", PlaybackDisplayRatio.entries, settings.ratio, { it.label }) {
+    update { old -> old.copy(ratio = it) }
+  }
+  PlaybackSettingChoices("快进／快退步长", PlaybackPreferences.SEEK_STEPS, settings.seekSeconds, { "$it 秒" }) {
+    update { old -> old.copy(seekSeconds = it) }
+  }
+  PlaybackSettingToggle("自动播放", "打开新视频后自动开始播放", settings.autoplay) {
+    update { old -> old.copy(autoplay = it) }
+  }
+  PlaybackSettingToggle("继续上次位置", "查找该分 P 的本机观看进度", settings.resume) {
+    update { old -> old.copy(resume = it) }
+  }
+}
+
+@Composable
+private fun AboutSettings() {
+  val tokens = LocalWorkbenchTheme.current
+  val style = tokens.panel
+  val context = LocalContext.current
+  Text("ViriViri ${BuildConfig.VERSION_NAME} · ${BuildConfig.GIT_SHA}", color = style.text)
+  Text("致谢 PiliPlus、BiliSail、NewPipe、YouTube VR 和 Meta Spatial SDK 团队。", color = style.secondaryText)
+  TextButton(onClick = {
+    val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/Powdered-Delta/viriviri"))
+    try { context.startActivity(intent) } catch (_: ActivityNotFoundException) { }
+  }) { Text("GitHub 项目页", color = tokens.highlight) }
+}
+
+@Composable
+private fun PlaybackSettingToggle(title: String, detail: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+  val style = LocalWorkbenchTheme.current.panel
+  Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Column(Modifier.weight(1f)) {
+      Text(title, color = style.text)
+      Text(detail, color = style.secondaryText, style = MaterialTheme.typography.caption)
+    }
+    Switch(checked = checked, onCheckedChange = onChange,
+        modifier = Modifier.padding(start = 8.dp), colors = SwitchDefaults.colors(checkedThumbColor = style.accent))
+  }
+}
+
+@Composable
+private fun <T> PlaybackSettingChoices(title: String, values: List<T>, current: T, label: (T) -> String, onSelect: (T) -> Unit) {
+  val tokens = LocalWorkbenchTheme.current
+  Text(title, color = tokens.panel.text)
+  Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+      horizontalArrangement = Arrangement.spacedBy(tokens.cardDetailSpacing)) {
+    values.forEach { value -> FilterButton(label(value), value == current, true, tokens.panel) { onSelect(value) } }
+  }
+}
+
+@Composable
+private fun PlaybackSpeedEditor(app: ViriViriAppState, settings: PlaybackPreferences) {
+  val tokens = LocalWorkbenchTheme.current
+  val style = tokens.panel
+  var selected by remember { mutableStateOf<Float?>(null) }
+  var editing by remember { mutableStateOf(false) }
+  var value by remember { mutableStateOf(TextFieldValue()) }
+  val input = remember { InputFieldHandle() }
+  val update = app::updatePlaybackPreferences
+  val speed = value.text.toFloatOrNull()?.let(PlaybackSpeedControl::parse)
+  val canSave = speed != null && (speed == selected || speed !in settings.speeds)
+  fun save() {
+    val next = speed ?: return
+    if (!canSave) return
+    val old = selected
+    update { it.copy(speeds = it.speeds.filterNot { rate -> rate == old } + next,
+        speed = if (it.speed == old) next else it.speed) }
+    input.dismiss()
+    editing = false
+  }
+  Text("倍速列表", color = style.text)
+  Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+    settings.speeds.forEach { rate ->
+      if (rate == 1f) Text("1x 固定", color = style.secondaryText, modifier = Modifier.padding(horizontal = 8.dp))
+      else TextButton(onClick = {
+        selected = rate
+        value = TextFieldValue(PlaybackSpeedControl.label(rate).removeSuffix("x"))
+        editing = true
+      }) { Text(PlaybackSpeedControl.label(rate)) }
+    }
+  }
+  Row {
+    TextButton(onClick = { selected = null; value = TextFieldValue(); editing = true }) { Text("添加倍速") }
+    TextButton(onClick = {
+      update { it.copy(speeds = PlaybackSpeedControl.supportedSpeeds) }
+      input.dismiss()
+      editing = false
+    }) { Text("恢复预设") }
+  }
+  if (editing) {
+    Text("输入 0.25–4，最多两位小数", color = style.secondaryText)
+    AppInputField("playback-speed", value, { next ->
+      if (next.text.matches(Regex("[0-9]?(?:[.][0-9]{0,2})?"))) value = next
+    }, app.inputController, modifier = Modifier.fillMaxWidth().border(1.dp, style.border, MaterialTheme.shapes.small)
+        .padding(tokens.fieldInset),
+        handle = input, textStyle = TextStyle(color = style.text), cursorColor = style.text, onEditorAction = ::save)
+    Row {
+      TextButton(onClick = ::save, enabled = canSave) { Text("保存") }
+      if (selected != null) TextButton(onClick = {
+        val removed = selected
+        update { it.copy(speeds = it.speeds.filterNot { rate -> rate == removed }) }
+        input.dismiss()
+        editing = false
+      }) { Text("删除") }
+      TextButton(onClick = { input.dismiss(); editing = false }) { Text("取消") }
+    }
+  }
+}

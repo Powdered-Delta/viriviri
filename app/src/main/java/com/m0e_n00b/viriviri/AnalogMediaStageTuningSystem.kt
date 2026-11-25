@@ -109,7 +109,6 @@ internal class AnalogMediaStageTuningSystem(
     private val onInteractionFinished: () -> Unit,
     private val controllerInputConsumed: (Entity) -> Boolean = { false },
     private val onSeekStick: (Int, Int) -> Unit = { _, _ -> },
-    private val onMenuInput: (direction: Int, confirm: Boolean) -> Unit = { _, _ -> },
     private val scaleSpeed: Float = 0.42f,
     private val curvatureSpeed: Float = 4f,
 ) : SystemBase() {
@@ -178,20 +177,10 @@ internal class AnalogMediaStageTuningSystem(
       val isRight = entity == right
       val risingEdge = if (isRight) edges.right else edges.left
 
-      val up = if (isRight) ButtonBits.ButtonThumbRU else ButtonBits.ButtonThumbLU
-      val down = if (isRight) ButtonBits.ButtonThumbRD else ButtonBits.ButtonThumbLD
-      val click = if (isRight) ButtonBits.ButtonThumbRClick else ButtonBits.ButtonThumbLClick
       if (isRight) onSeekStick(
           (if (controller.isDown(ButtonBits.ButtonThumbRR)) 1 else 0) - (if (controller.isDown(ButtonBits.ButtonThumbRL)) 1 else 0),
-          (if (controller.isDown(up)) 1 else 0) - (if (controller.isDown(down)) 1 else 0),
+          (if (controller.isDown(ButtonBits.ButtonThumbRU)) 1 else 0) - (if (controller.isDown(ButtonBits.ButtonThumbRD)) 1 else 0),
       )
-      val direction = when {
-        controller.isPressed(up) -> -1
-        controller.isPressed(down) -> 1
-        else -> 0
-      }
-      val confirm = controller.isPressed(click)
-      if (direction != 0 || confirm) onMenuInput(direction, confirm)
 
       val targetsStage = if (isRight) rightTargets else leftTargets
       if (risingEdge && actionEnabled && !controllerInputConsumed(entity)) {

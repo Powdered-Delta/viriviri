@@ -9,11 +9,16 @@ internal data class FollowKey(val target: Long, val actor: Long, val revision: L
 internal data class FollowState(val attribute: Int? = null, val loading: Boolean = false,
     val busy: Boolean = false, val error: String? = null, val message: String? = null, val uncertain: Boolean = false) {
   val following: Boolean get() = attribute in setOf(1, 2, 6)
+  val needsRead: Boolean get() = attribute == null || error != null || uncertain
 }
 
 /** Shared per-UID relation, bounded independently of video interaction and comment state. */
-internal class FollowController(private val scope: CoroutineScope, private val session: () -> EngagementSession?,
-    private val api: BilibiliEngagementApi = BilibiliEngagementApi()) {
+internal class FollowController(
+    private val scope: CoroutineScope,
+    private val session: () -> EngagementSession?,
+    private val api: BilibiliEngagementApi = BilibiliEngagementApi(),
+    private val readRelation: suspend (Long, EngagementSession) -> Int = api::userRelation,
+) {
   private val mutable = MutableStateFlow<Map<FollowKey, FollowState>>(emptyMap())
   val states = mutable.asStateFlow()
   @Volatile private var actor: Long? = null
@@ -43,7 +48,9 @@ internal class FollowController(private val scope: CoroutineScope, private val s
     session()?.takeIf { it.uid == key.actor && it.revision == key.revision }?.let { bind(it.uid, it.revision) }
     if (!current(key) || key.target == key.actor || key.target <= 0) return {}
     refs[key] = (refs[key] ?: 0) + 1
-    if (mutable.value[key] == null) publish(key, FollowState(uncertain = ledger(key) in expected))
+    if (mutable.value[key] == null) publish(key, FollowState(
+        busy = pending == ledger(key), uncertain = ledger(key) in expected,
+    ))
     if (pending != ledger(key)) refresh(key)
     return {
       val count = refs[key] ?: 0
@@ -53,17 +60,21 @@ internal class FollowController(private val scope: CoroutineScope, private val s
       } else refs[key] = count - 1
     }
   }
-  fun retryRead(key: FollowKey) {
-    val state = mutable.value[key] ?: return
-    if (state.error == null && !state.uncertain) return
-    refresh(key, manualRetry = true)
+  fun retryRead(key: FollowKey): Boolean {
+    if (!current(key) || !refs.containsKey(key)) return false
+    if (mutable.value[key]?.needsRead != false) refresh(key, manualRetry = true)
+    return true
   }
 
   private fun refresh(key: FollowKey, manualRetry: Boolean = false) {
     if (!current(key) || !refs.containsKey(key) || pending == ledger(key)) return
     val state = mutable.value[key] ?: FollowState()
     if (state.loading || state.busy) return
-    val auth = session()?.takeIf { it.uid == key.actor && it.revision == key.revision } ?: return
+    val auth = session()?.takeIf { it.uid == key.actor && it.revision == key.revision }
+    if (auth == null) {
+      publish(key, state.copy(error = "关注状态暂不可用，请重试"))
+      return
+    }
     jobs.remove(key)?.cancel()
     val token = (tokens[key] ?: 0) + 1; tokens[key] = token
     publish(key, state.copy(loading = true, error = null))
@@ -73,8 +84,17 @@ internal class FollowController(private val scope: CoroutineScope, private val s
       suspend fun finishRetryWindow() {
         if (manualRetry) delay((750L - started.elapsedNow().inWholeMilliseconds).coerceAtLeast(0L))
       }
+      suspend fun read(): Int = withTimeoutOrNull(8_000L) { readRelation(key.target, auth) }
+          ?: throw EngagementFailure("读取关注状态超时，请重试", retryableRead = true)
       try {
-        val attribute = api.userRelation(key.target, auth)
+        val attribute = try {
+          read()
+        } catch (failure: EngagementFailure) {
+          if (!failure.retryableRead) throw failure
+          delay(400L)
+          if (!current(key) || tokens[key] != token || !refs.containsKey(key)) return@launch
+          read()
+        }
         finishRetryWindow()
         if (!current(key) || tokens[key] != token || !refs.containsKey(key)) return@launch
         val desired = expected[ledger(key)]

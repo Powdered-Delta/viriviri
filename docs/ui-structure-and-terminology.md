@@ -74,6 +74,8 @@ ViriViriApplication
 > 约束：以上任何一层都不得创建第二个播放器、第二个视频 `Surface` 或第二个 MediaStage。
 > 详见 `.trellis/spec/frontend/media3-surface-handoff.md`。
 
+[实现] `AppPlaybackLifecycle` 以当前播放 Activity 为所有者，区分暂时退到后台、2D／沉浸交接和正式退出。后台暂停播放器，正式退出时保存观看进度并释放 `PlayerSession`，然后结束进程。沉浸正式退出接收 XR `EXITING`、`onSpatialShutdown` 及 Activity 结束回调；「设置 → 退出应用」进入同一流程。交接期间源宿主的关闭事件不会中断目标宿主，目标超时则结束保护。
+
 ---
 
 ### 1.1 内容平台不拥有空间或播放器
@@ -96,10 +98,11 @@ graph TD
     Scene["Scene 根<br/>(Meta Spatial Editor 导出的 GLXF)"]
     Scene --> MediaRoom["MediaRoom<br/>环境 GLXF"]
     Scene --> Cockpit["CockpitV11<br/>静态驾驶舱 · NoCollision"]
+    Scene --> CockpitBackdrop["CockpitBackdrop<br/>独立星空全景 · NoCollision"]
     Scene --> CockpitHeader["CockpitHeaderAnchor"] --> CockpitNav["mr_panel（驾驶舱）"]
     Scene --> CockpitBrowse["CockpitBrowseAnchor"] --> CockpitCenter["center_content_panel（驾驶舱）"]
     Scene --> CockpitDock["CockpitDockAnchor"] --> Dock["cockpit_dock"]
-    CockpitDock --> CockpitTransport["controls_id（驾驶舱）"]
+    Scene --> CockpitTransportAnchor["CockpitTransportAnchor"] --> CockpitTransport["controls_id（驾驶舱）"]
     Scene --> CockpitDetails["CockpitDetailsAnchor"] --> Detail["cockpit_details"]
     Scene --> CockpitRight["CockpitRightAnchor"] --> Right["cockpit_right"]
     Right --> CockpitViewer["image_viewer_panel（驾驶舱）"]
@@ -123,7 +126,7 @@ graph TD
     Stage --> Nav["mr_panel<br/>SYSTEM_TOOLBAR · pitch -40°（向下朝用户）"]
     Stage --> Center["center_content_panel<br/>中心工作区"]
     Stage --> Backdrop["stage_backdrop_panel<br/>压暗层 · NoCollision"]
-    Stage --> Danmaku["danmaku_overlay_panel<br/>弹幕层 · NoCollision"]
+    Stage --> Danmaku["danmaku_overlay_panel<br/>弹幕、字幕与播放时全局消息 · NoCollision"]
     Scene --> InputRoot["InputMethodAnchor<br/>独立输入台 · ImmersiveInputPanelHost<br/>外层行为 InputPanelDeformer"]
     InputRoot --> Ime["InputMethodKeyboard / input_method_panel<br/>输入台 · 呼出/拖拽时更新倾角与尺寸"]
     InputRoot --> InputGrab["InputMethodGrabBar / input_method_grab_bar_panel<br/>双圆形按钮 · 拖动/复位"]
@@ -134,8 +137,9 @@ graph TD
 ```
 
 [实现] 驾驶舱的固定点由 Spatial Editor 导出，只有切入驾驶舱时才重挂已有导航与中心面板。
-幕布、抓手、舞台字幕和固定弹幕仍走原舞台变换。驾驶舱模式限制抓手平移及舞台尺寸和曲率，
-切回观影室或透视恢复原舞台姿态和调节参数。幕布在舱内仍可调为平面。
+幕布和抓手仍走原舞台变换。驾驶舱默认幕布和 Header 深度接近 Dock，播放控制固定在身前近场。
+驾驶舱尺寸预设与摇杆连续调节都进入既有舞台几何提交。改变尺寸时抓手根据新半高移动，幕布中心保持在有界范围内。
+切回观影室或透视恢复原舞台姿态和调节参数。
 头盔刻线由 `CockpitHelmetHudSystem` 逐帧使用跟踪姿态放置，属于视野内装饰。
 
 ### 2.2 深度与姿态（stage-local 坐标，单位：米）
@@ -189,7 +193,7 @@ UI 面板只 reshape，不重挂 Compose 或 resize Display；像素预算固定
 | `mr_panel` | 全局导航 / 系统工具条（`PanelSlot.SYSTEM_TOOLBAR`） | (0, 0.72, -0.52) | pitch `-40°`（向下朝用户；原 `+8°` 是后仰，2026-10-20 修正） | MediaStage |
 | `center_content_panel` | 中心工作区（scene 节点 `WorkbenchCenterContent`） | (0, `centerLocalY` = -0.03, -0.52) | 无 | MediaStage |
 | `stage_backdrop_panel` | 舞台压暗层 `StageBackdrop` | (0, 0, `entityLocalZForSurface(+0.01)`) | 无 | MediaStage |
-| `danmaku_overlay_panel` | 弹幕层 `DanmakuOverlay` | (0, 0, `entityLocalZForSurface(stageDanmakuBaseLocalZ)`) | 无 | MediaStage |
+| `danmaku_overlay_panel` | 弹幕与字幕覆盖层 | (0, 0, `entityLocalZForSurface(stageDanmakuBaseLocalZ)`) | 无 | MediaStage |
 | `InputMethodAnchor` | [实现] 独立输入台根 | 默认当前水平前方 0.42m，头部下方 0.25m | 呼出/拖拽时 yaw 面向用户，pitch 按水平距离计算；松手冻结 | 世界空间 |
 | `input_method_panel` | [实现] 输入台（`CinemaInputConsole` 内容） | (0, 0, 0) | 继承根节点 | `InputMethodAnchor` |
 | `input_method_grab_bar_panel` | [实现] 拖动／恢复默认条 | (0, -0.125 × 距离倍率, 0) | 继承根节点 | `InputMethodAnchor` |
@@ -291,7 +295,7 @@ app/scenes/Composition/Main.scene
 | `input_method_panel` | [实现] Input console | `ComposeViewPanelRegistration` | `ImmersiveInputMethodPanel` | 基础 0.44 × 0.18469，最远整体放大至宽 0.68 | 832 × 348 @512 |
 | `input_method_grab_bar_panel` | [实现] Input grab/reset | `ComposeViewPanelRegistration` | `ImmersiveInputGrabBar` | 基础 0.10 × 0.036，双圆形按钮随输入台同比例放大 | 178 × 64 @160 |
 | `stage_backdrop_panel` | Stage backdrop | `ComposeViewPanelRegistration` | `StageBackdrop` | `PlaybackStageGeometry.viewport`，完整舞台宽高 × 共享 scale | 固定 1280×720 dp @160，与物理 16:9 匹配 |
-| `danmaku_overlay_panel` | Danmaku overlay | `ComposeViewPanelRegistration` | `DanmakuOverlay` | `PlaybackStageGeometry.viewport`，完整 viewport，不跟视频比例变化 | 固定 1280×720 dp @160，保留 UI 资源 |
+| `danmaku_overlay_panel` | 弹幕与字幕覆盖层 | `ComposeViewPanelRegistration` | `DanmakuOverlay` / `playbackCaptionText` / `AppMessageOverlay` | `PlaybackStageGeometry.viewport`，完整 viewport，不跟视频比例变化 | 固定 1280×720 dp @160，保留 UI 资源 |
 | `grab_bar_panel` | Grab bar | `LayoutXMLPanelRegistration`(`layout/grab_bar.xml`) | 图标 + 文案 | `GRAB_BAR_WIDTH_METERS` × `GRAB_BAR_HEIGHT_METERS` | 512 × 56 @600 |
 | `wrist_debug_panel` | Wrist debug（仅 DEBUG） | `LayoutXMLPanelRegistration` | 版本号文本 | `WRIST_DEBUG_PANEL_*` | 224 × 80 @1600 |
 
@@ -303,7 +307,7 @@ app/scenes/Composition/Main.scene
 | `cockpit_details` | 宿主按详情选择显隐，舱前左侧 | 独立命中，关闭时无命中 |
 | `cockpit_right` | 宿主按播放列表或评论显隐，舱前右侧 | 两个内容共用一块面板。图片查看器在评论屏前 |
 | `cockpit_console_controls` | 随驾驶舱显隐，固定于左侧台内缘 | 命中复位与灯光，关灯时有定位提示 |
-| `cockpit_left_danmaku`、`cockpit_right_danmaku` | 舱体两侧，由同一幕布弹幕调度器输出 | 无命中，远端在舱前。对应信息面板可见时暂停该侧显示 |
+| `cockpit_left_danmaku`、`cockpit_right_danmaku` | 舱体两侧，跟幕布和头盔共用弹幕调度器 | 无命中，远端延伸到幕布后方并参加场景深度测试。对应信息面板可见时暂停该侧显示 |
 | `cockpit_helmet_hud` | `CockpitHelmetHudSystem` 管理视野相对姿态 | 无命中，位于视觉外围 |
 
 ### 3.2 工作台模块 → 实体 → 槽位
@@ -762,24 +766,27 @@ GlobalNavigation（Compose，MRPanel 宿主）
     └── Row
         ├── Button            "ViriViri"          主页（openHomeCanvas）
         ├── Spacer(weight)    → 右侧动作靠右
+        ├── Text              本地时钟（NavigationClock，设置中可关闭）
         ├── IconButton        Search              搜索（search 能力 / openSearchCanvas）
         ├── IconButton        Person              我的主页（legacyAccount 能力 / openOwnProfileCanvas）
-        ├── IconButton        Settings            设置（enabled = false）
-        ├── TextButton        2D                  打开 2D 窗口（launchPanelModeInHome）
+        ├── IconButton        DesktopWindows      打开 2D 窗口（launchPanelModeInHome）
+        ├── IconButton        LightMode/DarkMode  切换亮暗主题（AppAppearance）
         └── Switch            isMrMode            Passthrough / MR 开关
 ```
 
-> 路由导航**不在**这里：分类 tab / 搜索栏 / 返回属于中心工作区头部。
+[实现] `MRPanel` 复用 `MediaStage` 下已有的 `mr_panel`，沿用 `SYSTEM_TOOLBAR` 的显隐、位置、深度和射线命中，无视频 Surface。`NavigationClock` 显示本地时间，显隐由 `AppAppearance` 保存。
 
 ### 5.1.1 驾驶舱 Dock、灯光与弹幕
 
 [实现] `ImmersiveEnvironment` 切换透视、观影室和驾驶舱。观影室与驾驶舱共用独立灯光状态，
 亮度只作用于环境，保留界面配色与视频亮度。驾驶舱上方继续使用 `mr_panel`，下方
 `cockpit_dock` 使用线框图标和交互反馈动效。视频列表进入中心工作区，详情占左栏，播放控制使用
-原 `controls_id`，展开在 Dock 下方。播放列表与评论在同一右栏内互切。视频列表、详情和播放控制各自独立。
+原 `controls_id`，展开在身前的固定近场位置。播放列表与评论在同一右栏内互切。视频列表、详情和播放控制各自独立。
 
-[实现] 驾驶舱普通滚动弹幕由 `CockpitDanmakuFrames` 分到左右侧面，
-沿真实深度由近及远。退出驾驶舱时普通滚动弹幕返回舞台。顶部和底部固定弹幕始终由舞台绘制。
+[实现] 驾驶舱的弹幕模式入口在 Dock。可选左右纵深、标准幕布和半透明头盔弹幕。
+`CockpitDanmakuFrames` 为三个模式共用一套播放时钟和调度器。左右纵深模式保留幕布上的固定弹幕。
+退出驾驶舱时弹幕回到标准幕布模式，字幕继续由舞台绘制。Header 依次提供搜索、我的、更多、切换 2D，
+场景从更多的二级页面选择。两条栏空闲时半透明，指向时增强轮廓。
 
 ### 5.2 `video_selector_panel` — 左 Detail rail
 
@@ -805,7 +812,9 @@ ImmersiveLeftPanel（MoviePanel；既有 video_selector_panel）
 ### 5.3 `center_content_panel` — 中心工作区
 
 `ImmersiveCenterContentPanel` 固定以 `showViewerContent = false` 调用
-`RecommendationPanel`，即**中心面板承载列表、搜索、账号、用户主页；评论位于左栏，不承载视频输出**。
+`RecommendationPanel`，即中心面板承载列表、搜索、账号、资料、设置和观看历史。评论位于左栏。
+
+`ImmersivePanelFrame` 为中心和左右内容区提供顶部留白和圆角裁切。首页和搜索保留透明外壳及局部卡片，资料、账号、历史、设置和左右侧栏具有实色底。中心各页共用右上角「返回视频」，仅在选中视频时出现。Compose 接收按钮的射线点击，`returnVideoFromImmersivePage` 由 `SpatialVideoSampleActivity` 关闭历史并发出 `Dismiss`，工作台进入 `QUIET_WATCH`。该动作复用中心面板在舞台下的既有父节点、锚点、显隐、深度与命中，无视频 Surface。
 
 收起归属分两层：
 
@@ -863,11 +872,15 @@ ImmersiveCenterContentPanel → RecommendationPanel → CenterContentWorkspace
         │       └── 尾部：PaginationStatus（加载更多 / 错误 / 没有更多视频）
         └── SEARCH_EMPTY
             └── SearchDiscoveryContent
-                ├── 搜索历史（横向标签 + 逐条删除 + 展开/收起）
-                └── 热搜（横向标签 + 刷新）
+                ├── 搜索历史（自动换行 + 逐条删除 + 展开/收起 + 清空）
+                └── 热搜（自动换行 + 刷新）
 
-覆盖层：TransientMessageHost（底部居中，FIFO 瞬时消息）
+全局消息由宿主覆盖层呈现，见下文。
 ```
+
+[实现] `ViriViriAppState` 持有全局消息队列，`AppPlaybackLifecycle` 指定当前可见宿主。2D 根页面与沉浸中心面板通过 `AppMessageOverlay` 呈现 `TransientMessageHost`。沉浸中心面板隐藏时，消息绘制在现有 `danmaku_overlay_panel` 的上方区域，无独立锚点、深度调整、命中区或视频 Surface，画面截图只捕获其弹幕和字幕。
+
+搜索发现区可纵向滚动。`ViriViriAppState` 负责通过 `clearSearchHistory` 更新已保存的搜索词和展开状态，沿用当前中心面板的锚点、输入和显隐，无视频 Surface。
 
 卡片构成：
 
@@ -887,13 +900,17 @@ RecommendationCard              RecommendationRow
 [实现] owner 为 `ViriViriAppState`，`ImmersiveRightPanel` 只展示状态并发出选择／重试回调。
 复用原舞台根、静态位置、父子关系和 `PanelSlot.CONTEXT` 可见性／输入策略；相对深度未改变。
 不创建新实体，不拥有视频 Surface。使用 Compose 注册，画布361×464 dp @800，匹配左 rail 比例。
+`ContextTab` 只控制浏览内容，播放队列由选片和播放模式更新。同一视频切分 P 时保留已选标签。
+分类、筛选和右栏共用 `WorkbenchSelectionTab`，使用减弱后的重点色底和对比足够的文字。
 
 ```text
 ImmersiveRightPanel -> WorkbenchPanelShell
 ├── 默认分区（先能力准入，再读取当前完整媒体身份的详情）：
 │   ├── 支持相关视频，且不支持详情或已成功详情无多分集／合集条目 → 相关视频
 │   └── 其余 → 合集；不支持的 tab 禁用并标明原因
-├── TabRow（固定40dp）：合集 / 相关视频；主动选择优先，身份变化重置偏好
+├── 页头与列表共用一层面板底色，页头在圆角顶边内留出卡片内边距，2D 可加入评论
+│   ├── 合集 / 相关视频：同时可用时等宽；确认无合集时移除合集入口；只有相关视频时显示同名标题
+│   └── 播放顺序：有播放列表时显示；与内容标签共用选中样式
 └── LazyColumn（无 footer）
     ├── 视频加载／播放失败状态、重试
     ├── 合集 tab：分集（分P）+ 当前视频的合集分组
@@ -934,10 +951,10 @@ controls.xml（LinearLayout, toolbar_bg）
 │   ├── back_button        上一个视频（selectAdjacentRecommendation(-1)）
 │   ├── play_pause_button  播放 / 暂停
 │   ├── forward_button     下一个视频（selectAdjacentRecommendation(1)）
-│   ├── Space(12dp)
 │   ├── volume_button      音量（点击弹出音量菜单，文本为紧凑标签）
-│   ├── quality_button     清晰度（弹出清晰度菜单）
+│   ├── quality_button     清晰度（文字按钮，弹出清晰度菜单）
 │   ├── speed_button       倍速（弹出倍速菜单）
+│   ├── danmaku_button         弹幕开关
 │   └── stage_settings_button  显示设置（比例／画布预设／重置）
 └── Row 2 [高 32dp]
     ├── elapsed_time  当前时间
@@ -947,7 +964,7 @@ controls.xml（LinearLayout, toolbar_bg）
 
 Transport 没有标题：当前视频标题属于 Context / Detail 内容。
 弹出菜单（音量 / 清晰度 / 倍速 / 显示比例 / 画布大小，以及 debug 的调试目标 / 调试方案）
-由播放控制按钮或现有调试入口触发，复用 `immersive_playback_tools` 的空间浮层。设置、清晰度和倍速使用紧凑竖列，长列表在面板内滚动。音量使用竖滑条，拖动实时生效。面板前方保留射线命中，播放控制条与视频 Surface 保持原位。播放控制层在实际播放且连续 3 秒空闲后淡出。暂停、菜单展开和拖动期间保持可见。Workbench 显隐只更新已有面板的透明度、可见性与命中状态。播放控制层淡出后也关闭其空间可见性。视频承载面保持不可命中，幕布点击由舞台几何计算。
+由播放控制按钮或现有调试入口触发，复用 `immersive_playback_tools` 的空间浮层。设置、清晰度和倍速使用紧凑竖列，长列表在面板内滚动。菜单行由 Compose 响应射线点击，`AnalogMediaStageTuningSystem` 不接管菜单选择；精细定位仍使用独立的摇杆输入。设置菜单的 CC 子菜单提供「关闭」和字幕语言选择，2D 的 CC 图标与更多播放设置进入同一份 `PlaybackCaptions` 状态；弹幕开关位于播放控制栏，复用 `PlayerSession` 状态。`SpatialVideoSampleActivity` 为 `controls_id` 内的 `danmaku_button` 绑定原生点击。按钮沿用播放控制栏在舞台下方的父节点、锚点、显隐、相对深度和命中通道，无独立视频 Surface。音量使用竖滑条，拖动实时生效。面板前方保留射线命中，播放控制条与视频 Surface 保持原位。播放控制层打开后保持可见。收起工作台或进入需要让出控制层的工具时，宿主管理显隐，并同步更新面板可见性与命中。视频承载面保持不可命中，幕布点击由舞台几何计算。
 
 [实现] 沉浸式播放工具由 SpatialVideoSampleActivity 管理。`immersive_playback_tools` 在首次使用时创建，随视频舞台移动，位于播放控制层前方；预览态关闭射线命中，空降和盯帧态由 Compose 内容处理。拖动进度时读取附近关键帧，松手提交。盯帧隐藏后从舞台重新打开，并保留当前步长与字幕、弹幕显隐。截图读取现有视频 Surface，并按视频边界合成舞台叠加层。播放时弹幕使用完整 16:9 舞台和自己的透明合成遮罩，竖屏视频仍按原比例居中。
 统一经 `darkPopupMenu` 构建：它用 `ContextThemeWrapper` 套上 `Theme.ViriViri.DarkPopup`
@@ -972,6 +989,7 @@ AppInputController 管理唯一活动编辑目标及 INTERNAL / SYSTEM 输入模
 抓取时中心半径限制在 0–0.75m；松手后位置、yaw、倾角及尺寸全部冻结。
 仅呼出、拖拽及松手收尾时采样头部并更新 yaw、倾角及尺寸；零距离保留最后有效 yaw，roll 恒为零。
 SDK 手势约束及通用轴配置锁定用户旋转和缩放；`InputPanelDeformer` 计算朝向、倾角、子面板 Scale、抓取条偏移及 collider，`SpatialManipulationSystem` 校验后统一提交。宿主只管理显示、呼出请求和代次。
+键盘主面由 `InputConsoleStyle` 提供独立不透明圆角外壳。候选条的首项与预览选区使用重点色填充及配对前景。键盘样式沿用既有面板的父节点、锚点、显隐、深度与输入所有权，无视频 Surface。
 拖动面板改为两个半透明圆形图标：左抓手、右复位。仅左圆形有独立抓取 collider，右侧复位按当前朝向重摆；隐藏和暂停禁用抓取及面板命中。
 `SpatialManipulationSystem` 对输入组及主幕布抓手统一处理 trigger／握柄，任一新按下开始、配置按键全松开结束。控制器模式只认自定义会话，不以原生 Grabbed 状态否决移动或触发变形；手势模式才将 SDK 位移作为同一流水线的输入。`SpatialManipulationBinding` 配置目标根与命中抓手，`ManipulationConfig` 配置输入、操作、轴、参考系及范围。详见[组件说明书](spatial-interaction-components.md)。
 搜索显式进入通过 `SearchWorkspaceState.inputRequestId` 请求一次初始化；RESUMED 字段经 `claimSearchInputRequest` 消费后调用 `InputFieldHandle.initializeInternal`，清除临时组词和候选，保留搜索文字和选区，并请求按当前朝向重摆。重组、结果刷新及手动切换输入法不重新消费。
@@ -1037,14 +1055,17 @@ AppInputConsole → CinemaInputConsole（showQueryField = false）
 stage_backdrop_panel（StageBackdrop）
 └── Canvas → drawRect(Color.Black, alpha = 0.42)     工作台出现时压暗 MediaStage
 
-danmaku_overlay_panel（DanmakuOverlay）
-└── Canvas → DanmakuCanvasRuntime.advance(playerPosition)
+danmaku_overlay_panel
+├── Text（playbackCaptionText，按实际视频内容底边定位）
+└── Canvas（DanmakuOverlay）→ DanmakuCanvasRuntime.advance(playerPosition)
     ├── 上部 85% 可绘区域（clipRect + danmakuBaseline，38px 基础字体 / 4px 描边）
     │   ├── SCROLLING    12 条泳道，6s 从右向左
     │   ├── TOP_FIXED     3 条泳道，4s 居中固定于可绘区域上方 24%
     │   └── BOTTOM_FIXED  3 条泳道，4s 居中固定于可绘区域下方 24%
-    └── 底部 15% 透明留白，预留字幕；当前没有字幕 layer
+    └── 底部 15% 不绘制弹幕，留给 CC 字幕
 ```
+
+[实现，app] 字幕层仍挂在 `MediaStage`，与弹幕共用覆盖层的显隐与相对深度，无射线命中或视频 Surface。`PlaybackCaptions` 管理当前分 P 的字幕语言、选中项和字幕时间轴；内嵌字幕取自 Media3，B 站外部字幕在打开语言菜单时查询，选择后才获取时间轴。盯帧的字幕按钮控制所选字幕在画面和导图中的显隐。
 
 [实现，app] 数据进入覆盖层前走平台窗口接口，源构造不做网络 I/O：
 
@@ -1178,6 +1199,8 @@ PancakeActivity → PancakeScreen（MaterialTheme）
             ├── destination = RECOMMENDATIONS → CenterContentWorkspace（同上 5.3）
             ├── profileOpen → UserProfileScreen（2D 左上返回、右侧切沉浸；覆盖来源页，保留列表位置与 Viewer 输出）
             ├── engagementOpen → EngagementScreen（评论覆盖原 UI，保留 Viewer 输出）
+            ├── settingsOpen → PlaybackSettingsScreen（中心内容覆盖层）
+            ├── guestProfileOpen → GuestProfileScreen（游客的「我的」）
             ├── accountOpen → AccountScreen（覆盖原 UI，保留 Viewer 输出）
             └── destination = VIEWER
                 └── Viewer → PancakeViewer
@@ -1188,9 +1211,11 @@ PancakeActivity → PancakeScreen（MaterialTheme）
                     └── 详情模式 → UP 主行右端关注、互动；固定右栏 → 合集（播放模式＋列表）／评论（含楼中楼）／相关视频
 ```
 
-原生 2D 作者资料展示公开身份、认证、等级、会员标识及可用的关注、粉丝、获赞、投稿数。打开登录账号本人的资料时，显示「我的主页」和账号管理入口，硬币与经验取自当前账号。账号管理返回时，仅在登录身份仍匹配时回到本人主页。
+原生 2D 作者资料展示公开身份、认证、等级、会员标识及可用的关注、粉丝、获赞、投稿数。打开登录账号本人的资料时，显示「我的主页」、历史与设置入口；硬币与经验取自当前账号。游客的「我的」也可以打开历史和设置。设置以 `SettingsPage` 管理首页及外观、音视频、关于二级页。账号管理复用既有账号覆盖层，返回时先回设置首页，再按当前会话回到个人资料或游客页。外观通过 `AppAppearance` 保存预设选择、命名自定义方案和当前深浅模式。`AppearanceThemeLibrary` 分别记住浅色、深色的选择，顶栏快捷切换恢复对应方案。2D、沉浸 Compose 及原生播放控件响应同一主题。中心面板保持原父节点、锚点和相对深度；设置复用中心面板的显隐与命中通道，页内编辑交给输入控制器，设置页不持有视频 Surface。
 
-[实现] 2D 标题栏左侧承载当前页面返回与标题，右侧承载历史、我的主页、模式切换等宿主入口。沉浸式由 `GlobalNavigation` 统一承载全局操作，搜索、账号和作者资料的返回位于各自内容面板左上。两边的我的主页共用 `AccountAvatarButton`，登录头像加载后裁圆并绘制描边。
+[实现] 2D 标题栏左侧承载当前页面返回与标题，右侧承载历史、我的主页、模式切换等宿主入口。沉浸式由 `GlobalNavigation` 统一承载全局操作，返回当前视频在各中心页面的右上角。搜索、账号和作者资料的页内返回位于各自内容面板左上。两边的我的主页共用 `AccountAvatarButton`，登录头像加载后裁圆并绘制描边。
+
+`FollowButton` 复用 `FollowController` 的账号、目标和会话版本状态。临时读取错误自动补读一次，状态未知或读取失败显示「重试关注状态」。关注写操作仍使用现有生命周期和身份准入。
 
 原生 2D 的首页和本人主页可打开观看历史。本机记录跨宿主共享。登录后按当前会话读取云端页，与本机按分 P 去重、时间排序，显示来源图标并支持删除。历史条目按分 P 和进度续播，详情返回时恢复历史列表并进入小窗。
 
@@ -1198,7 +1223,7 @@ PancakeActivity → PancakeScreen（MaterialTheme）
 
 2D 与沉浸式共享 `ViriViriUiState` 和 `PlayerSession`。2D 用 `attach2dSurface` 接入 TextureView 的 Surface，沉浸式接入 SDK 面板托管的 Surface。参数与状态见[切换契约](quest-runtime-notes.md#2d-与沉浸式切换契约)，设备验收见 [HOST-02](device-acceptance.md#host-02原生-2d-与沉浸式播放交接)。
 
-`PancakeScreen` 持有小窗和恢复全屏的显示状态。小窗浮在浏览内容上，独立接管自身命中，浏览网格保持原布局。它和详情播放器通过同一个会话交接视频输出。播放区域内的浮层由 `PancakeViewer` 管理，菜单打开时不改变视频容器尺寸。盯帧面板浮在视频下部，左侧选择步长与方向，右侧控制字幕、弹幕和截图。默认单帧，向前或向后定位到实际视频时间戳，并等待播放输出更新。暂停和面板显隐由 `PancakeViewer` 管理；`PlayerSession` 仍持有播放器和输出。
+`PancakeScreen` 持有小窗和恢复全屏的显示状态。小窗浮在浏览内容上，独立接管自身命中，浏览网格保持原布局。它和详情播放器通过同一个会话交接视频输出。播放区域内的浮层由 `PancakeViewer` 管理，菜单打开时不改变视频容器尺寸。中央播放／暂停与快进快退复用同一圆形视频蒙层，中央按钮尺寸更大。盯帧面板浮在视频下部，左侧选择步长与方向，右侧控制字幕、弹幕和截图。默认单帧，向前或向后定位到实际视频时间戳，并等待播放输出更新。暂停和面板显隐由 `PancakeViewer` 管理；`PlayerSession` 仍持有播放器和输出。
 
 原生 2D 的首选系统窗口尺寸为 1280×800 dp，实际大小由 Horizon OS 分配。全屏覆盖整个应用内容区，左上角提供返回详情和主页，主页继续通过小窗显示当前播放。空降从整个 2D 内容区底部浮出，时／分／秒与进度条共享预览值，只有确认才提交。播放器常用动作使用带语义名称的图标，倍速与清晰度保留可读数值。
 
@@ -1218,7 +1243,7 @@ PancakeActivity → PancakeScreen（MaterialTheme）
 | 轨道 / rail | 左右两条 45° 侧翼面板（Detail / Context） | 实现 |
 
 - [实现] 驾驶舱模式和独立灯光由 `ImmersiveEnvironmentUi` 表示。
-  `CockpitDockAction` 代表五个内容入口。播放列表和评论共享 `cockpit_right` 的一个显示位置。
+  `CockpitDockAction` 代表六个入口。播放列表和评论共享 `cockpit_right` 的一个显示位置。
 
 ### 6.2 空间与实体
 
@@ -1298,6 +1323,7 @@ SHORTS_COMMENTS  [契约]
 | 媒体／作者身份 | `MediaIdentity` / `CreatorIdentity` / `stableKey` | [实现，app] 平台命名空间与不透明视频／分集／作者 ID |
 | 内容分页 | `VideoPageRequest` / `VideoPage` / `nextCursor` | [实现，app] 平台解释游标，通用状态不猜 B 站页码或以短页终止 |
 | 播放请求身份 | `ContentPlaybackRequest` / `playbackGeneration` | [实现，app] 同身份重试、切清晰度与分集切换也产生新代次；旧回调拒绝 |
+| 个人设置 | `PlaybackSettingsScreen` / `GuestProfileScreen` | [实现] 中心内容覆盖层，宿主承载返回和输入，沿用中心面板深度与锚点，无视频 Surface |
 | 账号页选择 | `ViriViriUiState.accountOpen` / `AccountScreen` | [实现] 复用中心内容宿主 |
 | 用户主页选择 | `profileOpen` / `UserProfileScreen` | [实现] 复用中心内容宿主，覆盖 UI 并保留视频输出 |
 | 图片查看 | `ImageViewerController` / `ImageViewerPanel` / `ImageViewerLease` | [实现] 独立来源/请求/宿主租约，沉浸式独立 panel、2D 覆盖层，无视频输出 |
@@ -1377,7 +1403,7 @@ SHORTS_COMMENTS  [契约]
 
 [实现] 左栏点赞、投币、收藏和固定评论入口已由 `EngagementEntry` / `EngagementScreen` 接线；原不可用评论覆盖层已删除。
 
-[实现] 原左栏作者入口的禁用占位已由 `CreatorProfileEntry` 接线；账号管理和个人主页现在是两个独立入口。
+[实现] 原左栏作者入口的禁用占位已由 `CreatorProfileEntry` 接线；本人主页的设置承载账号管理入口。
 资料不全时仅隐藏缺失字段；不能把昵称、默认数值或未认证状态解释为已验证身份。
 
 以下问题**只在本文记录，本次不改动**：改名前需先确认场景授权与主题契约。

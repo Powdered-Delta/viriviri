@@ -4,8 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.Icon
-import androidx.compose.material.IconButton
+import androidx.compose.material.MaterialTheme
 import androidx.compose.material.Surface
 import androidx.compose.material.Text
 import androidx.compose.material.TextButton
@@ -16,7 +15,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.dp
 import com.m0e_n00b.spatialworkbench.core.CinemaColorRole
 import com.m0e_n00b.spatialworkbench.core.CinemaPalette
 import com.m0e_n00b.spatialworkbench.core.TransientMessage
@@ -70,9 +68,13 @@ fun TransientMessageHost(
     onEvent: (TransientMessageEvent) -> Unit,
     onAction: (TransientMessage, String) -> Unit,
     modifier: Modifier = Modifier,
+    interactive: Boolean = true,
 ) {
   val message = state.current ?: return
-  val style = transientMessageStyle(message.severity, palette)
+  val tokens = LocalWorkbenchTheme.current
+  val style = transientMessageStyle(message.severity, palette).let {
+    if (message.severity == TransientMessageSeverity.ERROR) it.copy(content = tokens.onDanger, action = tokens.onDanger) else it
+  }
   LaunchedEffect(message.id, message.durationMs) {
     delay(message.durationMs)
     onEvent(TransientMessageEvent.Advance)
@@ -80,14 +82,15 @@ fun TransientMessageHost(
   Surface(
       modifier = modifier.fillMaxWidth(),
       color = style.background,
+      shape = MaterialTheme.shapes.small,
   ) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = tokens.messageHorizontalInset, vertical = tokens.messageVerticalInset),
+        horizontalArrangement = Arrangement.spacedBy(tokens.pageSpacing),
         verticalAlignment = Alignment.CenterVertically,
     ) {
       Text(message.text, color = style.content, modifier = Modifier.weight(1f))
-      message.action?.let { action ->
+      message.action?.takeIf { interactive }?.let { action ->
         TextButton(
             onClick = {
               onAction(message, action.id)
@@ -97,8 +100,10 @@ fun TransientMessageHost(
           Text(action.label, color = style.action)
         }
       }
-      WorkbenchIconButton(Icons.Default.Close, "关闭提示",
-          { onEvent(TransientMessageEvent.Dismiss(message.id)) }, tint = style.content)
+      if (interactive) {
+        WorkbenchIconButton(Icons.Default.Close, "关闭提示",
+            { onEvent(TransientMessageEvent.Dismiss(message.id)) }, tint = style.content)
+      }
     }
   }
 }

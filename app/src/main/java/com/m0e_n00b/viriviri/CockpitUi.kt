@@ -8,8 +8,10 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,6 +26,8 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.Icon
@@ -34,6 +38,7 @@ import androidx.compose.material.icons.automirrored.outlined.Comment
 import androidx.compose.material.icons.automirrored.outlined.PlaylistPlay
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.PlayCircleOutline
+import androidx.compose.material.icons.outlined.Subtitles
 import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -45,6 +50,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
@@ -56,34 +63,112 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.withResumed
-import com.m0e_n00b.spatialworkbench.compose.DefaultWorkbenchPanelStyle
+import com.m0e_n00b.spatialworkbench.compose.LocalWorkbenchTheme
 import com.m0e_n00b.spatialworkbench.compose.WorkbenchPanelShell
-import com.m0e_n00b.spatialworkbench.core.CinemaPalette
 import kotlinx.coroutines.delay
 
 internal enum class CockpitDockAction(@StringRes val label: Int, val icon: ImageVector) {
-  VIDEO_LIST(R.string.nav_video_list, Icons.Outlined.VideoLibrary),
   DETAILS(R.string.cockpit_dock_details, Icons.Outlined.Description),
+  DANMAKU_MODE(R.string.nav_danmaku, Icons.Outlined.Subtitles),
+  VIDEO_LIST(R.string.nav_video_list, Icons.Outlined.VideoLibrary),
   PLAYBACK(R.string.cockpit_dock_playback, Icons.Outlined.PlayCircleOutline),
   PLAYLIST(R.string.cockpit_context_sequence, Icons.AutoMirrored.Outlined.PlaylistPlay),
   COMMENTS(R.string.detail_comments, Icons.AutoMirrored.Outlined.Comment),
 }
 
+private val dockCyan = Color(0xFF7BEDEB)
+private val dockText = Color(0xFFE1F8F8)
+private val dockSurface = Color(0xFF081B20)
+
 @Composable
-internal fun CockpitDock(actions: Set<CockpitDockAction>, onAction: (CockpitDockAction) -> Unit) {
-  val style = DefaultWorkbenchPanelStyle
+internal fun CockpitDock(
+    actions: Set<CockpitDockAction>,
+    onAction: (CockpitDockAction) -> Unit,
+    onDanmakuMode: (CockpitDanmakuMode) -> Unit,
+) {
+  val mode by cockpitDanmakuMode.collectAsState()
+  var modeMenu by remember { mutableStateOf(false) }
+  var focused by remember { mutableStateOf(false) }
+  val interactionSource = remember { MutableInteractionSource() }
+  val hovered by interactionSource.collectIsHoveredAsState()
+  val rayTargets by cockpitRayTargets.collectAsState()
+  val revealed = hovered || focused || R.id.cockpit_dock in rayTargets || modeMenu
+  val edgeAlpha by animateFloatAsState(
+      if (revealed) .55f else .23f, tween(160), label = "Cockpit dock edge",
+  )
+  val glassAlpha by animateFloatAsState(
+      if (revealed) .88f else .46f, tween(180), label = "Cockpit dock glass",
+  )
+  val shape = RoundedCornerShape(10.dp)
+  Column(
+      modifier = Modifier.fillMaxSize().padding(horizontal = 3.dp, vertical = 2.dp)
+          .hoverable(interactionSource).onFocusChanged { focused = it.hasFocus }.focusGroup(),
+      verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.Bottom),
+      horizontalAlignment = Alignment.CenterHorizontally,
+  ) {
+    if (modeMenu) {
+      CockpitDanmakuChoices(mode) {
+        onDanmakuMode(it)
+        modeMenu = false
+      }
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth().height(54.dp).clip(shape)
+            .background(Brush.verticalGradient(listOf(
+                Color(0xFF103236).copy(alpha = glassAlpha),
+                dockSurface.copy(alpha = glassAlpha),
+            )))
+            .border(1.dp, dockCyan.copy(alpha = edgeAlpha), shape).padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+      CockpitDockAction.entries.forEachIndexed { index, action ->
+        if (index > 0) {
+          Box(Modifier.width(1.dp).fillMaxHeight(.45f).background(dockCyan.copy(alpha = edgeAlpha * .5f)))
+        }
+        val selected = if (action == CockpitDockAction.DANMAKU_MODE) modeMenu else action in actions
+        CockpitDockButton(action, selected, revealed, Modifier.weight(1f)) {
+          if (action == CockpitDockAction.DANMAKU_MODE) modeMenu = !modeMenu
+          else {
+            modeMenu = false
+            onAction(action)
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun CockpitDanmakuChoices(
+    selectedMode: CockpitDanmakuMode,
+    onMode: (CockpitDanmakuMode) -> Unit,
+) {
   val shape = RoundedCornerShape(8.dp)
   Row(
-      modifier = Modifier.fillMaxSize().clip(shape).background(style.background)
-          .border(1.dp, style.border, shape).padding(4.dp),
-      horizontalArrangement = Arrangement.spacedBy(5.dp),
+      modifier = Modifier.height(37.dp).selectableGroup().clip(shape)
+          .background(dockSurface.copy(alpha = .94f))
+          .border(1.dp, dockCyan.copy(alpha = .52f), shape)
+          .padding(horizontal = 4.dp, vertical = 2.dp),
+      horizontalArrangement = Arrangement.spacedBy(4.dp),
       verticalAlignment = Alignment.CenterVertically,
   ) {
-    CockpitDockAction.entries.forEach { action ->
-      if (action != CockpitDockAction.VIDEO_LIST) {
-        Box(Modifier.width(1.dp).fillMaxHeight(0.5f).background(style.border))
+    CockpitDanmakuMode.entries.forEach { mode ->
+      val selected = selectedMode == mode
+      val label = stringResource(when (mode) {
+        CockpitDanmakuMode.SIDE -> R.string.cockpit_danmaku_side
+        CockpitDanmakuMode.STAGE -> R.string.cockpit_danmaku_stage
+        CockpitDanmakuMode.HEADSET -> R.string.cockpit_danmaku_headset
+      })
+      Row(
+          modifier = Modifier.fillMaxHeight().clip(RoundedCornerShape(5.dp))
+              .background(if (selected) dockCyan.copy(alpha = .19f) else Color.Transparent)
+              .selectable(selected, role = Role.RadioButton) { onMode(mode) }
+              .padding(horizontal = 15.dp),
+          verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Text(label, color = if (selected) dockCyan else dockText, fontSize = 13.sp, maxLines = 1)
       }
-      CockpitDockButton(action, action in actions, Modifier.weight(1f)) { onAction(action) }
     }
   }
 }
@@ -92,33 +177,35 @@ internal fun CockpitDock(actions: Set<CockpitDockAction>, onAction: (CockpitDock
 private fun CockpitDockButton(
     action: CockpitDockAction,
     open: Boolean,
+    revealed: Boolean,
     modifier: Modifier,
     onClick: () -> Unit,
 ) {
-  val style = DefaultWorkbenchPanelStyle
   val source = remember { MutableInteractionSource() }
   val hovered by source.collectIsHoveredAsState()
-  val shape = RoundedCornerShape(5.dp)
+  val focused by source.collectIsFocusedAsState()
+  val active = hovered || focused
+  val shape = RoundedCornerShape(6.dp)
   val tint by animateColorAsState(
       targetValue = when {
-        open -> style.accent
-        hovered -> style.text
-        else -> style.secondaryText
+        open || active -> dockCyan
+        revealed -> dockText
+        else -> dockText.copy(alpha = .83f)
       },
       animationSpec = tween(135),
       label = "Cockpit dock icon tint",
   )
   val background by animateColorAsState(
       targetValue = when {
-        open -> style.surfaceStrong
-        hovered -> style.surface
+        open -> dockCyan.copy(alpha = .22f)
+        active -> dockCyan.copy(alpha = .14f)
         else -> Color.Transparent
       },
       animationSpec = tween(135),
       label = "Cockpit dock button surface",
   )
   val iconLift by animateDpAsState(
-      targetValue = if (hovered || open) (-2).dp else 0.dp,
+      targetValue = if (active || open) (-2).dp else 0.dp,
       animationSpec = tween(135),
       label = "Cockpit dock icon lift",
   )
@@ -133,10 +220,10 @@ private fun CockpitDockButton(
       contentAlignment = Alignment.Center,
   ) {
     Row(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-      Icon(action.icon, contentDescription = null, tint = tint, modifier = Modifier.offset(y = iconLift).size(21.dp))
+      Icon(action.icon, contentDescription = null, tint = tint, modifier = Modifier.offset(y = iconLift).size(20.dp))
       Text(stringResource(action.label), color = tint, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1)
     }
     Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 3.dp).width(underline).height(1.dp).background(tint))
@@ -200,7 +287,7 @@ internal fun CockpitComments(appState: ViriViriAppState) {
   when {
     !supported -> CockpitCommentStatus(stringResource(R.string.comments_unavailable))
     selected == null -> CockpitCommentStatus(stringResource(R.string.cockpit_comments_select_video))
-    state.engagementOpen && identity != null && !state.accountOpen && !state.profileOpen -> EngagementScreen(appState, CinemaPalette.DARK, inline = true)
+    state.engagementOpen && identity != null && !state.accountOpen && !state.profileOpen -> EngagementScreen(appState, LocalWorkbenchTheme.current.palette, inline = true)
     context.identity != selected || context.loadingDetails ->
       CockpitCommentStatus(stringResource(R.string.cockpit_comments_loading))
     else -> CockpitCommentStatus(
@@ -212,7 +299,7 @@ internal fun CockpitComments(appState: ViriViriAppState) {
 
 @Composable
 private fun CockpitCommentStatus(message: String, retry: (() -> Unit)? = null) {
-  val style = DefaultWorkbenchPanelStyle
+  val style = LocalWorkbenchTheme.current.panel
   WorkbenchPanelShell(style = style) {
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
       Text(stringResource(R.string.detail_comments), color = style.text, fontWeight = FontWeight.Medium)

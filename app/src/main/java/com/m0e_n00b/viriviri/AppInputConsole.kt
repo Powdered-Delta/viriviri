@@ -1,33 +1,33 @@
 package com.m0e_n00b.viriviri
 
-import androidx.compose.runtime.*
-import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.text.TextLayoutResult
-import androidx.compose.material.Text
 import androidx.compose.material.Icon
+import androidx.compose.material.Text
 import androidx.compose.material.TextButton
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Keyboard
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
-import androidx.compose.ui.Alignment
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.m0e_n00b.spatialworkbench.compose.*
+import com.m0e_n00b.spatialworkbench.compose.LocalWorkbenchTheme
 import com.m0e_n00b.spatialworkbench.core.InputAction
 
 /** Existing console appearance; actions always address the controller's current editor. */
 @Composable
 internal fun AppInputConsole(
     controller: AppInputController,
-    style: InputConsoleStyle = DefaultInputConsoleStyle,
-    transparentRoot: Boolean = false,
+    style: InputConsoleStyle = InputConsoleStyle.fromPalette(LocalWorkbenchTheme.current.palette),
     captureInputAdmission: () -> (() -> Boolean) = { { true } },
 ) {
   val state by controller.state.collectAsState()
@@ -69,7 +69,6 @@ internal fun AppInputConsole(
       ),
       showQueryField = false,
       showCandidateStrip = !state.direct,
-      transparentRoot = transparentRoot,
       style = style,
       inputUnavailable = state.unavailable,
       onRetryInput = { dispatch(InputAction.Refresh) },
@@ -111,7 +110,8 @@ private fun InputTextReadout(readout: InputReadout, style: InputConsoleStyle) {
       if (index == value.text.length) break
       val selected = index >= value.selection.min && index < value.selection.max
       val composing = value.composition?.let { index >= it.min && index < it.max } == true
-      pushStyle(SpanStyle(background = if (selected) style.candidate.selectedBackground else androidx.compose.ui.graphics.Color.Transparent,
+      pushStyle(SpanStyle(color = if (selected) style.candidate.selectedContent else style.compositionText,
+          background = if (selected) style.candidate.selectedBackground else androidx.compose.ui.graphics.Color.Transparent,
           textDecoration = if (composing) TextDecoration.Underline else TextDecoration.None))
       append(if (value.text[index] == '\n') '↵' else value.text[index])
       pop()

@@ -191,5 +191,10 @@ The right-rail empty-context default add-on does not change rendering or geometr
 Cockpit bounds constrain the existing grab binding and the parameters before the normal stage
 geometry commit. Environment switching restores the original anchor and parameters without
 editing the user's room settings or starting a new playback session. The cockpit information
-panels use authored world anchors. Dock actions update host visibility, and only the two
-right-column actions share a slot. Decorative HUD and danmaku panels must remain non-hittable.
+panels use authored world anchors, including the near, fixed transport anchor.
+When cockpit size changes, move the grab root by the difference in bar offsets within the
+geometry commit so the accepted stage centre stays within the same vertical range.
+Dock actions update host visibility, and only the two right-column content actions share
+a slot. Side, stage and headset danmaku share the single stage playback clock and
+scheduler. Side rails use scene depth and extend behind the stage. Decorative HUD and
+danmaku panels must remain non-hittable.

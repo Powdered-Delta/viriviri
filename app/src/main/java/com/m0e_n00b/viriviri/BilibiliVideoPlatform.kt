@@ -26,11 +26,17 @@ internal class BilibiliVideoPlatform(
           profile.verification, profile.level, profile.followers, profile.uploadCount, profile.followingCount, profile.receivedLikes, profile.membershipLabel)
     }
 
-    override fun loadUploads(identity: CreatorIdentity, request: VideoPageRequest): VideoPage {
+    override val supportsUploadSearch = true
+
+    override fun loadUploads(identity: CreatorIdentity, request: VideoPageRequest): VideoPage =
+        searchUploads(identity, "", request)
+
+    override fun searchUploads(identity: CreatorIdentity, query: String, request: VideoPageRequest): VideoPage {
       val uid = creatorUid(identity)
-      val scope = cursorScope(identity.creatorId, request.pageSize.toString())
+      val keyword = normalizeSearchQuery(query)
+      val scope = cursorScope(identity.creatorId, request.pageSize.toString(), keyword)
       val page = readCursor(request.cursor, "uploads", scope, first = 1)
-      val result = provider.loadUserUploads(uid, page, request.pageSize)
+      val result = provider.loadUserUploads(uid, page, request.pageSize, keyword)
       return VideoPage(result.videos,
           if (result.hasMore && result.videos.isNotEmpty()) cursor("uploads", scope, increment(page, 1)) else null)
     }
@@ -66,9 +72,17 @@ internal class BilibiliVideoPlatform(
     return provider.loadRelatedVideos(identity.videoId)
   }
 
-  override fun resolvePlaybackSource(identity: MediaIdentity, quality: PlaybackQuality): PlaybackSource {
+  override fun resolvePlaybackSource(identity: MediaIdentity, quality: PlaybackQuality): PlaybackSource =
+      resolvePlaybackSource(identity, quality, tryGuest1080p = true)
+
+  override fun resolvePlaybackSource(identity: MediaIdentity, quality: PlaybackQuality, tryGuest1080p: Boolean): PlaybackSource {
     requireMedia(identity)
-    return provider.resolvePlaybackSource(identity.videoId, quality, contentId(identity))
+    return provider.resolvePlaybackSource(identity.videoId, quality, contentId(identity), tryGuest1080p)
+  }
+
+  override fun loadCaptionTracks(identity: MediaIdentity): List<CaptionTrack.External> {
+    requireMedia(identity)
+    return provider.loadCaptionTracks(identity.videoId, contentId(identity))
   }
 
   override fun danmakuSource(identity: MediaIdentity): DanmakuDataSource {

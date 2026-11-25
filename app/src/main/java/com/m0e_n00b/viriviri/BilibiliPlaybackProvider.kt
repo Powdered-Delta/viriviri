@@ -361,7 +361,7 @@ class BilibiliPlaybackProvider(
     return parseCloudWatchPage(data, cursor)
   }
 
-  internal fun loadUserUploads(uid: Long, page: Int, pageSize: Int = 30): UserUploadPage {
+  internal fun loadUserUploads(uid: Long, page: Int, pageSize: Int = 30, keyword: String = ""): UserUploadPage {
     require(uid > 0 && page > 0 && pageSize in 1..100)
     val nav = getJson("$apiBaseUrl/x/web-interface/nav")
     requireNavStatus(nav)
@@ -369,9 +369,11 @@ class BilibiliPlaybackProvider(
         ?: throw PlaybackProviderException("Bilibili did not provide WBI signing data")
     val key = BilibiliWbi.mixinKey(wbi.optString("img_url"), wbi.optString("sub_url"))
         ?: throw PlaybackProviderException("Bilibili returned invalid WBI signing data")
-    val query = BilibiliWbi.sign(mapOf("mid" to uid.toString(), "pn" to page.toString(),
+    val params = mutableMapOf("mid" to uid.toString(), "pn" to page.toString(),
         "ps" to pageSize.toString(), "tid" to "0", "order" to "pubdate", "platform" to "web",
-        "web_location" to "333.1387"), key, clockSeconds())
+        "web_location" to "333.1387")
+    if (keyword.isNotBlank()) params["keyword"] = keyword
+    val query = BilibiliWbi.sign(params, key, clockSeconds())
     val response = getJson("$apiBaseUrl/x/space/wbi/arc/search?$query", mapOf(
         "Origin" to "https://space.bilibili.com", "Referer" to "https://space.bilibili.com/$uid"))
     requireSuccess(response)
@@ -422,33 +424,58 @@ class BilibiliPlaybackProvider(
     }.distinctBy { it.videoId }
   }
 
+  internal fun loadCaptionTracks(videoId: String, contentId: Long?): List<CaptionTrack.External> {
+    val cid = contentId?.takeIf { it > 0 } ?: resolveContentId(videoId)
+    val query = BilibiliWbi.sign(mapOf("bvid" to videoId, "cid" to cid.toString()), loadWbiMixinKey(), clockSeconds())
+    val headers = mapOf("Referer" to bilibiliVideoPageUrl(videoId), "Origin" to "https://www.bilibili.com")
+    val response = getJson("$apiBaseUrl/x/player/wbi/v2?$query", headers)
+    requireSuccess(response)
+    val tracks = response.optJSONObject("data")?.optJSONObject("subtitle")?.optJSONArray("subtitles") ?: return emptyList()
+    return (0 until tracks.length()).mapNotNull(tracks::optJSONObject).mapNotNull { track ->
+      val url = parseBilibiliCaptionUrl(track.optString("subtitle_url")) ?: return@mapNotNull null
+      val label = track.optString("lan_doc").ifBlank { track.optString("lan") }
+          .takeIf { it.isNotBlank() } ?: return@mapNotNull null
+      url to label
+    }.distinctBy { it.first }.map { (url, label) ->
+      CaptionTrack.External(label) { parseBilibiliCaptionTimeline(getJson(url, headers, includeSession = false)) }
+    }
+  }
+
+  private fun loadWbiMixinKey(): String {
+    val nav = getJson("$apiBaseUrl/x/web-interface/nav")
+    requireNavStatus(nav)
+    val wbi = nav.optJSONObject("data")?.optJSONObject("wbi_img")
+        ?: throw PlaybackProviderException("Bilibili did not provide WBI signing data")
+    return BilibiliWbi.mixinKey(wbi.optString("img_url"), wbi.optString("sub_url"))
+        ?: throw PlaybackProviderException("Bilibili returned invalid WBI signing data")
+  }
+
   internal fun resolvePlaybackSource(
       videoId: String,
       quality: PlaybackQuality = PlaybackQuality.AUTO,
       contentId: Long? = null,
+      tryGuest1080p: Boolean = true,
   ): PlaybackSource {
     val cid = contentId?.takeIf { it > 0 } ?: resolveContentId(videoId)
-    val nav = getJson("$apiBaseUrl/x/web-interface/nav")
-    requireNavStatus(nav)
-    // Anonymous nav responses use code -101 but still expose the public WBI key material.
-    val wbi = nav.optJSONObject("data")?.optJSONObject("wbi_img")
-        ?: throw PlaybackProviderException("Bilibili did not provide WBI signing data")
-    val mixinKey = BilibiliWbi.mixinKey(wbi.optString("img_url"), wbi.optString("sub_url"))
-        ?: throw PlaybackProviderException("Bilibili returned invalid WBI signing data")
+    val mixinKey = loadWbiMixinKey()
+    val endpoint = "$apiBaseUrl/x/player/wbi/playurl"
     val query = BilibiliWbi.sign(
-        mapOf(
-            "bvid" to videoId,
-            "cid" to cid.toString(),
-            "fnval" to "16",
-            "fourk" to "1",
-            "qn" to quality.bilibiliQn.toString(),
-        ),
+        buildMap {
+          put("bvid", videoId)
+          put("cid", cid.toString())
+          put("fnval", "16")
+          put("fourk", "1")
+          put("qn", quality.bilibiliQn.toString())
+          if (tryGuest1080p && quality.bilibiliQn >= 80 && sessionCookieHeader?.invoke(endpoint).isNullOrBlank()) {
+            put("try_look", "1")
+          }
+        },
         mixinKey,
         clockSeconds(),
     )
     val playUrl =
         getJson(
-            "$apiBaseUrl/x/player/wbi/playurl?$query",
+            "$endpoint?$query",
             mapOf(
                 "Origin" to "https://www.bilibili.com",
                 "Referer" to bilibiliVideoPageUrl(videoId),
@@ -548,8 +575,12 @@ class BilibiliPlaybackProvider(
     }
   }
 
-  private fun getJson(url: String, headers: Map<String, String> = emptyMap()): JSONObject {
-    val requestHeaders = apiRequestHeaders(url, headers)
+  private fun getJson(
+      url: String,
+      headers: Map<String, String> = emptyMap(),
+      includeSession: Boolean = true,
+  ): JSONObject {
+    val requestHeaders = if (includeSession) apiRequestHeaders(url, headers) else headers + ("User-Agent" to USER_AGENT)
     jsonTransport?.let { return it(url, requestHeaders) }
     val connection = URL(url).openConnection() as HttpURLConnection
     try {

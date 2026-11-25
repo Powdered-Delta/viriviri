@@ -1,0 +1,76 @@
+scene: docref:Main.scene
+entities:
+  com.meta.models.AssetFolder:
+  - components:
+      com.meta.components.AssetFolder:
+        assets:
+        - ref:CockpitBackdrop
+        - ref:Cockpit Star Panorama
+        - ref:CockpitBackdrop2
+      com.meta.components.Name:
+        name: CockpitBackdrop
+    tag: CockpitBackdrop4
+  com.meta.models.AssetRoot:
+  - components:
+      com.meta.components.AssetMetadata: {}
+      com.meta.components.AssetRoot:
+        defaultScene: ref:CockpitBackdrop3
+        scenes:
+        - ref:CockpitBackdrop3
+  com.meta.models.AssetsUI:
+  - components:
+      com.meta.components.AssetFolder:
+        assets:
+        - ref:CockpitBackdrop4
+  com.meta.models.Geometry:
+  - components:
+      com.meta.components.Geometry:
+        data: binary/Geometry.bin
+        mode: Triangles
+    tag: Geometry
+  com.meta.models.Image:
+  - components:
+      com.meta.components.Asset:
+        path: assets/CockpitBackdrop.jpg
+      com.meta.components.Image:
+        height: 1024
+        mimeType: image/jpeg
+        width: 2048
+      com.meta.components.Name:
+        name: CockpitBackdrop
+    tag: CockpitBackdrop
+  com.meta.models.Material:
+  - uri: docref:materials/Cockpit Star Panorama.metaspatialmaterial
+    tag: Cockpit Star Panorama
+  com.meta.models.Mesh:
+  - components:
+      com.meta.components.Mesh:
+        morphTargetNames: []
+        morphTargetWeights: []
+        primitives:
+        - ref:Primitive
+      com.meta.components.Name:
+        name: CockpitBackdrop
+      com.meta.components.PointerNodeInverseComponent: {}
+    tag: CockpitBackdrop2
+  com.meta.models.Primitive:
+  - components:
+      com.meta.components.Primitive:
+        geometry: ref:Geometry
+        material: ref:Cockpit Star Panorama
+    tag: Primitive
+  com.meta.models.Sampler:
+  - components:
+      com.meta.components.Name:
+        name: sampler0
+      com.meta.components.Sampler:
+        magFilter: Linear
+        minFilter: LinearMipmapLinear
+        wrapS: Repeat
+        wrapT: ClampToEdge
+    tag: sampler0
+  com.meta.models.Texture:
+  - uri: docref:textures/texture1.metaspatialtexture
+    tag: texture1
+metadata:
+  version: 1.35
