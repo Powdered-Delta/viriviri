@@ -2,16 +2,16 @@ entities:
   com.meta.models.Scene:
   - components:
       com.meta.components.Name:
-        name: ViriViri / cockpit v11 - cinema layout
+        name: Cockpit Hull
       com.meta.components.Scene:
         nodes:
-        - ref:CockpitV111
-    tag: ViriViri  cockpit v11 - cinema layout
+        - ref:CockpitHullNode
+    tag: CockpitHullScene
   com.meta.models.SceneNode:
   - components:
       com.meta.components.Animatable: {}
       com.meta.components.Name:
-        name: CockpitV11
+        name: CockpitHull
       com.meta.components.PointerNodeInverseComponent: {}
       com.meta.components.SceneNode:
         rotation.data:
@@ -26,9 +26,9 @@ entities:
         - 1
         componentVersion: 1
       com.meta.components.SceneNodeMesh:
-        mesh: ref:CockpitV11
+        mesh: ref:CockpitHull
       com.meta.components.Visibility:
         visible: true
-    tag: CockpitV111
+    tag: CockpitHullNode
 metadata:
   version: 1.35

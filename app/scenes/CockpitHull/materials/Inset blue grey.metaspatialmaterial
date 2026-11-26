@@ -1,15 +1,15 @@
 entities:
   components:
     com.meta.components.Name:
-      name: V11 / Control legend
+      name: Inset blue grey
     com.meta.components.PbrMaterial:
       alphaCutoff: 0.5
       alphaMode: Opaque
       baseColorFactor.colorspace: RGB
       baseColorFactor.data:
-      - 0
-      - 0
-      - 0
+      - 0.02500000037252903
+      - 0.067000001668930054
+      - 0.081000000238418579
       - 1
       baseColorFactor.type: color4
       baseColorTextureTransform.scale:
@@ -26,18 +26,12 @@ entities:
       - 1
       - 1
       emissiveFactor.colorspace: RGB
-      emissiveFactor.data:
-      - 0.45000001788139343
-      - 0.59250003099441528
-      - 0.59250003099441528
-      - 0
       emissiveFactor.type: color4
       emissiveStrength: 1
       emissiveTextureTransform.scale:
       - 1
       - 1
       ior: 1.5
-      metallicFactor: 1
       metallicRoughnessTextureTransform.scale:
       - 1
       - 1
@@ -49,7 +43,7 @@ entities:
       occlusionTextureTransform.scale:
       - 1
       - 1
-      roughnessFactor: 1
+      roughnessFactor: 0.5
       sheenColorFactor.colorspace: RGB
       sheenColorFactor.type: color3
       sheenColorTransform.scale:

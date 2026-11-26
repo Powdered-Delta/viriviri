@@ -4,9 +4,9 @@ entities:
   - components:
       com.meta.components.AssetFolder:
         assets:
-        - ref:V11  Control legend
-        - ref:V11  Inset blue grey
-        - ref:V11  Lights button
+        - ref:Control legend
+        - ref:Inset blue grey
+        - ref:Lights button
         - ref:V9  amber switch
         - ref:V9  blue function key
         - ref:V9  caution yellow
@@ -28,22 +28,22 @@ entities:
         - ref:V9  switch recess
         - ref:V9  teal device collar
         - ref:V9  warm white printing
-        - ref:CockpitV11
+        - ref:CockpitHull
       com.meta.components.Name:
-        name: CockpitV11
-    tag: CockpitV112
+        name: CockpitHull
+    tag: CockpitHullAssets
   com.meta.models.AssetRoot:
   - components:
       com.meta.components.AssetMetadata: {}
       com.meta.components.AssetRoot:
-        defaultScene: ref:ViriViri  cockpit v11 - cinema layout
+        defaultScene: ref:CockpitHullScene
         scenes:
-        - ref:ViriViri  cockpit v11 - cinema layout
+        - ref:CockpitHullScene
   com.meta.models.AssetsUI:
   - components:
       com.meta.components.AssetFolder:
         assets:
-        - ref:CockpitV112
+        - ref:CockpitHullAssets
   com.meta.models.Geometry:
   - components:
       com.meta.components.Geometry:
@@ -186,8 +186,8 @@ entities:
     tag: V9  soft cyan indicators
   - uri: docref:materials/V9  blue function key.metaspatialmaterial
     tag: V9  blue function key
-  - uri: docref:materials/V11  Control legend.metaspatialmaterial
-    tag: V11  Control legend
+  - uri: docref:materials/Control legend.metaspatialmaterial
+    tag: Control legend
   - uri: docref:materials/V9  orange function key.metaspatialmaterial
     tag: V9  orange function key
   - uri: docref:materials/V9  warm white printing.metaspatialmaterial
@@ -196,8 +196,8 @@ entities:
     tag: V9  amber switch
   - uri: docref:materials/V9  recess shadow.metaspatialmaterial
     tag: V9  recess shadow
-  - uri: docref:materials/V11  Inset blue grey.metaspatialmaterial
-    tag: V11  Inset blue grey
+  - uri: docref:materials/Inset blue grey.metaspatialmaterial
+    tag: Inset blue grey
   - uri: docref:materials/V9  ice blue fine trace.metaspatialmaterial
     tag: V9  ice blue fine trace
   - uri: docref:materials/V9  subdued secondary etch.metaspatialmaterial
@@ -212,8 +212,8 @@ entities:
     tag: V9  engraved label
   - uri: docref:materials/V9  teal device collar.metaspatialmaterial
     tag: V9  teal device collar
-  - uri: docref:materials/V11  Lights button.metaspatialmaterial
-    tag: V11  Lights button
+  - uri: docref:materials/Lights button.metaspatialmaterial
+    tag: Lights button
   com.meta.models.Mesh:
   - components:
       com.meta.components.Mesh:
@@ -245,9 +245,9 @@ entities:
         - ref:Primitive23
         - ref:Primitive24
       com.meta.components.Name:
-        name: CockpitV11
+        name: CockpitHull
       com.meta.components.PointerNodeInverseComponent: {}
-    tag: CockpitV11
+    tag: CockpitHull
   com.meta.models.Primitive:
   - components:
       com.meta.components.Primitive:
@@ -357,17 +357,17 @@ entities:
   - components:
       com.meta.components.Primitive:
         geometry: ref:Geometry11
-        material: ref:V11  Inset blue grey
+        material: ref:Inset blue grey
     tag: Primitive22
   - components:
       com.meta.components.Primitive:
         geometry: ref:Geometry23
-        material: ref:V11  Lights button
+        material: ref:Lights button
     tag: Primitive23
   - components:
       com.meta.components.Primitive:
         geometry: ref:Geometry24
-        material: ref:V11  Control legend
+        material: ref:Control legend
     tag: Primitive24
 metadata:
   version: 1.35

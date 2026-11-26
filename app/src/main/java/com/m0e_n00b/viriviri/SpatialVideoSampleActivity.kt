@@ -600,7 +600,7 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
 
     loadGLXF { composition ->
       environmentGLXF = composition.getNodeByName("MediaRoom").entity
-      cockpitHull = runCatching { composition.getNodeByName("CockpitV11").entity }
+      cockpitHull = runCatching { composition.getNodeByName("CockpitHull").entity }
           .onFailure { Log.w(TAG, "Cockpit environment could not be resolved", it) }.getOrNull()
       cockpitResetCover = runCatching { composition.getNodeByName("CockpitResetCover").entity }
           .onFailure { Log.w(TAG, "Cockpit reset cover could not be resolved", it) }.getOrNull()

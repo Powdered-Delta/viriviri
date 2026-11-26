@@ -2,11 +2,11 @@ entities:
   com.meta.models.Scene:
   - components:
       com.meta.components.Name:
-        name: ViriViri / cockpit v11 - cinema layout
+        name: Cockpit Reset Cover
       com.meta.components.Scene:
         nodes:
         - ref:CockpitResetCover1
-    tag: ViriViri  cockpit v11 - cinema layout
+    tag: CockpitResetCoverScene
   com.meta.models.SceneNode:
   - components:
       com.meta.components.Animatable: {}

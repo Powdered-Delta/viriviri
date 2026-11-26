@@ -15,9 +15,9 @@ entities:
   - components:
       com.meta.components.AssetMetadata: {}
       com.meta.components.AssetRoot:
-        defaultScene: ref:ViriViri  cockpit v11 - cinema layout
+        defaultScene: ref:CockpitResetCoverScene
         scenes:
-        - ref:ViriViri  cockpit v11 - cinema layout
+        - ref:CockpitResetCoverScene
   com.meta.models.AssetsUI:
   - components:
       com.meta.components.AssetFolder:

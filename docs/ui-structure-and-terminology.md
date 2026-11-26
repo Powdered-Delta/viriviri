@@ -99,7 +99,7 @@ ViriViriApplication
 graph TD
     Scene["Scene 根<br/>(Meta Spatial Editor 导出的 GLXF)"]
     Scene --> MediaRoom["MediaRoom<br/>环境 GLXF"]
-    Scene --> Cockpit["CockpitV11<br/>静态驾驶舱 · NoCollision"]
+    Scene --> Cockpit["CockpitHull<br/>静态驾驶舱 · NoCollision"]
     Scene --> Sky["skydome<br/>SDK skybox · 按场景绑定全景贴图 · NoCollision"]
     Scene --> CockpitResetCover["CockpitResetCover<br/>复位翻盖 · NoCollision"]
     Scene --> CockpitHeader["CockpitHeaderAnchor"] --> CockpitNav["mr_panel（驾驶舱）"]

@@ -11,7 +11,7 @@ entities:
         - ref:InputMethodAnchor
         - ref:InputMethodKeyboard
         - ref:InputMethodGrabBar
-        - ref:CockpitV11
+        - ref:CockpitHull
         - ref:CockpitHeaderAnchor
         - ref:CockpitDockAnchor
         - ref:CockpitDetailsAnchor
@@ -163,9 +163,9 @@ entities:
       com.meta.components.Animatable: {}
       com.meta.components.DocumentReference:
         transformType: None
-        documentReference: projref:CockpitV11/Main.metaspatialobj
+        documentReference: projref:CockpitHull/Main.metaspatialobj
       com.meta.components.Name:
-        name: CockpitV11
+        name: CockpitHull
       com.meta.components.PointerNodeInverseComponent: {}
       com.meta.components.SceneNode:
         rotation.format: Euler
@@ -181,7 +181,7 @@ entities:
       com.meta.components.Visibility: {}
       com.meta.spatial.toolkit.Hittable:
         hittable: 0
-    tag: CockpitV11
+    tag: CockpitHull
   - components:
       com.meta.components.Animatable: {}
       com.meta.components.Name:
