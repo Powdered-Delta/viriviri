@@ -1,5 +1,7 @@
 # 右 Context rail：分P、合集与相关推荐
 
+本文记录观影室右侧上下文栏接入时的设计与验收范围。驾驶舱详情、播放列表、评论及当前空间布局见 [UI 结构与术语](ui-structure-and-terminology.md)。
+
 本轮将正式入口的 mode_panel 从调试占位替换为 ImmersiveRightPanel。
 依据是 Penpot handmade（复制）的 W3 right_rail：固定40dp的“合集／相关视频”标签，
 下方滚动列表，缩略图、标题及右对齐时长，没有 footer。

@@ -1,6 +1,6 @@
 # 核心组件手册
 
-核对日期：2026-10-29。范围是 `spatial-workbench-core` 当前源码，所有 API 均位于
+核对日期：2026-11-26。范围是 `spatial-workbench-core` 当前源码，所有 API 均位于
 `com.m0e_n00b.spatialworkbench.core`。本页中的“契约”表示已有可调用的数据结构或纯逻辑，
 不表示对应的空间能力已接入应用。返回 [统一目录](README.md)。
 
@@ -123,7 +123,7 @@ pitch／roll 绝对值至多 80 度，yaw 至多 180 度，Z 顺序为 -100..100
 `GrabGroupSpec` 只描述抓手、成员、跟随方式、互斥和跟踪丢失策略；
 `DanmakuSurfaceGroup` 描述渲染目标分配。三个组域分别校验，不应合并成一个通用组表。
 `DefaultWorkbenchGrabGroup.create()` 是契约 fixture；当前应用空间操作接线见
-[空间操作说明书](../spatial-interaction-components.md)，不能依据 fixture 推定采用旧 `GrabPilotSystem`。
+[空间操作与面板归属](../ui-structure-and-terminology.md#58-grab_bar_panel--抓手条)，不能依据 fixture 推定采用旧 `GrabPilotSystem`。
 
 `ThemePoseComposition.resolve(anchorWorldPose, themeLocal, parentWorldPose = null)`
 计算无父级时的锚点姿态与局部偏移组合；有父级时先乘父级世界姿态的逆。

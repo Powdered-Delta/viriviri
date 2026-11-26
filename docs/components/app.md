@@ -1,6 +1,6 @@
 # 应用、宿主与运行时组件手册
 
-核对日期：2026-10-29。本文描述当前工作区源码，包含尚未提交的输入台改动；不把设计目标、目录登记或测试源码存在当成运行时能力。
+核对日期：2026-11-26。本文记录当前运行时入口及其源码位置。设计目标与验证记录另见对应文档。
 
 平台内容入口专项核对：2026-11-13，仅更新编译期适配器、启动配置、媒体身份与弹幕路径；Windows JVM／APK 证据见[专项验收记录](../../.trellis/tasks/11-10-platform-provider-slice/verification.md)，不代表头显验收通过。
 
@@ -59,7 +59,7 @@ ViriViriApplication -> BuiltInPlatforms.load
 
 ## 2. 面板接入与空间所有权
 
-[SpatialVideoSampleActivity](../../app/src/main/java/com/m0e_n00b/viriviri/SpatialVideoSampleActivity.kt) 的 `registerPanels()` 包含 11 项常规注册及 DEBUG 下 1 项手腕注册。视频 `PanelSceneObject` 直接登记到场景对象系统，不在这 12 个面板注册中。
+[SpatialVideoSampleActivity](../../app/src/main/java/com/m0e_n00b/viriviri/SpatialVideoSampleActivity.kt) 的 `registerPanels()` 包含 19 项常规注册（12 项通用、7 项驾驶舱）及 DEBUG 下 1 项手腕注册。视频 `PanelSceneObject` 直接登记到场景对象系统。
 
 | 面板资源 | 内容／所有者 | 父级／锚点、输入与显隐 | 视频 Surface |
 | --- | --- | --- | --- |
@@ -67,16 +67,22 @@ ViriViriApplication -> BuiltInPlatforms.load
 | `video_selector_panel` | `MoviePanel`／`ImmersiveLeftPanel` | 舞台左 rail；Workbench 控制；业务 UI 接收输入 | 无 |
 | `mode_panel` | `ImmersiveRightPanel` | 舞台右 rail；Workbench 控制；Compose 处理 tab／行操作 | 无 |
 | `mr_panel` | `MRPanel`／`GlobalNavigation` | 舞台上方；Workbench 控制；导航回调 | 无 |
-| `center_content_panel` | `ImmersiveCenterContentPanel` | 场景授权中心面板，运行时接入舞台；中心路由单独控制 | 无 |
-| `image_viewer_panel` | `ImageViewerController`／`ImageViewerPanel` | 左 rail 下的独立查看器；查看器状态及回调控制 | 无 |
+| `center_content_panel` | `ImmersiveCenterContentPanel` | 观影室跟随舞台，驾驶舱挂到本场景的中心锚点；中心路由单独控制 | 无 |
+| `image_viewer_panel` | `ImageViewerController`／`ImageViewerPanel` | 观影室挂左轨，驾驶舱挂右栏；宿主随场景重新挂接，查看器控制显隐 | 无 |
 | `input_method_panel` | `ImmersiveInputPanelHost`／`ImmersiveInputMethodPanel` | 独立 `InputMethodAnchor` 下；输入宿主代次控制显示及准入 | 无 |
 | `input_method_grab_bar_panel` | `ImmersiveInputPanelHost`／`ImmersiveInputGrabBar` | 同一输入台根；左圆抓取、右圆复位；操作管线提交 | 无 |
 | `stage_backdrop_panel` | `StageBackdrop`／舞台宿主 | 舞台下；压暗层，不承担碰撞命中 | 无 |
 | `danmaku_overlay_panel` | `DanmakuOverlay`／舞台宿主 | 舞台下；覆盖层，不承担碰撞命中 | 无 |
 | `grab_bar_panel` | Activity／`GrabBarHoverSystem` | Workbench 根下的视觉抓手；命中由根的碰撞体和操作绑定拥有 | 无 |
+| `immersive_playback_tools` | Activity／播放辅助工具 | 独立舞台面板；由对应工具控制显隐与输入 | 无 |
+| `cockpit_dock` | `CockpitDock`／Activity | 驾驶舱锚点上的曲面面板；Dock 接收模块开关及弹幕模式交互 | 无 |
+| `cockpit_details`、`cockpit_right` | 驾驶舱工作台 | 两侧锚点；左侧详情，右侧播放列表和评论共用 | 无 |
+| `cockpit_console_controls` | Activity／物理控制组件 | 驾驶舱物理控制锚点；透视时隐藏 | 无 |
+| `cockpit_left_danmaku`、`cockpit_right_danmaku` | `CockpitDanmakuFrames` 的侧轨输出 | 两侧纵深锚点；弹幕模式及同侧工作台状态控制显隐 | 无 |
+| `cockpit_helmet_hud` | `CockpitHelmetHudSystem`／头盔刻线及弹幕输出 | 跟随头显的曲面，只作显示 | 无 |
 | `wrist_debug_panel` | Activity／`WristAttachedSystem` | DEBUG 左手；系统按姿态控制显示 | 无 |
 
-相对深度由[当前实体树与坐标表](../ui-structure-and-terminology.md#2-spatial-实体树沉浸式模式)和[空间坐标](../spatial-coordinates.md)记录。舞台视频、压暗、弹幕分别由 `PlaybackStageLayer` 表达，默认局部 Z 为 `0`、`+0.01`、`-0.01` 米，实际应用还受缩放及曲率推导影响；图片查看器在左 rail 前方 8 cm。输入台独立定位，不继承舞台深度。不要在业务 Composable 中复制空间坐标。
+相对深度由[当前实体树与坐标表](../ui-structure-and-terminology.md#2-spatial-实体树沉浸式模式)和[空间坐标](../spatial-coordinates.md)记录。舞台视频、压暗、弹幕分别由 `PlaybackStageLayer` 表达，默认局部 Z 为 `0`、`+0.01`、`-0.01` 米，实际应用还受缩放及曲率推导影响。输入台独立定位，不继承舞台深度。不要在业务 Composable 中复制空间坐标。
 
 `SpatialPanelVisibilityController.setVisible(slot, entity, visible)` 按实体取消旧动画，默认 200 ms／4 步更新 `PanelLayerAlpha`，隐藏末尾设置 `Visible(false)` 以移除命中；显示前先设置可见。`clear()` 取消待执行回调，不能把它理解为自动隐藏所有实体。一个交互只经由一个宿主执行显隐状态转换。
 
@@ -223,7 +229,7 @@ AppInputField(
 
 [DanmakuLaneScheduler](../../app/src/main/java/com/m0e_n00b/viriviri/DanmakuLaneScheduler.kt) 的 `prepareDanmaku` → `mergeDanmakuEvents`／`scheduleDanmakuLanes` 仍有源码及测试，但不是生产 streaming 入口。AppState 已移除旧的无人调用预加载路径；实际车道占用由 `DanmakuCanvasRuntime` 按 Canvas 管理，不能按旧调度器推断。
 
-## 8. ECS 与系统完整清单
+## 8. ECS 与主要系统
 
 数据 schema 的三个组件 `SpatializedAudioPanel`、`PanelLayerAlpha`、`WristAttached` 已有[字段与消费者说明](../../app/src/main/components/README.md)；生成代码不直接编辑。以下均为 app 侧现有类，不代表新增 SDK 能力。
 
@@ -237,16 +243,17 @@ AppInputField(
 | `PointerInfoSystem` | 注册，依赖操作系统后执行 | 提供左右最近命中实体和世界射线快照；不切换 UI、不拥有抓取 |
 | `GrabBarHoverSystem` | 注册 | 读取指针与播放／Workbench 状态决定视觉抓手透明度和高亮 |
 | `AnalogMediaStageTuningSystem` | 注册 | 舞台射线、摇杆缩放／曲率、主操作与外部点击；通过回调进入宿主，按控制器消费状态过滤 |
-| `AnalogWorkbenchSummonSystem` | 仅 DEBUG 注册 | 工作台恢复入口；产品状态仍经已有宿主处理 |
+| `AnalogWorkbenchSummonSystem` | 注册 | 驾驶舱和 DEBUG 观影室的 A 键工作台入口，复用舞台主操作回调 |
+| `CockpitRayHoverSystem` | 注册 | 读取指针快照，更新驾驶舱交互悬停态 |
+| `CockpitHelmetHudSystem` | 注册 | 更新驾驶舱头盔 HUD 的头部相对位置和显隐 |
+| `CockpitResetCoverSystem` | 注册 | 驱动物理复位按钮保护盖的悬停动画 |
 | `PlaybackStageGeometrySystem` | 注册 | 帧执行调用统一几何提交入口，无独立参数状态 |
 | `SpatialPanelVisibilityController` | 普通控制器 | 显隐动画；不属于 `SystemBase`，退出时 `clear()` 取消 Handler 回调 |
 | `GrabPilotSystem` | 遗留、未注册 | handle 到 followers 的旧通用镜像算法仍保留；当前操作链由 `SpatialManipulationSystem` 承担，不能将此类描述为正在驱动抓取 |
 
 ### 8.1 指针接口的实际边界
 
-`PointerInfoSystem` 的 `leftEntity`／`rightEntity`、`leftRayOrigin`／`leftRayTarget`、右手对应字段为最近写入的快照。活跃本地控制器更新长度 5 米的射线；`nearestRayDistanceTo(point)` 对两侧已有快照取最近距离。`rayDistanceToPoint` 对零长段、起点后方返回 null，对超过端点的投影钳到端点。
-
-**当前实现遇到控制器不活跃或查询为空时不会清空上一帧字段。** 因而非 null 不能证明该控制器此刻有效。消费方仍须按自身有效性、模式及准入条件判定，不能用缓存的命中快照单独启动新操作。本次记录此边界，没有修复功能代码。
+`PointerInfoSystem` 每帧重建左右命中实体和射线快照。每一侧优先选用活跃的本地控制器，其次选用本地追踪手，射线长 5 米。`nearestRayDistanceTo(point)` 对两侧已有快照取最近距离。`rayDistanceToPoint` 对零长段、起点后方返回 null，对超过端点的投影钳到端点。开始操作仍由消费方的场景与输入准入条件决定。
 
 `StageRayTargeting` 对舞台几何执行纯射线命中，`StageTapDecision.kt` 的 `stageTapOutcome` 选择舞台操作结果；前者不拥有显隐，后者不直接执行 UI 操作。二者由 `AnalogMediaStageTuningSystem` 与宿主组合使用，避免为同一次按键建立另一条独立的收起／展开路径。
 
@@ -262,7 +269,7 @@ AppInputField(
 
 ## 10. 文件级源码入口
 
-下表覆盖 app 主 Kotlin 源文件；每个文件内私有函数和 DTO 由对应组件章节解释，不另登记为独立主题组件。生成代码和第三方依赖不属于本清单。
+下表列出本文涉及的 app Kotlin 源文件和常用入口。文件内私有函数和数据类型随对应组件记录。
 
 | 源文件 | 类型定位 |
 | --- | --- |
@@ -287,6 +294,9 @@ AppInputField(
 | [BilibiliVideoPlatform.kt](../../app/src/main/java/com/m0e_n00b/viriviri/BilibiliVideoPlatform.kt) | B 站中立接口适配、opaque cursor、清晰度与弹幕窗口协议映射 |
 | [BuiltInPlatforms.kt](../../app/src/main/java/com/m0e_n00b/viriviri/BuiltInPlatforms.kt) | Application 与离线测试共用的惰性平台组合入口 |
 | [CommentVotes.kt](../../app/src/main/java/com/m0e_n00b/viriviri/CommentVotes.kt) | 见本文对应职责章节；源码为准确签名与默认值来源 |
+| [CockpitResetCoverSystem.kt](../../app/src/main/java/com/m0e_n00b/viriviri/CockpitResetCoverSystem.kt) | 物理复位保护盖 |
+| [CockpitUi.kt](../../app/src/main/java/com/m0e_n00b/viriviri/CockpitUi.kt) | 驾驶舱 Dock、两侧面板与物理按钮 UI |
+| [CockpitWorkbenchState.kt](../../app/src/main/java/com/m0e_n00b/viriviri/CockpitWorkbenchState.kt) | 驾驶舱工作台模块组合 |
 | [DanmakuLaneScheduler.kt](../../app/src/main/java/com/m0e_n00b/viriviri/DanmakuLaneScheduler.kt) | 见本文对应职责章节；源码为准确签名与默认值来源 |
 | [DanmakuLayout.kt](../../app/src/main/java/com/m0e_n00b/viriviri/DanmakuLayout.kt) | 见本文对应职责章节；源码为准确签名与默认值来源 |
 | [DanmakuMerge.kt](../../app/src/main/java/com/m0e_n00b/viriviri/DanmakuMerge.kt) | 见本文对应职责章节；源码为准确签名与默认值来源 |
@@ -312,6 +322,7 @@ AppInputField(
 | [ImmersiveCenterContentPanel.kt](../../app/src/main/java/com/m0e_n00b/viriviri/ImmersiveCenterContentPanel.kt) | 见本文对应职责章节；源码为准确签名与默认值来源 |
 | [ImmersiveInputGrabBar.kt](../../app/src/main/java/com/m0e_n00b/viriviri/ImmersiveInputGrabBar.kt) | 见本文对应职责章节；源码为准确签名与默认值来源 |
 | [ImmersiveInputMethodPanel.kt](../../app/src/main/java/com/m0e_n00b/viriviri/ImmersiveInputMethodPanel.kt) | 见本文对应职责章节；源码为准确签名与默认值来源 |
+| [ImmersiveEnvironment.kt](../../app/src/main/java/com/m0e_n00b/viriviri/ImmersiveEnvironment.kt) | 场景选项、驾驶舱悬停与头盔 HUD 系统 |
 | [ImmersiveInputPanelHost.kt](../../app/src/main/java/com/m0e_n00b/viriviri/ImmersiveInputPanelHost.kt) | 见本文对应职责章节；源码为准确签名与默认值来源 |
 | [ImmersiveLeftPanel.kt](../../app/src/main/java/com/m0e_n00b/viriviri/ImmersiveLeftPanel.kt) | 见本文对应职责章节；源码为准确签名与默认值来源 |
 | [ImmersiveMediaRetryPolicy.kt](../../app/src/main/java/com/m0e_n00b/viriviri/ImmersiveMediaRetryPolicy.kt) | 见本文对应职责章节；源码为准确签名与默认值来源 |

@@ -8,7 +8,7 @@
 - 当前组件、注册 ID、接入方法与实现状态以[统一组件目录](components/README.md)为准；本文的预设组件名称和后续阶段不能作为已注册组件使用。
 - 现有 Media3 跨 2D / 沉浸式输出交接必须保持单一 `ExoPlayer` 和单一活动视频 Surface。
 - 固定的场景模型、环境、槽位锚点和主题装饰由 Meta Spatial Editor 场景负责；按用户动作出现的 Focus、Drawer、ActionSheet、弹幕实体等属于运行时动态内容。
-- 当前项目**已安装** Meta Spatial Editor v16：`mse-agent.exe` 位于 `D:\Program Files\Meta Spatial Editor\v16\Resources\mse-agent.exe`，且 `app/build.gradle.kts` 的 `spatial.scenes.cliPath` 已把导出 CLI 指向同一版本目录（`preBuild` 依赖 `export`）。已核实其 `-h` 返回完整子命令表；**尚未核实**它在本项目当前场景上的实际读写能力（需编辑器运行并监听 IPC）—— 新增固定场景对象前应先做这一步实测。不得将新的固定空间布局硬编码为 Kotlin `Entity.create()`；[运行时设计文档](immersive-theme-runtime-design.md) §3.2 的旧计数仅是历史诊断，不作为当前库存。
+- 驾驶舱与观影室的静态锚点在 Meta Spatial Editor 的 `app/scenes/Main.metaspatial` 中编辑，由 `:app:export` 导出。编辑器和导出 CLI 的版本配置见 [开发说明](../DEV.md)，当前实体层级和运行时边界见 [UI 结构](ui-structure-and-terminology.md)。新固定布局不应在 Kotlin 里另建实体。
 
 ## 设计目标
 
@@ -56,11 +56,7 @@ mr_panel                 -> CONTEXT
 
 `mr_panel` 不再只放置 Passthrough 小开关。Passthrough 应作为 `CONTEXT` 或 `SYSTEM_TOOLBAR` 内的受控模块，从而释放该实体用于右侧当前视频导航。
 
-当前 scene/runtime 中 `mr_panel` 仍是 `video_selector_panel` 的 child，因此它不能在
-隐藏 Browse 时独立充当右侧 `CONTEXT` rail。`PlaybackCanvasReducer` 可以独立选择
-`CONTEXT`，但第一版 Spatial visibility adapter 只绑定 `TRANSPORT`、
-`SYSTEM_TOOLBAR` 和 `BROWSE`。必须等 Meta Spatial Editor 可用后，在 scene 中将
-Context 绑定到独立的 context anchor/parent；不得通过 Kotlin 重设这个固定空间层级。
+上述实体映射属于早期设计。当前的静态锚点在场景 Composition 中编辑，观影室与驾驶舱的实际挂载关系见 [已实现的 UI 结构](ui-structure-and-terminology.md)。
 
 ## 工作台位置控制
 

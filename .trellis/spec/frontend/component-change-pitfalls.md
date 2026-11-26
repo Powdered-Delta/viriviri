@@ -1,6 +1,6 @@
 # Component Change Pitfalls
 
-Source review date: 2026-10-29. Use this code-spec before changing a shared
+Source review date: 2026-11-26. Use this code-spec before changing a shared
 component, an app host, component metadata or its documentation. It records
 existing contracts and prevention rules; it does not authorize completing an
 unimplemented feature or operating a headset/account.
@@ -104,7 +104,22 @@ same accepted manipulation pipeline. A native grab observation must not
 independently move a target already owned by a controller session. See
 [stage geometry](playback-stage-geometry.md),
 [Surface handoff](media3-surface-handoff.md), and
-[spatial manipulation](spatial-manipulation.md) for exact contracts and history.
+[Grab bar and stage manipulation](../../../docs/ui-structure-and-terminology.md) for exact contracts and history.
+
+Cockpit grab-depth input is one part of that controller session. The capturing
+controller's vertical stick adjusts the stage's bounded world Z. Consume stage
+stick tuning and seek during the capture and until the released sticks return
+to neutral. Keep the stage-trigger edge and A shortcut on the same grouped
+workbench handler. Reserve A for the workbench in cockpit mode and retain the
+original click mask in the media room.
+
+SDK 0.13.2 synthesizes a trigger for select events when the raw buttons are
+empty. A hand already reporting squeeze can miss transport and rail click
+masks. Extend the click mask only for hands on panels that already accept
+clicks. Keep the SDK's held/changed states and input focus intact. An
+application-side rewrite of the entire panel stream made pinch input fail on
+the headset. Combine pinch bits into one held state only for the stage's
+trigger edge, and admit native grab only through the existing grab-bar collider.
 
 ### 3.4 Input callbacks must retain the identity of the rendered host
 
@@ -153,6 +168,20 @@ Follow/vote/comment identities and receipts remain their own domains.
 See [account engagement](account-engagement.md) for the complete state machine,
 limits and protocol boundaries; [login](bilibili-login.md) owns authentication.
 This rule is a static contract review target, not permission to send real writes.
+
+### 3.6 Reproduce the failure at the layer that owns it
+
+- **The sky or environment turns white when moving the brightness slider.**
+  `applyEnvironmentLighting()` changes the scene lights and the color of the
+  retained sky material. Scene selection calls `ImmersiveSky.select()` to
+  switch panoramas; the slider does not rebind the texture. Preserve GLXF mesh
+  bindings and export the plant texture as a lit base color so it responds to
+  the same scene lights. Check minimum and maximum brightness in both scenes.
+  Radial stretching at the skybox poles belongs to panorama projection.
+  The separate display slider dims the video layer and UI compositor layers
+  in RGB without changing their opacity. Cockpit stage text and world-depth UI
+  dim in the Compose draw pass. Reapply the current factor after layer replacement.
+  [Current environment and navigation](../../../docs/ui-structure-and-terminology.md)
 
 ## 4. Validation and error matrix
 
