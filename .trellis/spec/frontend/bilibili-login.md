@@ -21,6 +21,10 @@ BilibiliAppProtocol signs App parameters. BilibiliSessionVault owns persistence.
 - Cookies are scope-restricted, AES/GCM encrypted with Keystore under noBackupFilesDir.
 - Ordered persistence survives form disposal, especially immediately after logout.
 - App client IDs are random and only sent during explicit authentication.
+- The My entry opens the personal page for signed-out and guest users. Sign-in
+  requires an explicit personal-page action. The guest-mode toggle lives next
+  to History on the personal page. Guest mode preserves the encrypted session
+  for later use and withholds it from provider reads while enabled.
 - Anonymous playback stays anonymous. CDN headers remain cookie-free.
 - No automatic watch history reporting, learning, raw response logging or token refresh.
 

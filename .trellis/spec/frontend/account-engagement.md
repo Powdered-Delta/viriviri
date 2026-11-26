@@ -110,10 +110,9 @@ readable failure, no bypass. Write unknown -> lock + automatic read; exceptional
 relation plus explicit acknowledgment. Read failure -> visible retry synchronization.
 Confirmed favorite rejection restores loaded membership selection; no duplicate POST.
 
-The user forbids adding/running automated tests, device operations and all real
-account-interaction writes during validation. Only static review, diff checks and
-Windows build-windows-debug.ps1 -SkipTests are authorized. Record build success
-separately from pending protocol/account/hardware acceptance.
+The original engagement slice was validated with static review, diff checks and
+a Windows `-SkipTests` build. Its protocol, account and headset acceptance was
+recorded separately. Follow AGENTS.md for current verification scope.
 
 ## 5. Evidence / Limitations
 See task research/engagement-protocol.md for exact local PiliPlus source evidence.
@@ -123,13 +122,10 @@ uses gRPC; retained HTTP helpers are source evidence only. Manual API acceptance
 risk policy, moderation and dual-host hardware behavior remain pending.
 
 ## 6. Verification Required
-Current task forbids automated tests and device/API execution; do not add or run them.
-Static review must trace original cookie/session and view preflight, stale completion
-rejection, exact paging retry, null versus actual zero, parent comment-only restore,
-unknown outcome ledger retention, fresh-read plus explicit acknowledgment, and both
-host Back/keyboard ownership. Main owns Windows build with -SkipTests. Any future
-user-authorized automated verification should assert these boundaries with isolated
-transport fixtures; compilation alone is never live endpoint or headset acceptance.
+Verify scoped cookie/session and view preflight, stale completion rejection,
+exact paging retry, null versus zero, parent comment restoration, unknown outcome
+retention and shared Back/keyboard ownership. Use isolated transport fixtures for
+automated checks. Compiled code does not establish live endpoint or headset acceptance.
 
 ## 7. Wrong / Correct
 Wrong: truncate code=0.5 to success, treat missing membership as false, or invent
@@ -225,11 +221,11 @@ Bad: rapid account/video/host change or timeout: old completion cannot publish i
 no duplicate POST and no inference that a missing hot-list row means write failure.
 
 ### Verification required
-User forbids adding/running automated tests, devices and live account writes. Trace parser ->
-controller -> cookie preflight -> shared host UI statically, run git diff --check and Windows
-build-windows-debug.ps1 -SkipTests only. Future authorized checks should cover stale response
-stamps, parent restore, capacity/eviction, UID/revision isolation and unknown target omission.
-Hardware/protocol acceptance remains separate from build success.
+The original comment-vote slice used static review and a Windows `-SkipTests`
+build. Regression checks should cover stale response stamps, parent restore,
+capacity/eviction, UID/revision isolation and unknown target omission in the
+parser, controller, cookie preflight and shared host UI. Hardware and protocol
+acceptance remain separate from build success.
 
 ### Wrong / correct
 Wrong: remember a like boolean inside each composable or copy a retained root snapshot into vote state.

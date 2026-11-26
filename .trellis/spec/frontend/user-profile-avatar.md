@@ -9,9 +9,8 @@ owned by the existing authored center panel.
 
 ## 2. Signatures
 
-- BilibiliPlaybackProvider.loadUserProfile(uid: Long): UserProfile
-- BilibiliPlaybackProvider.loadUserUploads(uid: Long, page: Int): UserUploadPage
-- ViriViriAppState.openUserProfile(uid: Long, seed: UserProfile? = null)
+- `CreatorProfileProvider.loadProfile(identity: CreatorIdentity): CreatorProfile` and `loadUploads(identity: CreatorIdentity, request: VideoPageRequest): VideoPage`
+- `ViriViriAppState.openUserProfile(identity: CreatorIdentity, seed: CreatorProfile? = null)`
 - ViriViriAppState.openOwnProfile()
 - ViriViriAppState.openSelectedCreator()
 - ViriViriAppState.selectProfileVideo(view: UserProfileView, video: Recommendation, position: ListScrollPosition): Boolean
@@ -19,8 +18,7 @@ owned by the existing authored center panel.
 
 ## 3. Contracts
 
-UID must be positive and come from API owner.mid, authenticated account UID or
-an explicitly queried profile UID. Never resolve identity by nickname.
+Use the platform-scoped `CreatorIdentity` throughout the UI and controller. The Bilibili adapter uses a positive UID from API owner.mid, an authenticated account UID, or an explicitly queried profile UID. Resolve creators by their stable IDs.
 Read /x/web-interface/card?mid=<uid>&photo=false through existing scoped API
 session transport. Validate returned card.mid. Render card.name/face/sign,
 level_info.current_level, verified Official.title, follower and archive_count
@@ -35,8 +33,7 @@ pagination total. Map usable BV uploads to Recommendation; preserve real cover,
 title,length/play/created and explicit charging marker. Exclude unsupported
 lesson/external redirect media. Reuse existing source resolution and PlayerSession.
 
-Cancel and invalidate previous UID requests using a generation; only current
-UID/generation can publish results. Header and upload failures are independent.
+Cancel and invalidate requests for the previous creator using a generation. A result can publish only for the current creator and generation. Header and upload failures are independent.
 Retain at most three user states with five 30-item upload pages each. Evicted
 page windows remain accessible by previous/more navigation. A window shift
 resets its scroll position explicitly; ordinary append and playback return
@@ -54,9 +51,9 @@ exact page. Both pagination directions stay blocked until continuation; starting
 the request clears uploadsPaused. Header loading remains independent. A cancelled
 late success/error must match both user generation and uploadsRequestId to publish.
 
-Every profile UI callback carries UserProfileIdentity (UID, sessionId and
+Every profile UI callback carries UserProfileIdentity (creator, sessionId and
 windowRevision) through an exclusive UserProfileView lease. Only a RESUMED host
-claims a lease, and it releases by identity on pause/disposal. Old UID, same-UID
+claims a lease, and it releases by identity on pause/disposal. Old creator, same-creator
 reopen, previous window and departing host callbacks cannot mutate current state.
 A new/resumed host waits for list layout, restores retained scroll, then starts
 publishing positions; unmeasured/unrestored initial state cannot overwrite scroll.
@@ -73,12 +70,15 @@ does not detach output. Only explicit upload selection resolves new media. Both
 hosts share app-lifetime profile data, position and playback return UID; viewing
 another user does not retarget the original upload playback return. Both return
 entry points use openUserProfile to close account UI and hide its keyboard first.
-Global navigation has one own-profile entry; account management lives inside the
-current account's own profile. HostBackHandler checks dispatcher availability:
-Spatial Compose lifecycle ownership does not imply OnBackPressedDispatcherOwner.
-Keep explicit in-panel return; do not fabricate an Activity owner or return handler.
-Account login/management and personal-home entry are distinct; anonymous home
-entry invokes existing account UI. No profile UI owns account or playback lifecycle.
+Global navigation has one own-profile entry. Signed-in users open their own
+profile. Guests and signed-out users open `GuestProfileScreen`. The personal
+header has an incognito-style mode toggle next to History. Signed-out visitors
+can choose Sign in from the personal page. The toggle checks the visible own
+profile and the current account state before applying a change. Account
+management stays in the existing account workspace.
+HostBackHandler checks dispatcher availability. Spatial Compose lifecycle
+ownership does not imply OnBackPressedDispatcherOwner. Keep the explicit
+in-panel return. Profile UI delegates account and playback operations to app state.
 
 ## 4. Validation & Error Matrix
 
@@ -105,17 +105,12 @@ Compose, create a profile video Surface, or retain unbounded user/page lists.
 
 ## 6. Verification Required
 
-For this task the user explicitly prohibits adding/running automated tests and
-all device operations. Run Windows scripts/build-windows-debug.ps1 -SkipTests
-only after the coherent slice, plus git diff --check and documentation identifier
-checks. Build pass does not establish device interaction pass. Follow the task's
-manual-acceptance.md for creator/self entry, avatar fallback, pagination,
-rapid UID changes, playback, Back restoration and host handoff. Record pending
-hardware results separately in the artifact manifest.
-
-If future user authorization requests tests, assert stale-generation rejection,
-per-UID retry targets, bounded windows with backward navigation, UID validation,
-missing versus zero counts and non-owning profile playback return.
+The original profile implementation used static review and a Windows
+`-SkipTests` build. Follow AGENTS.md for the verification scope of new changes.
+Profile regression checks include stale-generation rejection, per-UID retry
+targets, bounded windows with backward navigation, UID validation, missing
+versus zero counts, guest/self entry and playback return. Record any headset
+acceptance separately from a build pass.
 
 ## 7. Wrong vs Correct
 
