@@ -16,7 +16,7 @@ fun VideoPlatform.resolvePlaybackSource(identity: MediaIdentity, quality: Playba
 fun BilibiliPlaybackProvider.loadRecommendations(freshIndex: Int, pageSize: Int): List<Recommendation>
 fun BilibiliPlaybackProvider.resolvePlaybackSource(videoId: String, quality: PlaybackQuality, contentId: Long?): PlaybackSource
 fun ViriViriAppState.selectRecommendation(recommendation: Recommendation, scrollPosition: ListScrollPosition): Boolean
-fun PlayerSession.beginOutputHandoff()
+fun PlayerSession.beginOutputHandoff(to2d: Boolean)
 fun PlayerSession.attachImmersiveSurface(surface: Surface)
 fun PlayerSession.attach2dSurface(surface: Surface)
 ```
@@ -70,15 +70,12 @@ fun PlayerSession.attach2dSurface(surface: Surface)
   and must not create the badge. Never infer an access badge from title text,
   author text, `playurl` structure, a missing DASH response, or a playback
   error.
-* The immersive Browse command records the current selected video ID, calls
-  `returnToRecommendations()` so the existing `video_selector_panel` shows its
-  shared list instead of the Viewer screen, then opens the core Browse canvas.
-  An active `ImmersiveBrowseSession` returns the canvas to Playback after any
-  explicit recommendation selection, including a selection of the currently
-  playing video. Its `Back to playback` action is a neutral AppState command;
-  the Spatial Activity alone maps it to the core Playback canvas. The app state
-  remains the only owner of the subsequent media-source request and player
-  update.
+* The immersive Browse command records the current selected video ID and shows
+  the shared list in `center_content_panel` through the Browse canvas. In the
+  cockpit, the host also projects Browse into the video-list Dock selection.
+  An accepted recommendation selection closes the center list, including
+  explicit selection of the currently playing item. The app state owns the
+  media-source request and player update.
 
 ### 4. Validation & Error Matrix
 
@@ -121,10 +118,15 @@ fun PlayerSession.attach2dSurface(surface: Surface)
   duplicate suppression, cover success/failure placeholders, item selection,
   viewer playback-resolution error and Retry behavior, return to browse, both
   directions of 2D/immersive playback handoff, and retained playback position.
-* A future local-history repository must remain outside the Player, panel, UI,
-  and provider. Bilibili history synchronization is a later explicit-login,
-  opt-in feature; anonymous playback must not send history reports, heartbeats,
-  cookies, SESSDATA, CSRF values, access tokens, or device identifiers.
+* `LocalWatchHistory` shares on-device history across the two hosts. Bilibili
+  records keep one row per platform and video identity. Existing duplicate rows
+  compact to the most recently watched full part identity, position and
+  completion status. Deleting a local row clears that video entry. Reopening it
+  plays the retained part; ordinary part selection resumes only a matching part.
+  Signed-in history pages may read and explicitly delete cloud history, with
+  local/cloud reconciliation still matching the part. Playback does not report
+  history or send heartbeats. Guest mode omits account credentials and skips
+  recording the guest playback in local history.
 
 ### 7. Wrong vs Correct
 

@@ -205,6 +205,13 @@ This rule is a static contract review target, not permission to send real writes
   with flight and fixed-text duration driven by `DanmakuFlightClock`.
   Check 0.5×, 1×, 2×, pause, seek, and mode changes on the same video.
   [Ray troubleshooting and shared-window recovery](../../../docs/immersive-ray-hit-troubleshooting.md)
+- **Multipart uploads appear as duplicate local history rows.** Group local
+  Bilibili history by upload, keep the latest complete record including its
+  part and progress, and compact existing local records when reading.
+  Exact playback identity still includes the part. Exercise both an existing
+  local store with duplicates and subsequent writes to different parts.
+  [Local history implementation](../../../app/src/main/java/com/m0e_n00b/viriviri/WatchHistory.kt)
+
 - **Paused video advances while zooming.** Media3 can render a new frame on a
   changed decoder output even while paused. For uniform zoom, scale the
   aperture from its native dimensions and update the compositor layer's

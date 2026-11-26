@@ -390,5 +390,6 @@ AppInputField(
 | [ViewerAnimation.kt](../../app/src/main/java/com/m0e_n00b/viriviri/ViewerAnimation.kt) | 见本文对应职责章节；源码为准确签名与默认值来源 |
 | [ViriViriApplication.kt](../../app/src/main/java/com/m0e_n00b/viriviri/ViriViriApplication.kt) | 见本文对应职责章节；源码为准确签名与默认值来源 |
 | [ViriViriAppState.kt](../../app/src/main/java/com/m0e_n00b/viriviri/ViriViriAppState.kt) | 见本文对应职责章节；源码为准确签名与默认值来源 |
+| [WatchHistory.kt](../../app/src/main/java/com/m0e_n00b/viriviri/WatchHistory.kt) | 本机历史、分 P 合并与个人页历史投影 |
 | [WorkbenchLayoutConfig.kt](../../app/src/main/java/com/m0e_n00b/viriviri/WorkbenchLayoutConfig.kt) | 见本文对应职责章节；源码为准确签名与默认值来源 |
 | [WristAttachedSystem.kt](../../app/src/main/java/com/m0e_n00b/viriviri/WristAttachedSystem.kt) | 见本文对应职责章节；源码为准确签名与默认值来源 |

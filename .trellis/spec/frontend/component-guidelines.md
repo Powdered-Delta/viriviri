@@ -224,11 +224,12 @@ ImmersiveRightPanel renders parts/UGC collection and current-BV related videos
 from ViriViriAppState.videoContext. Provider network calls stay outside Compose.
 Details and related have independent loading/errors; generation + selected-BV
 checks reject stale completions. Context selection preserves browse origin.
-Recommendation.contentId must survive source creation, retry, quality changes
-and danmaku resolution. Key overlay runtime by BV and cid, not BV alone.
-Reuse mode_panel and its parent/visibility/input owner; no media Surface.
-Match the left361x464 raster for the same0.70x0.90m shape. Product display
-settings belong in Transport; debug actions use the existing wrist entry.
+Preserve the full `MediaIdentity` and applied playback request across retries,
+quality changes and danmaku resolution. Bilibili translates the part identity
+into a CID at its adapter boundary. The media-room rail uses `mode_panel`.
+The cockpit right panel shares a placement between the playlist and comments.
+Each reuses its host's visibility and input owner and owns no media Surface.
+Product display settings belong in Transport.
 
 Treat Penpot as a layout reference. ContextRecommendationRow must expose uploader,
 views and danmaku count, with two-line titles and a 16:9 duration-badged cover.
