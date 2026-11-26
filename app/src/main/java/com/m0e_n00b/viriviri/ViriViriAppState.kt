@@ -449,7 +449,10 @@ class ViriViriAppState internal constructor(
       startPlaybackResolution(selected, current.playbackQuality, position, play, newSelection = false)
     }
     openOwnProfile()
-    showMessage(appContext.getString(if (enabled) R.string.guest_mode_on else R.string.guest_mode_off))
+    if (enabled) {
+      val message = if (account.state.value.interactionUid != null) R.string.guest_mode_on_with_account else R.string.guest_mode_on
+      showMessage(appContext.getString(message))
+    }
   }
   internal val follows get() = legacyServices?.follows?.takeIf { supports(PlatformFeature.LEGACY_INTERACTIONS) }
   internal val engagement get() = legacyServices?.engagement?.takeIf { supports(PlatformFeature.LEGACY_INTERACTIONS) }
@@ -603,7 +606,7 @@ class ViriViriAppState internal constructor(
             .collect { (identity, account, context) ->
               legacy.engagement.bind(identity?.videoId,
                   if (context.identity == identity) context.details else VideoContextDetails(), account)
-              legacy.follows.bind(account.account?.uid, account.sessionRevision)
+              legacy.follows.bind(account.interactionUid, account.sessionRevision, account.guestMode)
             }
       }
       scope.launch {
@@ -1366,21 +1369,21 @@ class ViriViriAppState internal constructor(
 
   internal suspend fun deleteCloudWatchHistory(uid: Long, revision: Long, key: String) {
     val legacy = requireNotNull(legacyServices)
-    val session = legacy.account.engagementSession()?.takeIf { it.uid == uid && it.revision == revision }
+    val session = legacy.account.historySession()?.takeIf { it.uid == uid && it.revision == revision }
         ?: throw PlaybackProviderException("登录已变化")
     legacy.deleteWatchHistory(key, session)
   }
 
   internal suspend fun clearCloudWatchHistory(uid: Long, revision: Long) {
     val legacy = requireNotNull(legacyServices)
-    val session = legacy.account.engagementSession()?.takeIf { it.uid == uid && it.revision == revision }
+    val session = legacy.account.historySession()?.takeIf { it.uid == uid && it.revision == revision }
         ?: throw EngagementFailure("登录已变化")
     legacy.clearWatchHistory(session)
   }
 
   internal suspend fun loadCloudWatchHistory(uid: Long, revision: Long, cursor: WatchCursor?): WatchPage {
     val legacy = requireNotNull(legacyServices)
-    val session = legacy.account.engagementSession()?.takeIf { it.uid == uid && it.revision == revision }
+    val session = legacy.account.historySession()?.takeIf { it.uid == uid && it.revision == revision }
         ?: throw PlaybackProviderException("登录已变化")
     return withContext(Dispatchers.IO) { legacy.loadWatchHistory(session, cursor) }
   }
@@ -1489,7 +1492,7 @@ class ViriViriAppState internal constructor(
     val context = mutableVideoContext.value
     val selected = mutableState.value.selected?.identity ?: return
     if (engagement == null || selected.videoId != id.videoId || context.identity != selected ||
-        !context.detailsLoaded || account.account?.uid != id.uid || account.sessionRevision != id.revision) return
+        !context.detailsLoaded || account.interactionUid != id.uid || account.sessionRevision != id.revision) return
     val likeDelta = (if (after.liked) 1 else 0) - (if (before.liked) 1 else 0)
     val coinDelta = after.coins - before.coins
     fun Long.adjust(delta: Int) = if (delta > 0 && this > Long.MAX_VALUE - delta) Long.MAX_VALUE else (this + delta).coerceAtLeast(0)

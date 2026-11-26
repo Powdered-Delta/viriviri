@@ -4,7 +4,7 @@
 
 ## Current implementation
 
-The account icon opens the profile in both hosts. The anonymous-mode toggle is next to History, and the profile stays available in guest mode. An explicit sign-in action opens `AccountScreen`. SMS (+86 mainland numbers) and phone/email password login use `AppInputField` and the in-app keyboard. Next focuses the second field. Done submits the form. Each field offers a system-keyboard action. Password fields stay masked and disable prediction.
+The account icon opens the profile in both hosts. The incognito toggle is next to History. When enabled, My uses the transparent Akarin bun and the personal account profile is hidden. An explicit sign-in action opens `AccountScreen`. SMS (+86 mainland numbers) and phone/email password login use `AppInputField` and the in-app keyboard. Next focuses the second field. Done submits the form. Each field offers a system-keyboard action. Password fields stay masked and disable prediction.
 
 The App protocol references the [PiliPlus source at the reviewed revision](https://github.com/bggRGjQaUbCoE/PiliPlus/tree/b2d6a5befb6dd292b9f7ad98794f3620f6dfb818).
 
@@ -65,6 +65,15 @@ requests do not follow redirects. The Media3 CDN data-source factory has no
 account cookies. Login refreshes recommendations; it does not report watch history
 or send playback heartbeats. Expired sessions prompt re-login; automatic refresh
 tokens and multi-account management are outside this slice.
+
+Incognito browsing, including the default comments list, does not send account
+cookies or record search and watch history. The encrypted session retains the
+verified account UID so startup in incognito need not verify the session online.
+An interaction can use that session only after an explicit action. If Bilibili
+specifically requires sign-in to view comments, a labeled button lets the user
+retry the comment request with the account. Later account-backed pages also
+require a click. Refresh returns to anonymous requests, and risk denials are not
+automatically retried with credentials.
 
 Logout immediately removes the in-memory account, queues durable removal and
 clears website cookies. This is local sign-out, not revocation on other devices.

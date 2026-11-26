@@ -126,11 +126,11 @@ internal fun AccountScreen(appState: ViriViriAppState, palette: CinemaPalette, o
         if (state.guestMode) {
           Text(stringResource(R.string.guest_profile_mode), color = style.text, style = MaterialTheme.typography.h5)
           Text(stringResource(R.string.guest_profile_description), color = style.secondaryText)
-          Button(onClick = appState::openOwnProfile) { Text(stringResource(R.string.guest_profile_return)) }
-        } else if (account != null || state.hasSession || state.restoring) {
+        }
+        if (account != null || state.hasSession || state.restoring) {
           Text(account?.name ?: stringResource(R.string.account_saved_session), color = style.text, style = MaterialTheme.typography.h5)
           account?.let { Text(if (it.vip) stringResource(R.string.account_vip_uid, it.uid) else "UID ${it.uid}", color = style.secondaryText) }
-          TextButton(onClick = controller::restore, enabled = !state.busy && !state.restoring) {
+          TextButton(onClick = controller::verifySavedAccount, enabled = !state.busy && !state.restoring) {
             Text(if (state.restoring) stringResource(R.string.account_restoring) else stringResource(R.string.account_refresh), color = style.text)
           }
           if (state.hasSession) {
@@ -209,9 +209,9 @@ internal fun AccountScreen(appState: ViriViriAppState, palette: CinemaPalette, o
             Text(stringResource(R.string.account_official_sign_in), color = style.secondaryText)
           }
         }
-        state.restoreError?.takeUnless { state.guestMode }?.let { error ->
+        state.restoreError?.let { error ->
           Text(stringResource(error), color = style.secondaryText)
-          if (!state.hasSession) TextButton(onClick = controller::restore, enabled = !state.restoring) {
+          if (!state.hasSession) TextButton(onClick = controller::verifySavedAccount, enabled = !state.restoring) {
             Text(stringResource(R.string.account_retry_restore), color = style.text)
           }
         }

@@ -206,7 +206,19 @@ internal fun EngagementScreen(app: ViriViriAppState, palette: CinemaPalette, inl
               Column {
                 if (s.commentsLoading) Text(stringResource(R.string.cockpit_comments_loading), color = style.text)
                 s.commentsError?.let { Text(it, color = style.text) }
-                if (!s.commentsLoading && (s.more || s.commentsError != null)) TextButton(onClick = { action(controller::page) }) { Text(if (s.commentsError != null) stringResource(R.string.comments_retry_page) else stringResource(R.string.list_loading_more), color = style.text) }
+                if (s.commentSignInRequired) Text(stringResource(R.string.guest_mode_comments_limit), color = style.secondaryText)
+                if (!s.commentsLoading) {
+                  if (id?.uid != null && (s.commentSignInRequired || (s.commentAccountPages && (s.more || s.commentsError != null)))) {
+                    TextButton(enabled = active != null && s.busy.isEmpty(), onClick = { action(controller::pageWithAccount) }) {
+                      Text(stringResource(if (s.commentSignInRequired || s.commentsError != null)
+                        R.string.guest_mode_comments_retry else R.string.guest_mode_comments_more), color = style.text)
+                    }
+                  } else if (!s.commentSignInRequired && !s.commentAccountPages && (s.more || s.commentsError != null)) {
+                    TextButton(onClick = { action(controller::page) }) {
+                      Text(stringResource(if (s.commentsError != null) R.string.comments_retry_page else R.string.list_loading_more), color = style.text)
+                    }
+                  }
+                }
                 if (s.comments.size >= 100) Text(stringResource(R.string.comments_window), color = style.secondaryText)
                 if (("comment" in s.unknown || "delete" in s.unknown) && s.unknown.filter { it == "comment" || it == "delete" }.all { it in s.reconciled } && s.commentsLoaded && !s.commentsLoading && s.commentsError == null) {
                   Text(stringResource(R.string.comments_verify_official), color = style.text)
@@ -219,6 +231,7 @@ internal fun EngagementScreen(app: ViriViriAppState, palette: CinemaPalette, inl
       }
       if (s.mode == EngagementMode.COMMENTS) {
         Column(Modifier.fillMaxWidth()) {
+          if (s.guestMode && id?.uid != null) IncognitoInteractionNotice(style)
           if (!composerExpanded) {
             TextButton(enabled = active != null && !s.inputDisabled, modifier = Modifier.fillMaxWidth(),
                 onClick = { action { composerExpanded = true } }) {
@@ -270,18 +283,19 @@ private fun CommentActions(comment: VideoComment, state: EngagementState, active
     style: WorkbenchPanelStyle, onLike: () -> Unit, onReply: () -> Unit, onRetry: () -> Unit) {
   val vote = state.commentVotes[comment.id] ?: CommentVote(comment.likeCount, comment.liked)
   val anonymous = state.identity?.uid == null
+  val reading = state.readingCommentVote == comment.id
   val count = vote.count?.toString() ?: "—"
   val action = stringResource(if (vote.liked == true) R.string.comments_unlike else R.string.comments_like)
   val description = vote.count?.let { stringResource(R.string.comments_like_description, action, it) }
       ?: stringResource(R.string.comments_like_unknown, action)
   Column {
     Row(verticalAlignment = Alignment.CenterVertically) {
-      TextButton(enabled = active && state.busy.isEmpty() && !vote.uncertain &&
-          (anonymous || vote.liked != null), onClick = onLike,
+      TextButton(enabled = active && state.busy.isEmpty() && !vote.uncertain && state.readingCommentVote == null &&
+          (anonymous || vote.liked != null || state.guestMode), onClick = onLike,
           modifier = Modifier.heightIn(min = 48.dp).semantics {
             contentDescription = description
           }) {
-        if (vote.pending) CircularProgressIndicator(Modifier.size(20.dp), color = style.accent, strokeWidth = 2.dp)
+        if (vote.pending || reading) CircularProgressIndicator(Modifier.size(20.dp), color = style.accent, strokeWidth = 2.dp)
         else Icon(if (vote.liked == true) Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp,
             contentDescription = null, tint = if (vote.liked == true) style.highlightText else style.secondaryText,
             modifier = Modifier.size(20.dp))
@@ -290,8 +304,11 @@ private fun CommentActions(comment: VideoComment, state: EngagementState, active
       }
       PanelIconButton(Icons.AutoMirrored.Outlined.Reply, stringResource(R.string.comments_reply_to, comment.name), style,
           enabled = active && !state.inputDisabled, onClick = onReply)
-      if (!anonymous && vote.liked == null && !vote.uncertain) Text(stringResource(R.string.comments_vote_unavailable), color = style.secondaryText,
-          style = MaterialTheme.typography.caption)
+      if (!anonymous && vote.liked == null && !vote.uncertain &&
+          (!state.guestMode || state.unavailableCommentVote == comment.id)) {
+        Text(stringResource(R.string.comments_vote_unavailable), color = style.secondaryText,
+            style = MaterialTheme.typography.caption)
+      }
     }
     vote.message?.let { Text(it, color = style.secondaryText, style = MaterialTheme.typography.caption) }
     if (vote.uncertain) TextButton(enabled = active && state.busy.isEmpty() && !vote.reading, onClick = onRetry) {

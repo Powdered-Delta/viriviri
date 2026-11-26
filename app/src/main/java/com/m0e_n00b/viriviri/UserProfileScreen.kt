@@ -50,6 +50,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -84,12 +85,16 @@ private fun avatarImage(app: ViriViriAppState, normalizedUrl: String?, retryAtte
 
 @Composable
 internal fun AccountAvatarButton(app: ViriViriAppState, tint: Color, onClick: () -> Unit) {
-  val account = app.accountController?.state?.collectAsState()?.value?.account
+  val accountState = app.accountController?.state?.collectAsState()?.value
+  val incognito = accountState?.guestMode == true
+  val account = accountState?.account
   val image = avatarImage(app, normalizedThumbnailUrl(account?.avatarUrl))
-  val profileLabel = stringResource(R.string.profile_my_home)
+  val profileLabel = stringResource(if (incognito) R.string.guest_profile_my_home else R.string.profile_my_home)
   com.m0e_n00b.spatialworkbench.compose.WorkbenchIconHint(profileLabel) {
     IconButton(onClick = onClick, modifier = Modifier.size(48.dp).semantics { contentDescription = profileLabel }) {
-      if (account != null && image is ThumbnailState.Ready) {
+      if (incognito) {
+        Image(painterResource(R.drawable.ic_akarin_bun), null, Modifier.size(30.dp))
+      } else if (account != null && image is ThumbnailState.Ready) {
         Image(image.bitmap.asImageBitmap(), null,
             Modifier.size(30.dp).clip(CircleShape).border(1.dp, tint.copy(alpha = 0.85f), CircleShape),
             contentScale = ContentScale.Crop)
@@ -294,7 +299,7 @@ internal fun UserProfileScreen(appState: ViriViriAppState, palette: CinemaPalett
                   ownerAccount.experience?.let { stringResource(R.string.profile_exp, it) + (ownerAccount.nextLevelExperience?.let { next -> " / $next" } ?: "") })
               if (privateStats.isNotEmpty()) Text(privateStats.joinToString(" · "), color = style.text)
             }
-            if (legacyUid != null && ownerAccount == null) FollowButton(appState, legacyUid, palette) {
+            if (legacyUid != null && ownerAccount == null) FollowButton(appState, legacyUid, palette, showIncognitoNotice = true) {
               val current = appState.state.value
               current.profileOpen && !current.accountOpen && !current.engagementOpen &&
                   appState.userProfiles.state.value.identity == identity && appState.userProfiles.state.value.creator == state.creator

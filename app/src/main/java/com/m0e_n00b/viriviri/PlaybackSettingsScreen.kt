@@ -67,6 +67,9 @@ internal fun GuestProfileScreen(app: ViriViriAppState, onOpenHistory: (() -> Uni
     if (account.guestMode) {
       Text(stringResource(R.string.guest_profile_mode), color = style.text)
       Text(stringResource(R.string.guest_profile_description), color = style.secondaryText)
+      if (account.interactionUid == null && !account.restoring) TextButton(onClick = app::openAccountWorkspace) {
+        Text(stringResource(if (account.hasSession) R.string.account_saved_session else R.string.guest_profile_sign_in))
+      }
     } else if (restoredUid != null) {
       Text(account.account?.name.orEmpty(), color = style.text)
     } else {

@@ -18,7 +18,8 @@ import com.m0e_n00b.spatialworkbench.core.CinemaPalette
 
 /** Profile action only. Caller provides a live UID/route predicate for final protocol admission. */
 @Composable
-internal fun FollowButton(app: ViriViriAppState, uid: Long, palette: CinemaPalette, admitted: () -> Boolean) {
+internal fun FollowButton(app: ViriViriAppState, uid: Long, palette: CinemaPalette,
+    showIncognitoNotice: Boolean = false, admitted: () -> Boolean) {
   if (!app.supports(PlatformFeature.LEGACY_INTERACTIONS)) return
   val accountController = app.accountController ?: return
   val follows = app.follows ?: return
@@ -26,7 +27,7 @@ internal fun FollowButton(app: ViriViriAppState, uid: Long, palette: CinemaPalet
   val states by follows.states.collectAsState()
   val lifecycle = LocalLifecycleOwner.current.lifecycle
   val style = LocalWorkbenchTheme.current.panelFor(palette)
-  val actor = account.account?.uid
+  val actor = account.interactionUid
   if (uid <= 0 || actor == uid) return
   if (!admitted()) return
   val key = actor?.let { FollowKey(uid, it, account.sessionRevision) }
@@ -34,11 +35,11 @@ internal fun FollowButton(app: ViriViriAppState, uid: Long, palette: CinemaPalet
   androidx.compose.runtime.key(key) {
     var confirm by remember { mutableStateOf(false) }
     var retryGeneration by remember { mutableIntStateOf(0) }
-    DisposableEffect(key, retryGeneration, lifecycle) {
+    DisposableEffect(key, retryGeneration, lifecycle, account.guestMode) {
       var release: (() -> Unit)? = null
       fun sync() {
         if (key != null && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
-          if (release == null) release = follows.acquire(key)
+          if (release == null) release = follows.acquire(key, account.guestMode)
         } else { release?.invoke(); release = null }
       }
       val observer = LifecycleEventObserver { _, _ -> sync() }
@@ -47,9 +48,12 @@ internal fun FollowButton(app: ViriViriAppState, uid: Long, palette: CinemaPalet
     }
     val value = states[key]
     fun active(minimumState: Lifecycle.State) = liveAdmission() && lifecycle.currentState.isAtLeast(minimumState)
-    val canRetry = key != null && value?.loading != true && value?.busy != true && value?.needsRead != false
+    val needsRetry = if (account.guestMode) value?.error != null || value?.uncertain == true else value?.needsRead != false
+    val canRetry = key != null && value?.loading != true && value?.busy != true && needsRetry
     Column {
+      if (showIncognitoNotice && account.guestMode && actor != null) IncognitoInteractionNotice(style)
       val status = when {
+        actor == null && account.restoring -> stringResource(R.string.account_restoring)
         value?.busy == true -> stringResource(R.string.follow_submitting)
         value?.loading == true -> stringResource(R.string.follow_loading)
         value?.attribute == 128 && !canRetry -> stringResource(R.string.follow_blocked)
@@ -60,7 +64,7 @@ internal fun FollowButton(app: ViriViriAppState, uid: Long, palette: CinemaPalet
       } else {
         Button(onClick = {
           if (canRetry) {
-            if (active(Lifecycle.State.STARTED) && !follows.retryRead(key)) retryGeneration++
+            if (active(Lifecycle.State.RESUMED) && !follows.retryRead(key) { active(Lifecycle.State.RESUMED) }) retryGeneration++
           } else if (active(Lifecycle.State.RESUMED)) {
             if (actor == null) app.openAccountWorkspace()
             else if (value?.following == true) confirm = true

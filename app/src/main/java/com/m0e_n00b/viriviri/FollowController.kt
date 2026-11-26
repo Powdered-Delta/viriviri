@@ -23,6 +23,7 @@ internal class FollowController(
   val states = mutable.asStateFlow()
   @Volatile private var actor: Long? = null
   @Volatile private var revision = -1L
+  private var guestMode = false
   private val refs = java.util.concurrent.ConcurrentHashMap<FollowKey, Int>()
   private val jobs = mutableMapOf<FollowKey, Job>()
   private val tokens = mutableMapOf<FollowKey, Long>()
@@ -39,13 +40,13 @@ internal class FollowController(
     mutable.value = values.filterKeys { it !in evict }
     evict.forEach { jobs.remove(it)?.cancel(); tokens.remove(it) }
   }
-  fun bind(uid: Long?, sessionRevision: Long) {
-    if (actor == uid && revision == sessionRevision) return
-    actor = uid; revision = sessionRevision
+  fun bind(uid: Long?, sessionRevision: Long, guestMode: Boolean = false) {
+    if (actor == uid && revision == sessionRevision && this.guestMode == guestMode) return
+    actor = uid; revision = sessionRevision; this.guestMode = guestMode
     jobs.values.forEach { it.cancel() }; jobs.clear(); tokens.clear(); refs.clear(); mutable.value = emptyMap()
   }
-  fun acquire(key: FollowKey): () -> Unit {
-    session()?.takeIf { it.uid == key.actor && it.revision == key.revision }?.let { bind(it.uid, it.revision) }
+  fun acquire(key: FollowKey, guestMode: Boolean = false): () -> Unit {
+    session()?.takeIf { it.uid == key.actor && it.revision == key.revision }?.let { bind(it.uid, it.revision, guestMode) }
     if (!current(key) || key.target == key.actor || key.target <= 0) return {}
     refs[key] = (refs[key] ?: 0) + 1
     if (mutable.value[key] == null) publish(key, FollowState(
@@ -60,17 +61,20 @@ internal class FollowController(
       } else refs[key] = count - 1
     }
   }
-  fun retryRead(key: FollowKey): Boolean {
+  fun retryRead(key: FollowKey, admitted: (() -> Boolean)? = null): Boolean {
     if (!current(key) || !refs.containsKey(key)) return false
-    if (mutable.value[key]?.needsRead != false) refresh(key, manualRetry = true)
+    if (mutable.value[key]?.needsRead != false) refresh(key, manualRetry = true, admitted = admitted)
     return true
   }
 
-  private fun refresh(key: FollowKey, manualRetry: Boolean = false) {
+  private fun refresh(key: FollowKey, manualRetry: Boolean = false, admitted: (() -> Boolean)? = null,
+      afterRead: (() -> Unit)? = null) {
+    if (guestMode && admitted == null) return
+    val readAllowed = { current(key) && refs.containsKey(key) && admitted?.invoke() != false }
     if (!current(key) || !refs.containsKey(key) || pending == ledger(key)) return
     val state = mutable.value[key] ?: FollowState()
     if (state.loading || state.busy) return
-    val auth = session()?.takeIf { it.uid == key.actor && it.revision == key.revision }
+    val auth = session()?.takeIf { it.uid == key.actor && it.revision == key.revision }?.forAction(readAllowed)
     if (auth == null) {
       publish(key, state.copy(error = "关注状态暂不可用，请重试"))
       return
@@ -84,19 +88,22 @@ internal class FollowController(
       suspend fun finishRetryWindow() {
         if (manualRetry) delay((750L - started.elapsedNow().inWholeMilliseconds).coerceAtLeast(0L))
       }
-      suspend fun read(): Int = withTimeoutOrNull(8_000L) { readRelation(key.target, auth) }
-          ?: throw EngagementFailure("读取关注状态超时，请重试", retryableRead = true)
+      suspend fun read(): Int {
+        auth.requireCurrent()
+        return withTimeoutOrNull(8_000L) { readRelation(key.target, auth) }
+            ?: throw EngagementFailure("读取关注状态超时，请重试", retryableRead = true)
+      }
       try {
         val attribute = try {
           read()
         } catch (failure: EngagementFailure) {
           if (!failure.retryableRead) throw failure
           delay(400L)
-          if (!current(key) || tokens[key] != token || !refs.containsKey(key)) return@launch
+          if (!readAllowed() || tokens[key] != token) return@launch
           read()
         }
         finishRetryWindow()
-        if (!current(key) || tokens[key] != token || !refs.containsKey(key)) return@launch
+        if (!readAllowed() || tokens[key] != token) return@launch
         val desired = expected[ledger(key)]
         val following = attribute in setOf(1, 2, 6)
         if (desired != null && desired != following) {
@@ -105,19 +112,27 @@ internal class FollowController(
         } else {
           expected.remove(ledger(key))
           publish(key, FollowState(attribute = attribute, message = mutable.value[key]?.message))
+          afterRead?.invoke()
         }
       } catch (e: CancellationException) { throw e }
       catch (e: Exception) {
         finishRetryWindow()
-        if (current(key) && tokens[key] == token && refs.containsKey(key)) publish(key, (mutable.value[key] ?: FollowState()).copy(
+        if (readAllowed() && tokens[key] == token) publish(key, (mutable.value[key] ?: FollowState()).copy(
             loading = false, error = (e as? EngagementFailure)?.readable ?: "关注状态读取失败，请重试"))
+      } finally {
+        if (current(key) && tokens[key] == token && refs.containsKey(key))
+          mutable.value[key]?.takeIf { it.loading }?.let { publish(key, it.copy(loading = false)) }
       }
     }
   }
   fun change(key: FollowKey, on: Boolean, admitted: () -> Boolean) {
     val before = mutable.value[key] ?: return
-    if (!current(key) || !refs.containsKey(key) || !admitted() || before.attribute == null || before.attribute == 128 ||
+    if (!current(key) || !refs.containsKey(key) || !admitted() || before.attribute == 128 ||
         before.busy || before.loading || before.error != null || before.uncertain || before.following == on) return
+    if (before.attribute == null) {
+      if (guestMode && on) refresh(key, admitted = admitted, afterRead = { change(key, on, admitted) })
+      return
+    }
     if (pending != null || expected.size >= 32) {
       publish(key, before.copy(error = "另一项关注操作尚未完成，请稍后重试读取")); return
     }
@@ -146,7 +161,10 @@ internal class FollowController(
         // A stale completion may only trigger a fresh current-session GET, never publish old UI data.
         refs.keys.filter { it.actor == key.actor && it.target == key.target }.toList().forEach { fresh ->
           mutable.value[fresh]?.let { publish(fresh, it.copy(busy = false)) }
-          if (synchronize) refresh(fresh)
+          if (synchronize) {
+            if (!guestMode) refresh(fresh)
+            else if (fresh == key && admitted()) refresh(key, admitted = admitted)
+          }
         }
       }
     }

@@ -651,6 +651,6 @@
   <string name="browse_related_failed">Could not load related videos</string>
   <string name="playback_source_timeout">Loading the video source timed out. Try again.</string>
   <string name="playback_source_failed">Could not play this video</string>
-  <string name="guest_mode_on">Guest mode enabled</string>
-  <string name="guest_mode_off">Guest mode disabled</string>
+  <string name="guest_mode_on">Incognito on: browse anonymously without saving search or watch history</string>
+  <string name="guest_mode_on_with_account">Incognito on: browse anonymously without saving history. Interactions use your signed-in account.</string>
 </resources>

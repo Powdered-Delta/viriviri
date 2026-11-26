@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.asStateFlow
 internal enum class LoginPurpose { SMS, PASSWORD, RISK_SMS }
 internal data class AccountUiState(
     val account: BilibiliAccount? = null,
+    val savedInteractionUid: Long? = null,
     val sessionRevision: Long = 0,
     val busy: Boolean = false,
     val captcha: LoginCaptcha? = null,
@@ -24,7 +25,9 @@ internal data class AccountUiState(
     val restoring: Boolean = false,
     @androidx.annotation.StringRes val restoreError: Int? = null,
     val riskPhone: String? = null,
-)
+) {
+  val interactionUid: Long? get() = if (guestMode) savedInteractionUid else account?.uid
+}
 
 /** One process-wide account owner. Jobs use isolated cookies until /nav confirms success. */
 internal class BilibiliAccountController(context: Context, private val onSessionChanged: () -> Unit) {
@@ -62,21 +65,29 @@ internal class BilibiliAccountController(context: Context, private val onSession
 
   fun setGuestMode(enabled: Boolean): Boolean {
     if (state.value.guestMode == enabled || state.value.busy) return false
+    val needsRestore = if (enabled) state.value.restoring && !state.value.hasSession else verifiedAccount == null
+    if (enabled && state.value.restoring) cancelRestore()
     ++sessionRevision
     mutableState.value = state.value.copy(
         guestMode = enabled, account = verifiedAccount.takeUnless { enabled }, sessionRevision = sessionRevision,
     )
     preferences.edit().putBoolean("guest", enabled).apply()
-    if (!enabled && verifiedAccount == null) restore()
+    if (needsRestore) restore()
     onSessionChanged()
     return true
   }
 
-  fun engagementSession(): EngagementSession? {
-    val account = state.value.account ?: return null
-    val revision = sessionRevision
-    return EngagementSession(account.uid, revision, session.copy()) {
-      sessionRevision == revision && state.value.sessionRevision == revision && state.value.account?.uid == account.uid
+  fun engagementSession(): EngagementSession? = captureSession { it.interactionUid }
+  fun historySession(): EngagementSession? = captureSession { if (it.guestMode) null else it.account?.uid }
+
+  private fun captureSession(actor: (AccountUiState) -> Long?): EngagementSession? {
+    val snapshot = state.value
+    val uid = actor(snapshot) ?: return null
+    val revision = snapshot.sessionRevision
+    if (sessionRevision != revision) return null
+    return EngagementSession(uid, revision, session.copy()) {
+      val current = state.value
+      sessionRevision == revision && current.sessionRevision == revision && actor(current) == uid
     }
   }
 
@@ -115,31 +126,39 @@ internal class BilibiliAccountController(context: Context, private val onSession
     mutableState.value = state.value.copy(restoring = false, restoreError = null)
   }
 
-  fun restore() {
+  fun restore() = restore(verifyForInteraction = false)
+  fun verifySavedAccount() = restore(verifyForInteraction = true)
+
+  private fun restore(verifyForInteraction: Boolean) {
     if (restoreJob?.isActive == true || committing) return
     val id = ++restoreGeneration
     mutableState.value = state.value.copy(restoring = true, restoreError = null)
     restoreJob = scope.launch {
       try {
-        val saved = withContext(io) { vault.read() }
+        val stored = withContext(io) { vault.read() }
         if (id != restoreGeneration) return@launch
-        val navUrl = "https://api.bilibili.com/x/web-interface/nav"
-        val exists = saved.value("SESSDATA", navUrl) != null
+        val saved = stored.cookies
+        val exists = saved.value("SESSDATA", BILIBILI_NAV_URL) != null
         if (!exists) {
           if (saved.hasStoredSession()) throw LoginFailure(R.string.account_session_expired, expired = true)
           if (verifiedAccount != null) throw LoginFailure(R.string.account_session_unreadable)
-          mutableState.value = state.value.copy(hasSession = false)
+          mutableState.value = state.value.copy(hasSession = false, savedInteractionUid = null)
           return@launch
         }
         if (verifiedAccount == null) session = saved
-        mutableState.value = state.value.copy(hasSession = true)
-        if (state.value.guestMode) return@launch
+        mutableState.value = state.value.copy(hasSession = true, savedInteractionUid = verifiedAccount?.uid ?: stored.uid)
+        if (state.value.guestMode && !verifyForInteraction) return@launch
+        suspend fun readProfile() = withContext(io) {
+          ensureActive()
+          if (state.value.guestMode && !verifyForInteraction) throw CancellationException()
+          BilibiliLoginApi(saved).account()
+        }
         val profile = try {
-          withContext(io) { BilibiliLoginApi(saved).account() }
+          readProfile()
         } catch (failure: LoginFailure) {
           if (failure.expired) throw failure
           delay(500)
-          withContext(io) { BilibiliLoginApi(saved).account() }
+          readProfile()
         }
         if (id != restoreGeneration) return@launch
         val changed = verifiedAccount?.uid != profile.uid
@@ -147,7 +166,8 @@ internal class BilibiliAccountController(context: Context, private val onSession
         verifiedAccount = profile
         if (changed) ++sessionRevision
         mutableState.value = state.value.copy(
-            account = profile.takeUnless { state.value.guestMode }, sessionRevision = sessionRevision,
+            account = profile.takeUnless { state.value.guestMode }, savedInteractionUid = profile.uid,
+            sessionRevision = sessionRevision,
         )
         if (changed && !state.value.guestMode) onSessionChanged()
       } catch (cancelled: CancellationException) {
@@ -158,9 +178,9 @@ internal class BilibiliAccountController(context: Context, private val onSession
           session = BilibiliCookies()
           verifiedAccount = null
           ++sessionRevision
-          mutableState.value = state.value.copy(account = null, hasSession = false, sessionRevision = sessionRevision,
+          mutableState.value = state.value.copy(account = null, savedInteractionUid = null, hasSession = false, sessionRevision = sessionRevision,
               restoreError = error.messageRes)
-          onSessionChanged()
+          if (!state.value.guestMode) onSessionChanged()
         } else {
           mutableState.value = state.value.copy(restoreError = R.string.account_restore_retry)
         }
@@ -266,7 +286,7 @@ internal class BilibiliAccountController(context: Context, private val onSession
     val cookies = client.cookies.copy()
     cancelRestore()
     try {
-      withContext(NonCancellable + io) { vault.write(cookies) }
+      withContext(NonCancellable + io) { vault.write(StoredBilibiliSession(cookies, account.uid)) }
     } catch (_: Exception) {
       throw LoginFailure(R.string.account_save_failed)
     } finally {
@@ -276,8 +296,10 @@ internal class BilibiliAccountController(context: Context, private val onSession
     verifiedAccount = account
     ++sessionRevision
     attempt = null; smsKey = null; smsPhone = null; risk = null; riskKey = null
-    mutableState.value = AccountUiState(account = account, sessionRevision = sessionRevision, busy = true, hasSession = true, message = R.string.account_signed_in)
-    onSessionChanged()
+    val guestMode = state.value.guestMode
+    mutableState.value = AccountUiState(account = account.takeUnless { guestMode }, savedInteractionUid = account.uid,
+        sessionRevision = sessionRevision, busy = true, hasSession = true, guestMode = guestMode, message = R.string.account_signed_in)
+    if (!guestMode) onSessionChanged()
   }
 
   fun cancelChallenge() {
@@ -336,7 +358,7 @@ internal class BilibiliAccountController(context: Context, private val onSession
       runCatching { CookieManager.getInstance().removeAllCookies(null) }
       mutableState.value = AccountUiState(sessionRevision = sessionRevision, message = R.string.account_signed_out,
           smsWaitSeconds = state.value.smsWaitSeconds, guestMode = state.value.guestMode)
-      onSessionChanged()
+      if (!state.value.guestMode) onSessionChanged()
     }
   }
 }

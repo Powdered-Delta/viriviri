@@ -25,6 +25,7 @@ internal class EngagementFailure(
     val readable: String,
     val commentsClosed: Boolean = false,
     val retryableRead: Boolean = false,
+    val commentSignInRequired: Boolean = false,
 ) : Exception(readable)
 internal class EngagementUnknown : Exception("操作结果未确认")
 internal data class EngagementRelation(val liked: Boolean, val coins: Int, val favorite: Boolean)
@@ -34,11 +35,16 @@ internal data class VideoComment(val id: Long, val root: Long, val uid: Long, va
     val emotes: List<CommentEmote> = emptyList(), val pictures: List<CommentPicture> = emptyList(),
     val likeCount: Long? = null, val liked: Boolean? = null, val parent: Long? = null,
     val previews: List<VideoComment> = emptyList(), val sourcePage: Int = 1)
-internal data class CommentPage(val comments: List<VideoComment>, val more: Boolean, val offset: String = "", val inputDisabled: Boolean = false, val inputHint: String? = null, val root: VideoComment? = null)
+internal data class CommentPage(val comments: List<VideoComment>, val more: Boolean, val offset: String = "",
+    val inputDisabled: Boolean = false, val inputHint: String? = null, val root: VideoComment? = null,
+    val signInRequired: Boolean = false)
 
 /** Cookie-only web protocol. No app access_key, device fingerprint, redirects or POST retry. */
-internal class BilibiliEngagementApi {
+internal class BilibiliEngagementApi(
+    private val openConnection: (URL) -> HttpURLConnection = { it.openConnection() as HttpURLConnection },
+) {
   private val base = "https://api.bilibili.com"
+  private val commentSignInNotice = Regex("登录(?:后)?(?:才?(?:能|可以?)|即可)?查看(?:更多|全部|完整)?评论")
   // JSON coercion must never turn missing/fractional state into success, zero or false.
   private fun JSONObject.integer(name: String, allowString: Boolean = false): Long? {
     val value = opt(name)
@@ -67,7 +73,7 @@ internal class BilibiliEngagementApi {
     val url = base + path + if (write || fields.isEmpty()) "" else "?" + encoded(fields)
     ensureActive()
     val form = if (write) encoded(fields + ("csrf" to (session ?: throw EngagementFailure("请先登录")).csrf(url))) else ""
-    val connection = URL(url).openConnection() as HttpURLConnection
+    val connection = openConnection(URL(url))
     // Cancellation disconnects reads; writes continue to a terminal result and never auto-retry.
     suspendCancellableCoroutine { continuation ->
       continuation.invokeOnCancellation { connection.disconnect() }
@@ -85,7 +91,7 @@ internal class BilibiliEngagementApi {
           connection.setFixedLengthStreamingMode(bytes.size)
           requireNotNull(session).requireCurrent()
           connection.outputStream.use { output -> requireNotNull(session).requireCurrent(); output.write(bytes) }
-        }
+        } else session?.requireCurrent()
         val status = connection.responseCode
         if (status != 200) {
           if (write) throw EngagementUnknown()
@@ -112,7 +118,9 @@ internal class BilibiliEngagementApi {
           -412L, -352L -> "请求受到访问限制，请稍后在官方客户端核对"
           12002L, 12061L -> "评论接口暂不允许此操作，请在官方客户端核对（$code）"
           else -> "操作未成功（$code），请检查账号权限或稍后重试"
-        }, commentsClosed = code == 12002L || code == 12061L)
+        }, commentsClosed = code == 12002L || code == 12061L,
+            commentSignInRequired = code == -101L && session == null &&
+                (path == "/x/v2/reply/main" || path == "/x/v2/reply/reply"))
         if (continuation.isActive) continuation.resume(json)
       } catch (e: Exception) {
         if (continuation.isActive) continuation.resumeWithException(
@@ -175,31 +183,36 @@ internal class BilibiliEngagementApi {
     request("/x/v3/fav/resource/batch-deal", mapOf("resources" to "$aid:2", "add_media_ids" to add.joinToString(","),
         "del_media_ids" to remove.joinToString(",")), session, true)
   }
-  suspend fun comments(aid: Long, page: Int, offset: String, root: Long?, session: EngagementSession?): CommentPage {
+  suspend fun comments(aid: Long, page: Int, offset: String, root: Long?, session: EngagementSession?,
+      cursorPaging: Boolean = session == null): CommentPage {
     val thread = root != null
-    val anonymous = session == null && !thread
+    val usesCursor = cursorPaging && !thread
     val fields = mutableMapOf("oid" to "$aid", "type" to "1", "ps" to "20")
     if (thread) fields.putAll(mapOf("root" to "$root", "pn" to "$page", "sort" to "1"))
-    else if (anonymous) fields.putAll(mapOf("mode" to "3", "pagination_str" to JSONObject().put("offset", offset).toString()))
+    else if (usesCursor) fields.putAll(mapOf("mode" to "3", "pagination_str" to JSONObject().put("offset", offset).toString()))
     else fields.putAll(mapOf("pn" to "$page", "sort" to "1"))
-    val d = request(if (thread) "/x/v2/reply/reply" else if (anonymous) "/x/v2/reply/main" else "/x/v2/reply", fields, session).getJSONObject("data")
+    val d = request(if (thread) "/x/v2/reply/reply" else if (usesCursor) "/x/v2/reply/main" else "/x/v2/reply", fields, session).getJSONObject("data")
     val control = d.optJSONObject("control")
     if (control?.has("input_disable") == true && control.opt("input_disable") !is Boolean)
       throw EngagementFailure("评论输入状态不完整，请刷新")
     val disabled = control?.opt("input_disable") == true
     val cursor = d.optJSONObject("cursor")
     val paging = d.optJSONObject("page")
-    if (disabled && (if (anonymous) cursor == null else paging == null))
+    val signInRequired = session == null && listOfNotNull(d.text("show_text"), control?.text("show_text"))
+        .any(commentSignInNotice::containsMatchIn)
+    if (signInRequired && (if (usesCursor) cursor == null else paging == null))
+      throw EngagementFailure("登录后才能读取评论", commentSignInRequired = true)
+    if (disabled && (if (usesCursor) cursor == null else paging == null))
       throw EngagementFailure("评论区暂不允许输入，请在官方客户端核对", commentsClosed = true)
     val more: Boolean
     val total: Long?
     val nextOffset: String
-    if (anonymous) {
+    if (usesCursor) {
       val cursorData = cursor ?: throw EngagementFailure("评论分页信息缺失，请刷新")
       val ended = cursorData.opt("is_end") as? Boolean ?: throw EngagementFailure("评论分页信息缺失，请刷新")
-      nextOffset = cursorData.optJSONObject("pagination_reply")?.text("next_offset").orEmpty()
-      if (!ended && (nextOffset.isBlank() || nextOffset == offset)) throw EngagementFailure("评论后续游标无效，请重试本页")
-      more = !ended
+      nextOffset = cursorData.optJSONObject("pagination_reply")?.text("next_offset")?.takeUnless { it == offset }.orEmpty()
+      if (!ended && nextOffset.isBlank() && !signInRequired) throw EngagementFailure("评论后续游标无效，请重试本页")
+      more = !ended && nextOffset.isNotBlank()
       total = null
     } else {
       val pageData = paging ?: throw EngagementFailure("评论分页信息缺失，请刷新")
@@ -219,7 +232,7 @@ internal class BilibiliEngagementApi {
     }
     val regular = d.optJSONArray("replies")
     // A real empty/closed response may use replies:null. Missing or malformed data is not an empty page.
-    if (regular == null && !(d.has("replies") && d.isNull("replies") && (total == 0L || (!more && anonymous) || disabled)))
+    if (regular == null && !(d.has("replies") && d.isNull("replies") && (total == 0L || (!more && usesCursor) || disabled || signInRequired)))
       throw EngagementFailure("评论列表不完整，请重试本页")
     val replies = JSONArray()
     fun appendRows(array: JSONArray?) { if (array != null) for (i in 0 until array.length()) replies.put(array.get(i)) }
@@ -232,9 +245,12 @@ internal class BilibiliEngagementApi {
       val row = replies.optJSONObject(i) ?: throw EngagementFailure("评论记录不完整，请重试本页")
       add(parseComment(row, aid, root, page, previews = !thread))
     } }
-    return CommentPage(comments.distinctBy { it.id }, more, nextOffset, disabled,
+    fun publicRow(row: VideoComment): VideoComment =
+        if (session == null) row.copy(liked = null, previews = row.previews.map(::publicRow)) else row
+    return CommentPage(comments.distinctBy { it.id }.map(::publicRow), more, nextOffset, disabled,
         control?.text(if (thread) "child_input_text" else "root_input_text"),
-        if (thread) parseComment(d.getJSONObject("root"), aid, null, 1, previews = false) else null)
+        if (thread) publicRow(parseComment(d.getJSONObject("root"), aid, null, 1, previews = false)) else null,
+        signInRequired)
   }
   private fun parseComment(r: JSONObject, aid: Long, root: Long?, page: Int, previews: Boolean,
       nestedPreview: Boolean = false): VideoComment {

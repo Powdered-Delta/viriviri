@@ -87,14 +87,16 @@ internal fun EngagementEntry(app: ViriViriAppState, palette: CinemaPalette,
     val active = lease?.let(controller::valid) == true
     val idle = active && s.busy.isEmpty()
     val known = s.relation != null && !s.relationLoading && s.relationError == null
+    val canReadLikeOnClick = s.guestMode && s.relation == null && !s.relationLoading && s.relationError == null
     val colors = ButtonDefaults.buttonColors(backgroundColor = style.accent, contentColor = style.accentContent,
         disabledBackgroundColor = style.surfaceStrong, disabledContentColor = style.secondaryText)
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+      if (s.guestMode && id?.uid != null && !ui.engagementOpen) IncognitoInteractionNotice(style)
       Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
         EngagementIcon(if (s.relation?.liked == true) Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp,
             if ("like" in s.unknown) stringResource(R.string.engagement_unconfirmed) else if (s.relation?.liked == true) stringResource(R.string.engagement_liked) else stringResource(R.string.engagement_like),
             s.relation?.liked == true, "like" in s.busy,
-            idle && "like" !in s.unknown && (id?.uid == null || known), style, Modifier.weight(1f)) { act(controller::like) }
+            idle && "like" !in s.unknown && (id?.uid == null || known || canReadLikeOnClick), style, Modifier.weight(1f)) { act(controller::like) }
         EngagementIcon(if ((s.relation?.coins ?: 0) > 0) Icons.Filled.Toll else Icons.Outlined.Toll,
             s.relation?.coins?.takeIf { it > 0 }?.let { stringResource(R.string.engagement_coins_added, it) } ?: stringResource(R.string.engagement_coin),
             (s.relation?.coins ?: 0) > 0, "coin" in s.busy, idle, style, Modifier.weight(1f)) { choose(EngagementMode.COINS) }
@@ -226,6 +228,12 @@ internal fun EngagementEntry(app: ViriViriAppState, palette: CinemaPalette,
       }
     }
   }
+}
+
+@Composable
+internal fun IncognitoInteractionNotice(style: WorkbenchPanelStyle) {
+  Text(stringResource(R.string.guest_mode_interaction_hint), color = style.secondaryText,
+      style = MaterialTheme.typography.caption)
 }
 
 @Composable

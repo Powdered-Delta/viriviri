@@ -98,6 +98,27 @@ internal class BilibiliCookies {
   }
 }
 
+internal class StoredBilibiliSession(val cookies: BilibiliCookies, val uid: Long? = null) {
+  fun encode(): ByteArray = JSONObject().put("uid", requireNotNull(uid))
+      .put("cookies", JSONArray(cookies.encode().toString(Charsets.UTF_8)))
+      .toString().toByteArray(Charsets.UTF_8)
+
+  companion object {
+    fun decode(version: Int, bytes: ByteArray): StoredBilibiliSession = when (version) {
+      1 -> BilibiliCookies.decode(bytes).let { cookies ->
+        StoredBilibiliSession(cookies, cookies.value("DedeUserID", BILIBILI_NAV_URL)?.toLongOrNull()?.takeIf { it > 0 })
+      }
+      2 -> JSONObject(bytes.toString(Charsets.UTF_8)).let { data ->
+        val uid = data.getLong("uid").also { require(it > 0) }
+        StoredBilibiliSession(BilibiliCookies.decode(data.getJSONArray("cookies").toString().toByteArray(Charsets.UTF_8)), uid)
+      }
+      else -> error("Unsupported session format")
+    }
+  }
+}
+
+internal const val BILIBILI_NAV_URL = "https://api.bilibili.com/x/web-interface/nav"
+
 /** Only encrypted bytes are persisted; excluded from Android backups by location. IO thread only. */
 internal class BilibiliSessionVault(context: Context) {
   private val file = AtomicFile(File(context.noBackupFilesDir, "bilibili-session.bin"))
@@ -110,22 +131,22 @@ internal class BilibiliSessionVault(context: Context) {
           .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build())
     }.generateKey()
   }
-  fun read(): BilibiliCookies {
+  fun read(): StoredBilibiliSession {
     val bytes = try {
       file.readFully()
     } catch (error: FileNotFoundException) {
       if (file.baseFile.exists()) throw error
-      return BilibiliCookies()
+      return StoredBilibiliSession(BilibiliCookies())
     }
-    require(bytes.size > 29 && bytes[0] == 1.toByte())
+    require(bytes.size > 29 && bytes[0].toInt() in 1..2)
     val cipher = Cipher.getInstance("AES/GCM/NoPadding")
     cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes.copyOfRange(1, 13)))
-    return BilibiliCookies.decode(cipher.doFinal(bytes.copyOfRange(13, bytes.size)))
+    return StoredBilibiliSession.decode(bytes[0].toInt(), cipher.doFinal(bytes.copyOfRange(13, bytes.size)))
   }
-  fun write(cookies: BilibiliCookies) {
+  fun write(session: StoredBilibiliSession) {
     val cipher = Cipher.getInstance("AES/GCM/NoPadding")
     cipher.init(Cipher.ENCRYPT_MODE, key())
-    val bytes = byteArrayOf(1) + cipher.iv + cipher.doFinal(cookies.encode())
+    val bytes = byteArrayOf(2) + cipher.iv + cipher.doFinal(session.encode())
     val stream = file.startWrite()
     try { stream.write(bytes); file.finishWrite(stream) }
     catch (error: Exception) { file.failWrite(stream); throw error }

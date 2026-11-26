@@ -1,11 +1,15 @@
 <resources>
   <string name="guest_profile_title">我的</string>
-  <string name="guest_profile_mode">游客模式</string>
-  <string name="guest_profile_description">使用匿名请求，暂停保存本机搜索和观看记录。</string>
-  <string name="guest_profile_enable">开启游客模式</string>
-  <string name="guest_profile_disable">退出游客模式</string>
+  <string name="guest_profile_mode">隐身模式</string>
+  <string name="guest_profile_description">匿名浏览，不记录搜索和观看历史。</string>
+  <string name="guest_profile_enable">开启隐身模式</string>
+  <string name="guest_profile_disable">退出隐身模式</string>
   <string name="guest_profile_signed_out">未登录</string>
   <string name="guest_profile_restoring">正在恢复登录状态…</string>
   <string name="guest_profile_sign_in">登录</string>
-  <string name="guest_profile_return">返回我的页面</string>
+  <string name="guest_profile_my_home">我的（隐身模式）</string>
+  <string name="guest_mode_interaction_hint">互动会使用已登录的 B 站账号</string>
+  <string name="guest_mode_comments_limit">游客评论浏览受限</string>
+  <string name="guest_mode_comments_retry">使用已登录账号重试</string>
+  <string name="guest_mode_comments_more">使用已登录账号加载更多</string>
 </resources>

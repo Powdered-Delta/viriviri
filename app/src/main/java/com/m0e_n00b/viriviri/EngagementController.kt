@@ -9,6 +9,7 @@ internal data class EngagementIdentity(val videoId: String, val aid: Long, val u
 internal data class EngagementView(val identity: EngagementIdentity, val lease: Long, val window: Long, val mode: EngagementMode)
 internal data class EngagementState(
     val identity: EngagementIdentity? = null,
+    val guestMode: Boolean = false,
     val mode: EngagementMode = EngagementMode.OVERVIEW,
     val coinLimit: Int? = null,
     val relation: EngagementRelation? = null,
@@ -23,6 +24,10 @@ internal data class EngagementState(
     val commentVotes: Map<Long, CommentVote> = emptyMap(),
     val commentsLoading: Boolean = false,
     val commentsError: String? = null,
+    val commentSignInRequired: Boolean = false,
+    val commentAccountPages: Boolean = false,
+    val readingCommentVote: Long? = null,
+    val unavailableCommentVote: Long? = null,
     val commentsLoaded: Boolean = false,
     val nextPage: Int = 1,
     val offset: String = "",
@@ -55,8 +60,8 @@ internal class EngagementController(private val scope: CoroutineScope,
   private var leaseId = 0L
   @Volatile private var view: EngagementView? = null
   @Volatile private var viewAdmission: () -> Boolean = { false }
-  private var entryView: EngagementView? = null
-  private var entryAdmission: () -> Boolean = { false }
+  @Volatile private var entryView: EngagementView? = null
+  @Volatile private var entryAdmission: () -> Boolean = { false }
   private var folderRequest = 0L
   private var parentComments: EngagementState? = null
   private val commentVotes = CommentVotes()
@@ -113,14 +118,15 @@ internal class EngagementController(private val scope: CoroutineScope,
   fun bind(videoId: String?, details: VideoContextDetails, account: AccountUiState) {
     val aid = details.aid
     val old = state.value.identity
-    if (videoId == old?.videoId && aid == old?.aid && account.account?.uid == old?.uid && account.sessionRevision == old?.revision) {
+    if (videoId == old?.videoId && aid == old?.aid && account.interactionUid == old?.uid &&
+        account.sessionRevision == old?.revision && account.guestMode == state.value.guestMode) {
       if (state.value.coinLimit != details.coinLimit) mutable.value = state.value.copy(coinLimit = details.coinLimit)
       return
     }
     reads.cancel(); reads = SupervisorJob(); view = null; entryView = null; entryAdmission = { false }; parentComments = null; ++generation
-    val identity = if (videoId != null && aid != null) EngagementIdentity(videoId, aid, account.account?.uid, account.sessionRevision, generation) else null
+    val identity = if (videoId != null && aid != null) EngagementIdentity(videoId, aid, account.interactionUid, account.sessionRevision, generation) else null
     commentVotes.bind(identity)
-    mutable.value = EngagementState(identity = identity, coinLimit = details.coinLimit,
+    mutable.value = EngagementState(identity = identity, guestMode = account.guestMode, coinLimit = details.coinLimit,
         mode = if (visible) EngagementMode.COMMENTS else EngagementMode.OVERVIEW)
     if (identity != null) {
       syncLocks(identity)
@@ -147,13 +153,16 @@ internal class EngagementController(private val scope: CoroutineScope,
   fun prepareEntry(value: EngagementView, mode: EngagementMode) {
     if (!valid(value) || pending.isNotEmpty()) return
     if (value.identity.uid == null) { login(); return }
-    if (state.value.relation == null || state.value.relationError != null || state.value.unknown.isNotEmpty()) refreshRelation(value.identity)
-    if (mode == EngagementMode.FAVORITES) loadFolders(value.identity)
+    val admitted = { valid(value) }
+    if (state.value.relation == null || state.value.relationError != null || state.value.unknown.isNotEmpty())
+      refreshRelation(value.identity, admitted)
+    if (mode == EngagementMode.FAVORITES) loadFolders(value.identity, admitted)
   }
   fun refreshEntry(value: EngagementView) {
     if (!valid(value) || pending.isNotEmpty()) return
-    refreshRelation(value.identity)
-    if (state.value.foldersError != null || "favorite" in state.value.unknown) loadFolders(value.identity)
+    val admitted = { valid(value) }
+    refreshRelation(value.identity, admitted)
+    if (state.value.foldersError != null || "favorite" in state.value.unknown) loadFolders(value.identity, admitted)
   }
   fun saveScroll(value: EngagementView, window: Long, position: ListScrollPosition) {
     if (valid(value) && state.value.window == window) mutable.value = state.value.copy(scroll = position)
@@ -173,9 +182,21 @@ internal class EngagementController(private val scope: CoroutineScope,
   fun closeView() {
     visible = false; view = null
     ++commentRequest; commentsJob?.cancel()
-    mutable.value = state.value.copy(commentsLoading = false)
+    val before = state.value
+    val discardAccountPages = before.commentAccountPages || parentComments?.commentAccountPages == true
+    mutable.value = if (discardAccountPages) {
+      parentComments = null
+      before.copy(comments = emptyList(), commentVotes = emptyMap(), commentsLoaded = false, commentsLoading = false,
+          commentAccountPages = false, commentSignInRequired = false, commentsError = null, root = null,
+          replyTarget = null, draft = "", nextPage = 1, offset = "", more = true, inputDisabled = false,
+          inputHint = null, scroll = ListScrollPosition(), window = before.window + 1)
+    } else before.copy(commentsLoading = false)
   }
   private fun capture(id: EngagementIdentity): EngagementSession? = session()?.takeIf { it.uid == id.uid && it.revision == id.revision }
+  private fun readSession(id: EngagementIdentity, admitted: (() -> Boolean)? = null): EngagementSession? {
+    if (!current(id) || (admitted == null && state.value.guestMode) || admitted?.invoke() == false) return null
+    return capture(id)?.let { if (admitted == null) it else it.forAction(admitted) }
+  }
   private fun launchRead(block: suspend CoroutineScope.() -> Unit): Job = scope.launch(reads, block = block)
   private fun readable(e: Exception) = (e as? EngagementFailure)?.readable ?: "数据加载未完成，请重试"
   fun refresh(value: EngagementView) {
@@ -183,18 +204,21 @@ internal class EngagementController(private val scope: CoroutineScope,
     val id = value.identity
     if (state.value.mode == EngagementMode.COMMENTS) loadComments(id, reset = true)
   }
-  private fun refreshRelation(id: EngagementIdentity) {
+  private fun refreshRelation(id: EngagementIdentity, admitted: (() -> Boolean)? = null,
+      afterRead: (() -> Unit)? = null) {
     // A re-entered host may claim while a sent POST still owns this video's result.
-    if (listOf("like", "coin", "favorite").any { key(id, it) in pending }) return
-    val auth = capture(id) ?: return
+    if (listOf("like", "coin", "favorite").any { key(id, it) in pending } ||
+        (state.value.guestMode && state.value.relationLoading)) return
+    val auth = readSession(id, admitted) ?: return
     val request = ++relationRequest
     val canReconcile = pending.isEmpty()
     relationJob?.cancel()
     mutable.value = state.value.copy(relationLoading = true, relationError = null)
     relationJob = launchRead {
+      var acceptedRead = false
       try {
         val result = api.relation(id.aid, id.videoId, auth)
-        if (current(id) && request == relationRequest) {
+        if (current(id) && request == relationRequest && admitted?.invoke() != false) {
           val reconciledLike = canReconcile && pending.isEmpty() && unknown.remove(key(id, "like"))
           val coinKey = key(id, "coin")
           val coinTarget = unknownCoinTargets[coinKey]
@@ -207,22 +231,27 @@ internal class EngagementController(private val scope: CoroutineScope,
               reconciled = if (!uncertainCoin) state.value.reconciled - "coin" else
                 state.value.reconciled + if (canReconcile && pending.isEmpty()) setOf("coin") else emptySet())
           syncLocks(id)
+          acceptedRead = true
         }
       } catch (e: CancellationException) { throw e }
-      catch (e: Exception) { if (current(id) && request == relationRequest) mutable.value = state.value.copy(relationError = readable(e)) }
+      catch (e: Exception) {
+        if (current(id) && request == relationRequest && admitted?.invoke() != false)
+          mutable.value = state.value.copy(relationError = readable(e))
+      }
       finally { if (current(id) && request == relationRequest) mutable.value = state.value.copy(relationLoading = false) }
+      if (acceptedRead && current(id) && admitted?.invoke() != false) afterRead?.invoke()
     }
   }
-  private fun loadFolders(id: EngagementIdentity) {
+  private fun loadFolders(id: EngagementIdentity, admitted: (() -> Boolean)? = null) {
     if (state.value.foldersLoading) return
-    val auth = capture(id) ?: return
+    val auth = readSession(id, admitted) ?: return
     val canReconcile = pending.isEmpty()
     val request = ++folderRequest
     mutable.value = state.value.copy(foldersLoading = true, foldersError = null)
     folderJob = launchRead {
       try {
         val result = api.folders(id.aid, auth)
-        if (current(id) && request == folderRequest) {
+        if (current(id) && request == folderRequest && admitted?.invoke() != false) {
           val reconciledFavorite = canReconcile && pending.isEmpty() && unknown.remove(key(id, "favorite"))
           mutable.value = state.value.copy(
               relation = state.value.relation?.copy(favorite = result.any { it.contains }),
@@ -231,7 +260,10 @@ internal class EngagementController(private val scope: CoroutineScope,
           syncLocks(id)
         }
       } catch (e: CancellationException) { throw e }
-      catch (e: Exception) { if (current(id) && request == folderRequest) mutable.value = state.value.copy(foldersError = readable(e)) }
+      catch (e: Exception) {
+        if (current(id) && request == folderRequest && admitted?.invoke() != false)
+          mutable.value = state.value.copy(foldersError = readable(e))
+      }
       finally { if (current(id) && request == folderRequest) mutable.value = state.value.copy(foldersLoading = false) }
     }
   }
@@ -243,31 +275,51 @@ internal class EngagementController(private val scope: CoroutineScope,
   fun page(value: EngagementView) {
     if (valid(value)) loadComments(value.identity)
   }
-  private fun loadComments(id: EngagementIdentity, reset: Boolean = false) {
+  fun pageWithAccount(value: EngagementView) {
+    val before = state.value
+    if (!valid(value) || !before.guestMode || pending.isNotEmpty() ||
+        (!before.commentSignInRequired && !before.commentAccountPages)) return
+    if (value.identity.uid == null) { login(); return }
+    loadComments(value.identity, accountPage = value)
+  }
+  private fun loadComments(id: EngagementIdentity, reset: Boolean = false, accountPage: EngagementView? = null) {
     if (!current(id)) return
     if (reset) {
       ++commentRequest; commentsJob?.cancel()
       mutable.value = state.value.copy(comments = emptyList(), nextPage = 1, offset = "", more = true,
+          commentAccountPages = false, commentSignInRequired = false,
           commentsLoading = false, commentsLoaded = false, scroll = ListScrollPosition(), window = state.value.window + 1)
     }
     val before = state.value
-    if (before.commentsLoading || (!before.more && before.commentsLoaded)) return
-    val auth = capture(id)
-    if (id.uid != null && auth == null) return
+    val signed = accountPage != null
+    if (before.commentsLoading || (!signed && (before.commentSignInRequired || before.commentAccountPages)) ||
+        (!before.more && before.commentsLoaded && !before.commentSignInRequired)) return
+    val auth = when {
+      accountPage != null -> readSession(id) { valid(accountPage) } ?: return
+      !before.guestMode && id.uid != null -> readSession(id) ?: return
+      else -> null
+    }
+    // The explicit retry uses the same endpoint and cursor as the anonymous request.
+    val restart = signed && !before.more && before.root == null && before.offset.isBlank()
+    val page = if (restart) 1 else before.nextPage
     val request = ++commentRequest
+    fun currentPage() = current(id) && request == commentRequest && state.value.window == before.window
+    fun admitted() = accountPage?.let(::valid) != false
     val canReconcile = pending.isEmpty()
     val voteStamp = commentVotes.stamp()
     mutable.value = before.copy(commentsLoading = true, commentsError = null)
     commentsJob = launchRead {
       try {
-        val result = api.comments(id.aid, before.nextPage, before.offset, before.root?.id, auth)
-        if (current(id) && request == commentRequest && state.value.window == before.window) {
-          val resolved = commentVotes.observe(id, listOfNotNull(result.root) + result.comments, voteStamp)
-          resolved.forEach { unknown.remove(commentVoteKey(id, it)) }
+        val result = api.comments(id.aid, page, before.offset, before.root?.id, auth, cursorPaging = before.guestMode || auth == null)
+        if (currentPage() && admitted()) {
+          if (auth != null) commentVotes.observe(id, listOfNotNull(result.root) + result.comments, voteStamp)
+              .forEach { unknown.remove(commentVoteKey(id, it)) }
           val all = (state.value.comments + result.comments).distinctBy { it.id }
           val shifted = all.size > 100
           val rows = all.takeLast(100)
-          mutable.value = state.value.copy(comments = rows, commentsLoaded = true, commentsLoading = false, inputDisabled = result.inputDisabled, inputHint = result.inputHint, nextPage = before.nextPage + 1,
+          mutable.value = state.value.copy(comments = rows, commentsLoaded = true, commentsLoading = false,
+              inputDisabled = result.inputDisabled, inputHint = result.inputHint.takeUnless { before.guestMode && auth == null && id.uid != null },
+              nextPage = page + 1, commentSignInRequired = before.guestMode && result.signInRequired, commentAccountPages = signed,
               offset = result.offset, more = result.more, window = before.window + if (shifted) 1 else 0,
               scroll = if (shifted) ListScrollPosition() else state.value.scroll,
               commentMessage = if (shifted) "已向后移动评论窗口，仅保留最近 100 条；可刷新从头查看。" else state.value.commentMessage,
@@ -275,8 +327,16 @@ internal class EngagementController(private val scope: CoroutineScope,
           publishCommentVotes(id)
         }
       } catch (e: CancellationException) { throw e }
-      catch (e: Exception) { if (current(id) && request == commentRequest && state.value.window == before.window) mutable.value = state.value.copy(commentsError = readable(e), inputDisabled = state.value.inputDisabled || (e as? EngagementFailure)?.commentsClosed == true) }
-      finally { if (current(id) && request == commentRequest && state.value.window == before.window) mutable.value = state.value.copy(commentsLoading = false) }
+      catch (e: Exception) {
+        if (currentPage() && admitted()) {
+          val failure = e as? EngagementFailure
+          val requiresAccount = before.guestMode && !signed && failure?.commentSignInRequired == true
+          mutable.value = state.value.copy(commentsError = if (requiresAccount) null else readable(e),
+              commentSignInRequired = before.commentSignInRequired || requiresAccount,
+              inputDisabled = state.value.inputDisabled || failure?.commentsClosed == true)
+        }
+      }
+      finally { if (currentPage()) mutable.value = state.value.copy(commentsLoading = false) }
     }
   }
   fun thread(value: EngagementView, comment: VideoComment?) {
@@ -287,6 +347,7 @@ internal class EngagementController(private val scope: CoroutineScope,
       // Restore only the parent comment window; account interaction metadata may have changed in the thread.
       mutable.value = state.value.copy(comments = previous.comments, commentsLoaded = previous.commentsLoaded,
           commentsError = previous.commentsError, nextPage = previous.nextPage, offset = previous.offset,
+          commentSignInRequired = previous.commentSignInRequired, commentAccountPages = previous.commentAccountPages,
           more = previous.more, root = previous.root, replyTarget = previous.replyTarget, draft = previous.draft,
           inputDisabled = previous.inputDisabled, inputHint = previous.inputHint, scroll = previous.scroll,
           window = state.value.window + 1, commentsLoading = false)
@@ -388,8 +449,9 @@ internal class EngagementController(private val scope: CoroutineScope,
         state.value.identity?.let(::syncLocks)
         // Start fresh reads only after the write settles and the global pending lock is released.
         if (synchronize && current(id)) {
-          if (action in setOf("like", "coin", "favorite")) refreshRelation(id)
-          if (action == "favorite") loadFolders(id)
+          val admission: (() -> Boolean)? = if (state.value.guestMode) ({ valid(value) }) else null
+          if (action in setOf("like", "coin", "favorite")) refreshRelation(id, admission)
+          if (action == "favorite") loadFolders(id, admission)
           if (action in setOf("comment", "delete")) loadComments(id, reset = true)
         } else if (!current(id)) {
           // Also recover a re-entered identity whose read was deferred while this POST ran.
@@ -423,6 +485,10 @@ internal class EngagementController(private val scope: CoroutineScope,
       return
     }
     val auth = capture(id)?.forAction { valid(value) && displayed(comment) } ?: return
+    if (state.value.guestMode && commentVotes.value(id, comment).liked == null) {
+      readCommentVote(id, comment, admitted = { valid(value) && displayed(comment) }) { likeComment(value, comment) }
+      return
+    }
     if (!commentVotes.begin(id, comment)) return
     val desired = commentVotes.desired(id, comment)
     pending += key
@@ -446,43 +512,76 @@ internal class EngagementController(private val scope: CoroutineScope,
         pending -= key
         state.value.identity?.let { active -> syncLocks(active); publishCommentVotes(active) }
         if (current(id) && visible && state.value.window == value.window && resumePage) loadComments(id)
-        if (uncertain && current(id) && displayed(comment)) readCommentVote(id, comment)
+        if (uncertain && current(id) && displayed(comment)) {
+          val admission: (() -> Boolean)? = if (state.value.guestMode) ({ valid(value) && displayed(comment) }) else null
+          readCommentVote(id, comment, admission)
+        }
       }
     }
   }
   fun retryCommentVote(value: EngagementView, comment: VideoComment) {
-    if (valid(value) && displayed(comment)) readCommentVote(value.identity, comment)
+    if (valid(value) && displayed(comment))
+      readCommentVote(value.identity, comment, admitted = { valid(value) && displayed(comment) })
   }
-  private fun readCommentVote(id: EngagementIdentity, comment: VideoComment) {
-    if (!current(id) || pending.isNotEmpty() || voteReadJob?.isActive == true ||
-        commentVoteKey(id, comment.id) !in unknown) return
-    val auth = capture(id) ?: return
+  private fun readCommentVote(id: EngagementIdentity, comment: VideoComment, admitted: (() -> Boolean)?,
+      onUnliked: (() -> Unit)? = null) {
+    if (pending.isNotEmpty() || voteReadJob?.isActive == true) return
+    val recovering = commentVoteKey(id, comment.id) in unknown
+    if (!recovering && onUnliked == null) return
+    val auth = readSession(id, admitted) ?: return
     val stamp = commentVotes.stamp()
-    commentVotes.reading(id, comment, true); publishCommentVotes(id)
+    if (recovering) {
+      commentVotes.reading(id, comment, true)
+      publishCommentVotes(id)
+    } else mutable.value = state.value.copy(readingCommentVote = comment.id, unavailableCommentVote = null, commentMessage = null)
     voteReadJob = launchRead {
+      var unliked = false
       try {
         // Only the known thread endpoint is used. A root is in data.root; a child may
         // be absent from its former page. Absence is never treated as a failed write.
         val page = api.comments(id.aid, if (comment.id == comment.root) 1 else comment.sourcePage,
             "", comment.root, auth)
-        if (current(id)) {
-          val rows = listOfNotNull(page.root) + page.comments
-          val resolved = commentVotes.observe(id, rows, stamp)
+        if (current(id) && admitted?.invoke() != false) {
+          val row = (listOfNotNull(page.root) + page.comments).firstOrNull { it.id == comment.id }
+          val resolved = commentVotes.observe(id, listOfNotNull(row), stamp)
           resolved.forEach { unknown.remove(commentVoteKey(id, it)) }
-          if (comment.id !in resolved) commentVotes.reading(id, comment, false,
+          if (recovering && comment.id !in resolved) commentVotes.reading(id, comment, false,
               "暂未确认目标点赞状态；可重试读取，不会重发点赞")
+          if (!recovering) {
+            unliked = row?.liked == false
+            if (row?.liked == null) mutable.value = state.value.copy(unavailableCommentVote = comment.id)
+          }
         }
       } catch (e: CancellationException) { throw e }
-      catch (e: Exception) { if (current(id)) commentVotes.reading(id, comment, false, readable(e)) }
+      catch (e: Exception) {
+        if (current(id) && admitted?.invoke() != false) {
+          if (recovering) commentVotes.reading(id, comment, false, readable(e))
+          else mutable.value = state.value.copy(commentMessage = readable(e))
+        }
+      }
       finally {
         commentVotes.reading(id, comment, false)
+        if (current(id) && state.value.readingCommentVote == comment.id)
+          mutable.value = state.value.copy(readingCommentVote = null)
         publishCommentVotes(id)
       }
+      if (unliked && current(id) && admitted?.invoke() != false) onUnliked?.invoke()
     }
   }
   fun like(value: EngagementView) {
-    val relation = state.value.relation
-    if (value.identity.uid != null && (relation == null || state.value.relationLoading || state.value.relationError != null)) return
+    if (!valid(value)) return
+    val before = state.value
+    val relation = before.relation
+    if (value.identity.uid != null) {
+      if (before.relationLoading || before.relationError != null || "like" in before.unknown || pending.isNotEmpty()) return
+      if (relation == null) {
+        if (before.guestMode) refreshRelation(value.identity, admitted = { valid(value) }) {
+          // The initial action is "Like", not "toggle" an unobserved account state.
+          if (state.value.relation?.liked == false) like(value)
+        }
+        return
+      }
+    }
     val target = relation?.copy(liked = !relation.liked)
     write(value, "like", optimisticRelation = target, likeTarget = target?.liked) { id, auth ->
       api.like(id.aid, !relation!!.liked, auth)

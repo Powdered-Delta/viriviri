@@ -85,6 +85,21 @@ statistics through ViriViriAppState.applyAcceptedEngagement, only for matching U
   Comment/delete uncertainty retains the existing explicit acknowledgment flow.
   A hot list omission does not prove comment failure; explain official-client check.
 
+### Incognito account boundary
+- Keep browsing identity and interaction identity separate. Incognito withholds
+  account cookies from providers and cloud history even when a saved account is
+  available to interactions. Restore the saved interaction UID offline without
+  publishing a signed-in profile.
+- Never read a signed relation or favorite folder as a side effect of mounting
+  an incognito view. Only an explicit action can admit private preflight or
+  reconciliation reads, with the original view lease and session revision.
+  A first click labeled Like or Follow does not flip an already-positive state.
+- Public comment reads never own the actor's like state. An explicit sign-in
+  restriction on comment reading can expose a labeled account retry for the
+  same cursor. More account-backed pages require another click; refresh starts
+  anonymously. Do not offer this retry for risk denials, network errors, or a
+  normal end of the list.
+
 ## 4. Error / Verification Matrix
 Spatial panels provide lifecycle but not a Back dispatcher. Use HostBackHandler
 only when a dispatcher exists; preserve explicit guarded in-panel return.

@@ -1,11 +1,15 @@
 <resources>
   <string name="guest_profile_title">My profile</string>
-  <string name="guest_profile_mode">Guest mode</string>
-  <string name="guest_profile_description">Requests are anonymous. New searches and views are not saved to local history.</string>
-  <string name="guest_profile_enable">Turn on guest mode</string>
-  <string name="guest_profile_disable">Turn off guest mode</string>
+  <string name="guest_profile_mode">Incognito mode</string>
+  <string name="guest_profile_description">Browse anonymously. Searches and views are not saved to history.</string>
+  <string name="guest_profile_enable">Turn on incognito mode</string>
+  <string name="guest_profile_disable">Turn off incognito mode</string>
   <string name="guest_profile_signed_out">Signed out</string>
   <string name="guest_profile_restoring">Restoring your session…</string>
   <string name="guest_profile_sign_in">Sign in</string>
-  <string name="guest_profile_return">Return to my profile</string>
+  <string name="guest_profile_my_home">My profile (incognito)</string>
+  <string name="guest_mode_interaction_hint">Interactions use your signed-in Bilibili account</string>
+  <string name="guest_mode_comments_limit">Bilibili limits comment browsing for guests</string>
+  <string name="guest_mode_comments_retry">Retry with signed-in account</string>
+  <string name="guest_mode_comments_more">Load more with signed-in account</string>
 </resources>
