@@ -392,7 +392,8 @@ internal fun PancakeViewer(
       } catch (cancellation: CancellationException) {
         throw cancellation
       } catch (failure: Exception) {
-        frameStatus = failure.message ?: context.getString(R.string.frame_capture_failed)
+        frameStatus = (failure as? ImageViewerFailure)?.feedback?.text(context.resources)
+            ?: failure.message ?: context.getString(R.string.frame_capture_failed)
       } finally {
         if (frameOperation === coroutineContext[Job]) frameOperation = null
       }

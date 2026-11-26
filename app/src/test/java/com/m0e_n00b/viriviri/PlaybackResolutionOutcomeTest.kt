@@ -22,13 +22,16 @@ class PlaybackResolutionOutcomeTest {
             withTimeout(1L) { delay(1_000L) }
           }
         }.exceptionOrNull()!!
-    assertEquals("Video source resolution timed out", playbackResolutionError(error))
+    assertEquals(R.string.playback_source_timeout.toString(), playbackResolutionError(error, Int::toString))
   }
 
   @Test
-  fun otherErrorsKeepMessageOrSafeFallback() {
-    assertEquals("Bilibili unavailable", playbackResolutionError(IllegalStateException("Bilibili unavailable")))
-    assertEquals("Unable to play this video", playbackResolutionError(IllegalStateException()))
+  fun serverMessagePassesThroughAndLocalDiagnosticUsesTheLocalizedFallback() {
+    val platformMessage = "平台暂不可用"
+    val platformError = PlaybackProviderException(platformMessage, platformMessage = platformMessage)
+    assertEquals(platformMessage, playbackResolutionError(platformError, Int::toString))
+    val diagnostic = IllegalStateException("synthetic parser failure")
+    assertEquals(R.string.playback_source_failed.toString(), playbackResolutionError(diagnostic, Int::toString))
   }
 
   @Test
@@ -51,7 +54,7 @@ class PlaybackResolutionOutcomeTest {
       }
       assertTrue(started.await(2, TimeUnit.SECONDS))
       val result = withTimeout(2_000L) { call.await() }
-      assertEquals("Video source resolution timed out", playbackResolutionError(result.exceptionOrNull()!!))
+      assertEquals(R.string.playback_source_timeout.toString(), playbackResolutionError(result.exceptionOrNull()!!, Int::toString))
       assertFalse(applied)
       assertEquals("The blocked worker is still alive when its UI caller settles", 1L, exited.count)
     } finally {
@@ -106,7 +109,7 @@ class PlaybackResolutionOutcomeTest {
       // not part of the platform contract, but the failure type and readable message must survive.
       assertEquals(failure.javaClass, actual.javaClass)
       assertEquals(failure.message, actual.message)
-      assertEquals("synthetic parser failure", playbackResolutionError(actual))
+      assertEquals(R.string.playback_source_failed.toString(), playbackResolutionError(actual, Int::toString))
     } finally {
       scope.cancel()
     }

@@ -3,30 +3,30 @@ package com.m0e_n00b.viriviri
 import org.json.JSONArray
 import org.json.JSONObject
 
-enum class SearchCategory(val label: String, internal val apiType: String) {
-  ALL("综合", "all"),
-  VIDEO("视频", "video"),
-  ANIME("番剧", "media_bangumi"),
-  FILM("影视", "media_ft"),
-  LIVE("直播", "live_room"),
-  ARTICLE("专栏", "article"),
-  USER("用户", "bili_user");
+enum class SearchCategory(@androidx.annotation.StringRes val labelRes: Int, internal val apiType: String) {
+  ALL(R.string.search_category_all, "all"),
+  VIDEO(R.string.search_category_video, "video"),
+  ANIME(R.string.search_category_anime, "media_bangumi"),
+  FILM(R.string.search_category_film, "media_ft"),
+  LIVE(R.string.search_category_live, "live_room"),
+  ARTICLE(R.string.search_category_article, "article"),
+  USER(R.string.search_category_user, "bili_user");
 
   internal val hasVideoFilters get() = this == ALL || this == VIDEO
 }
 
 internal data class CategoryFilter(val order: Int = 0, val subtype: Int = 0)
 
-internal val SearchCategory.orders: List<String> get() = when (this) {
-  SearchCategory.LIVE -> listOf("全部", "主播", "直播间")
-  SearchCategory.ARTICLE -> listOf("综合排序", "最新发布", "最多点击", "最多喜欢", "最多评论")
-  SearchCategory.USER -> listOf("默认排序", "粉丝数由高到低", "粉丝数由低到高", "等级由高到低", "等级由低到高")
+internal val SearchCategory.orderLabels: List<Int> get() = when (this) {
+  SearchCategory.LIVE -> listOf(R.string.search_category_live_all, R.string.search_category_streamers, R.string.search_category_live_rooms)
+  SearchCategory.ARTICLE -> listOf(R.string.list_sort_comprehensive, R.string.list_sort_latest, R.string.search_sort_clicks, R.string.search_sort_likes, R.string.search_sort_comments)
+  SearchCategory.USER -> listOf(R.string.search_sort_default, R.string.search_sort_followers_desc, R.string.search_sort_followers_asc, R.string.search_sort_level_desc, R.string.search_sort_level_asc)
   else -> emptyList()
 }
 
-internal val SearchCategory.subtypes: List<String> get() = when (this) {
-  SearchCategory.ARTICLE -> listOf("全部分区", "动画", "游戏", "影视", "生活", "兴趣", "轻小说", "科技", "笔记")
-  SearchCategory.USER -> listOf("全部用户", "UP主用户", "普通用户", "认证用户")
+internal val SearchCategory.subtypeLabels: List<Int> get() = when (this) {
+  SearchCategory.ARTICLE -> listOf(R.string.search_facet_all_sections, R.string.search_facet_animation, R.string.search_facet_games, R.string.search_category_film, R.string.search_facet_life, R.string.search_facet_hobbies, R.string.search_facet_light_novels, R.string.search_facet_technology, R.string.search_facet_notes)
+  SearchCategory.USER -> listOf(R.string.search_facet_all_users, R.string.search_facet_creators, R.string.search_facet_regular_users, R.string.search_facet_verified_users)
   else -> emptyList()
 }
 

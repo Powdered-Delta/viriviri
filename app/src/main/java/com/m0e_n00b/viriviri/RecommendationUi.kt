@@ -520,7 +520,7 @@ private fun CenterWorkspaceHeader(
           }
         }
         TextButton(onClick = inputHandle::switchKeyboard) {
-          Text(inputHandle.alternateKeyboardLabel, color = style.secondaryText)
+          Text(stringResource(inputHandle.alternateKeyboardLabelRes), color = style.secondaryText)
         }
         nativeActions?.invoke()
       }

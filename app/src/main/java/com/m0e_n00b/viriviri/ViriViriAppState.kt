@@ -361,6 +361,7 @@ class ViriViriAppState internal constructor(
     internal val danmakuMergeConfig: DanmakuMergeConfig = DanmakuMergeConfig(),
     private val appPreferences: AppPreferences = SharedPreferencesAppPreferences(context),
 ) {
+  private val appContext = context.applicationContext
   private val contentSession = PlatformContentSession(services.platform)
   internal val platformDescriptor get() = contentSession.descriptor
   internal fun supports(feature: PlatformFeature): Boolean = contentSession.supports(feature)
@@ -448,7 +449,7 @@ class ViriViriAppState internal constructor(
       startPlaybackResolution(selected, current.playbackQuality, position, play, newSelection = false)
     }
     openOwnProfile()
-    showMessage(if (enabled) "已切换到游客模式" else "已退出游客模式")
+    showMessage(appContext.getString(if (enabled) R.string.guest_mode_on else R.string.guest_mode_off))
   }
   internal val follows get() = legacyServices?.follows?.takeIf { supports(PlatformFeature.LEGACY_INTERACTIONS) }
   internal val engagement get() = legacyServices?.engagement?.takeIf { supports(PlatformFeature.LEGACY_INTERACTIONS) }
@@ -718,12 +719,13 @@ class ViriViriAppState internal constructor(
               }
               .onFailure { error ->
                 if (searchRequestTracker.isCurrent(requestId)) {
+                  val message = providerError(error, R.string.browse_recommendations_failed)
                   mutableState.value =
                       mutableState.value.copy(
                           isLoading = false,
                           canLoadMore = false,
-                          error = error.message ?: "Unable to load recommendations",
-                          transientMessages = enqueueError(error.message ?: "Unable to load recommendations"),
+                          error = message,
+                          transientMessages = enqueueError(message),
                       )
                 }
               }
@@ -1216,12 +1218,13 @@ class ViriViriAppState internal constructor(
               }
               .onFailure { error ->
                 if (searchRequestTracker.isCurrent(requestId)) {
+                  val message = providerError(error, R.string.browse_search_failed)
                   mutableState.value =
                       mutableState.value.copy(
                           isLoading = false,
                           canLoadMore = false,
-                          error = error.message ?: "Unable to search videos",
-                          transientMessages = enqueueError(error.message ?: "Unable to search videos"),
+                          error = message,
+                          transientMessages = enqueueError(message),
                       )
                 }
               }
@@ -1260,12 +1263,13 @@ class ViriViriAppState internal constructor(
                 )
               }
               .onFailure { error ->
+                val message = providerError(error, R.string.browse_more_failed)
                 mutableState.value =
                     mutableState.value.copy(
                         isLoadingNextPage = false,
-                        paginationError = error.message ?: "Unable to load more videos",
-                        error = error.message ?: "Unable to load more videos",
-                        transientMessages = enqueueError(error.message ?: "Unable to load more videos"),
+                        paginationError = message,
+                        error = message,
+                        transientMessages = enqueueError(message),
                     )
               }
         }
@@ -1521,10 +1525,10 @@ class ViriViriAppState internal constructor(
         }
       } catch (_: CancellationException) {
         if (isCurrent()) mutableVideoContext.value = mutableVideoContext.value.copy(
-            loadingDetails = false, detailsError = "视频详情加载超时，请重试")
+            loadingDetails = false, detailsError = appContext.getString(R.string.browse_details_timeout))
       } catch (error: Exception) {
         if (isCurrent()) mutableVideoContext.value = mutableVideoContext.value.copy(
-            loadingDetails = false, detailsError = error.message ?: "视频详情加载失败")
+            loadingDetails = false, detailsError = providerError(error, R.string.browse_details_failed))
       }
     }
     if (relatedSupported) contextRelatedJob = scope.launch {
@@ -1535,10 +1539,10 @@ class ViriViriAppState internal constructor(
         }
       } catch (_: CancellationException) {
         if (isCurrent()) mutableVideoContext.value = mutableVideoContext.value.copy(
-            loadingRelated = false, relatedError = "相关推荐加载超时，请重试")
+            loadingRelated = false, relatedError = appContext.getString(R.string.browse_related_timeout))
       } catch (error: Exception) {
         if (isCurrent()) mutableVideoContext.value = mutableVideoContext.value.copy(
-            loadingRelated = false, relatedError = error.message ?: "相关推荐加载失败")
+            loadingRelated = false, relatedError = providerError(error, R.string.browse_related_failed))
       }
     }
   }
@@ -1708,7 +1712,7 @@ class ViriViriAppState internal constructor(
             }
           } catch (error: kotlinx.coroutines.TimeoutCancellationException) {
             if (isCurrent()) {
-              val message = playbackResolutionError(error)
+              val message = playbackResolutionError(error, appContext::getString)
               mutableState.value =
                   mutableState.value.copy(
                       isResolvingPlayback = false, isLoadingDanmaku = false,
@@ -1720,7 +1724,7 @@ class ViriViriAppState internal constructor(
             // A newer selection or retry owns the current loading/error state.
           } catch (error: Throwable) {
             if (isCurrent()) {
-              val message = playbackResolutionError(error)
+              val message = playbackResolutionError(error, appContext::getString)
               mutableState.value =
                   mutableState.value.copy(
                       isResolvingPlayback = false, isLoadingDanmaku = false,
@@ -1731,6 +1735,9 @@ class ViriViriAppState internal constructor(
           }
         }
   }
+
+  private fun providerError(error: Throwable, @androidx.annotation.StringRes fallback: Int): String =
+      (error as? PlaybackProviderException)?.platformMessage ?: appContext.getString(fallback)
 
   private fun enqueueError(text: String): TransientMessageState =
       enqueueErrorMessage(mutableState.value.transientMessages, ++transientMessageId, text)

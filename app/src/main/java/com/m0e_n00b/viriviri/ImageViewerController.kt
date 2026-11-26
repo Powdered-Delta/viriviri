@@ -1,5 +1,6 @@
 package com.m0e_n00b.viriviri
 
+import android.content.res.Resources
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -15,12 +16,24 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 
+internal data class ImageViewerFeedback(
+    @androidx.annotation.StringRes val messageRes: Int,
+    val httpCode: Int? = null,
+) {
+  fun text(resources: Resources): String =
+      httpCode?.let { resources.getString(messageRes, it) } ?: resources.getString(messageRes)
+}
+
+internal class ImageViewerFailure(@androidx.annotation.StringRes messageRes: Int, httpCode: Int? = null) : IOException() {
+  val feedback = ImageViewerFeedback(messageRes, httpCode)
+}
+
 internal data class ImageSource(val key: String, val url: String)
 internal data class ViewerImage(val bytes: ByteArray, val bitmap: Bitmap, val mime: String, val extension: String,
-    val width: Int, val height: Int, val animation: ViewerAnimation? = null, val animationNotice: String? = null)
+    val width: Int, val height: Int, val animation: ViewerAnimation? = null, @androidx.annotation.StringRes val animationNoticeRes: Int? = null)
 internal data class ImageViewerState(val token: Long = 0, val source: ImageSource? = null,
-    val image: ViewerImage? = null, val loading: Boolean = false, val error: String? = null,
-    val exporting: Boolean = false, val message: String? = null, val playing: Boolean = true,
+    val image: ViewerImage? = null, val loading: Boolean = false, val error: ImageViewerFeedback? = null,
+    val exporting: Boolean = false, val message: ImageViewerFeedback? = null, val playing: Boolean = true,
     val activeHost: Long? = null)
 internal data class ImageViewerLease(val token: Long, val host: Long)
 
@@ -120,7 +133,7 @@ internal class ImageViewerController(
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (failure: Exception) {
           if (state.value.token == token) mutable.value = state.value.copy(loading = false,
-              error = failure.message?.take(120) ?: "图片加载失败")
+              error = (failure as? ImageViewerFailure)?.feedback ?: ImageViewerFeedback(R.string.image_load_failed))
         } finally { decoded?.animation?.dispose() }
       }
     }
@@ -136,19 +149,19 @@ internal class ImageViewerController(
         if (share == null) {
           exports.withPermit { runInterruptible(Dispatchers.IO) { saveViewerImage(context, image) } }
           ensureActive()
-          if (state.value.token == value.token) mutable.value = state.value.copy(message = "已保存到 Pictures/ViriViri")
+          if (state.value.token == value.token) mutable.value = state.value.copy(message = ImageViewerFeedback(R.string.image_saved))
         } else {
           val intent = exports.withPermit { runInterruptible(Dispatchers.IO) { viewerShareIntent(context, image) } }
           ensureActive()
           // Launch only from the original, still RESUMED host; never resolve a new Activity here.
           if (valid(value)) {
             val launched = share(intent)
-            mutable.value = state.value.copy(message = if (launched) "已打开系统分享；完成与否以接收应用为准" else "无法打开图片分享，请确认系统有可接收图片的应用")
+            mutable.value = state.value.copy(message = if (launched) ImageViewerFeedback(R.string.image_share_opened) else ImageViewerFeedback(R.string.image_share_open_failed))
           }
         }
       } catch (cancelled: CancellationException) { throw cancelled }
       catch (failure: Exception) {
-        if (state.value.token == value.token) mutable.value = state.value.copy(message = failure.message?.take(120) ?: "图片导出失败")
+        if (state.value.token == value.token) mutable.value = state.value.copy(message = (failure as? ImageViewerFailure)?.feedback ?: ImageViewerFeedback(R.string.image_export_failed))
       } finally {
         if (state.value.token == value.token) mutable.value = state.value.copy(exporting = false)
       }
@@ -158,11 +171,11 @@ internal class ImageViewerController(
 
 /** Original-source bytes are bounded independently from thumbnail decoding. */
 private fun loadOriginalImage(raw: String, headers: Map<String, String>): ViewerImage {
-  var url = URL(normalizedThumbnailUrl(raw) ?: throw IOException("无效图片地址"))
+  var url = URL(normalizedThumbnailUrl(raw) ?: throw ImageViewerFailure(R.string.image_invalid_url))
   var bytes: ByteArray? = null
   repeat(6) {
     if (bytes != null) return@repeat
-    if (url.protocol != "https") throw IOException("图片需要 HTTPS 地址")
+    if (url.protocol != "https") throw ImageViewerFailure(R.string.image_https_required)
     if (Thread.currentThread().isInterrupted) throw InterruptedException()
     val connection = url.openConnection() as HttpURLConnection
     try {
@@ -172,11 +185,11 @@ private fun loadOriginalImage(raw: String, headers: Map<String, String>): Viewer
       headers.forEach { (name, value) -> connection.setRequestProperty(name, value) }
       val code = connection.responseCode
       if (code in listOf(301, 302, 303, 307, 308)) {
-        url = URL(url, connection.getHeaderField("Location") ?: throw IOException("图片跳转地址缺失"))
+        url = URL(url, connection.getHeaderField("Location") ?: throw ImageViewerFailure(R.string.image_redirect_missing))
       } else {
-        if (code !in 200..299) throw IOException("图片请求失败（HTTP $code）")
+        if (code !in 200..299) throw ImageViewerFailure(R.string.image_http_failed, code)
         val maximum = 24 * 1024 * 1024
-        if (connection.contentLengthLong > maximum) throw IOException("图片超过 24 MiB，无法打开")
+        if (connection.contentLengthLong > maximum) throw ImageViewerFailure(R.string.image_too_large)
         bytes = connection.inputStream.use { input ->
           val output = ByteArrayOutputStream()
           val buffer = ByteArray(16384)
@@ -184,7 +197,7 @@ private fun loadOriginalImage(raw: String, headers: Map<String, String>): Viewer
             if (Thread.currentThread().isInterrupted) throw InterruptedException()
             val count = input.read(buffer)
             if (count < 0) break
-            if (output.size() + count > maximum) throw IOException("图片超过 24 MiB，无法打开")
+            if (output.size() + count > maximum) throw ImageViewerFailure(R.string.image_too_large)
             output.write(buffer, 0, count)
           }
           output.toByteArray()
@@ -192,23 +205,23 @@ private fun loadOriginalImage(raw: String, headers: Map<String, String>): Viewer
       }
     } finally { connection.disconnect() }
   }
-  val data = bytes ?: throw IOException("图片跳转次数过多")
+  val data = bytes ?: throw ImageViewerFailure(R.string.image_redirect_limit)
   val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
   BitmapFactory.decodeByteArray(data, 0, data.size, bounds)
-  if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw IOException("图片格式无法识别")
-  val mime = bounds.outMimeType ?: throw IOException("图片类型缺失")
+  if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw ImageViewerFailure(R.string.image_bad_format)
+  val mime = bounds.outMimeType ?: throw ImageViewerFailure(R.string.image_missing_type)
   val extension = when (mime) {
     "image/jpeg" -> "jpg"; "image/png" -> "png"; "image/webp" -> "webp"
     "image/gif" -> "gif"; "image/bmp", "image/x-ms-bmp" -> "bmp"
     "image/heif", "image/heic" -> "heic"; "image/avif" -> "avif"
-    else -> throw IOException("暂不支持该图片格式")
+    else -> throw ImageViewerFailure(R.string.image_unsupported_format)
   }
   var sample = 1
   while (bounds.outWidth / sample > 2048 || bounds.outHeight / sample > 2048 ||
       (bounds.outWidth.toLong() / sample) * (bounds.outHeight / sample) > 4_000_000L) sample *= 2
   if (Thread.currentThread().isInterrupted) throw InterruptedException()
   val bitmap = BitmapFactory.decodeByteArray(data, 0, data.size,
-      BitmapFactory.Options().apply { inSampleSize = sample }) ?: throw IOException("图片解码失败")
+      BitmapFactory.Options().apply { inSampleSize = sample }) ?: throw ImageViewerFailure(R.string.image_decode_failed)
   val decoded = decodeViewerAnimation(data, mime, bounds.outWidth, bounds.outHeight, bitmap.width, bitmap.height)
   return ViewerImage(data, bitmap, mime, extension, bounds.outWidth, bounds.outHeight, decoded.first, decoded.second)
 }

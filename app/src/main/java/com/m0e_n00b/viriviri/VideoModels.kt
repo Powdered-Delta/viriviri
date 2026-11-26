@@ -86,6 +86,10 @@ internal data class VideoPageRequest(
 /** A null nextCursor is terminal, including short and empty pages. */
 internal data class VideoPage(val items: List<Recommendation>, val nextCursor: String? = null)
 
-class PlaybackProviderException(message: String, cause: Throwable? = null) : Exception(message, cause)
+class PlaybackProviderException(
+    message: String,
+    cause: Throwable? = null,
+    internal val platformMessage: String? = null,
+) : Exception(message, cause)
 
 internal fun normalizeSearchQuery(query: String): String = query.trim().replace(Regex("\\s+"), " ")

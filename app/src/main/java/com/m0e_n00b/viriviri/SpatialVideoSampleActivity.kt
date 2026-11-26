@@ -7,6 +7,7 @@
 
 package com.m0e_n00b.viriviri
 
+import androidx.compose.ui.res.stringResource
 import java.lang.ref.WeakReference
 import android.Manifest
 import android.animation.Animator
@@ -1706,7 +1707,7 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
                     val captions = ViriViriApplication.appState.playerSession.captions
                     val state by captions.menu.collectAsState()
                     val items = state.items()
-                    ImmersiveOptionMenu(getString(R.string.playback_captions), items.map { it.label },
+                    ImmersiveOptionMenu(androidx.compose.ui.res.stringResource(R.string.playback_captions), items.map { it.label },
                         selected = items.indexOfFirst { it.enabled && it.track == state.selected },
                         disabledIndices = items.indices.filter { !items[it].enabled }.toSet()) { index ->
                       items.getOrNull(index)?.takeIf { it.enabled }?.let { captions.select(it.track) }

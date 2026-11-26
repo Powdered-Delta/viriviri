@@ -1,5 +1,6 @@
 package com.m0e_n00b.viriviri
 
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -32,7 +33,7 @@ internal fun AppInputConsole(
 ) {
   val state by controller.state.collectAsState()
   val preview by controller.readout.collectAsState()
-  val layout = InputKeyboardLayout.forSession(state.session, state.kind, state.actionLabel)
+  val layout = InputKeyboardLayout.forSession(state.session, state.kind, state.actionLabelRes)
   val keys = (layout.numberRows.flatten() + layout.mainRows.flatten() + layout.actionKeys).associateBy { it.id }
   val admission = captureInputAdmission()
   val renderedEpoch = state.epoch
@@ -40,17 +41,18 @@ internal fun AppInputConsole(
     if (admission() && controller.state.value.epoch == renderedEpoch) action(admission)
   }
   fun dispatch(action: InputAction) = admitted { controller.dispatch(action, renderedEpoch, it) }
+  @Composable
   fun item(key: InputKey): SearchKeyItem = SearchKeyItem(
-      key.id, key.label, key.hint, key.widthWeight,
+      key.id, key.labelRes?.let { stringResource(it) } ?: key.label, key.hint, key.widthWeight,
       enabled = !(state.direct && key.id == "language"),
   )
   CinemaInputConsole(
       query = "",
       composition = state.session.display,
       candidates = state.session.candidates.map { SearchCandidateItem(it.id, it.text) },
-      numberRows = layout.numberRows.map { row -> row.map(::item) },
-      keyboardRows = layout.mainRows.map { row -> row.map(::item) },
-      actionKeys = layout.actionKeys.map(::item),
+      numberRows = layout.numberRows.map { row -> row.map { item(it) } },
+      keyboardRows = layout.mainRows.map { row -> row.map { item(it) } },
+      actionKeys = layout.actionKeys.map { item(it) },
       candidateExpanded = state.expanded,
       onQueryChanged = {},
       onSelectCandidate = { dispatch(InputAction.SelectCandidate(it.id)) },
@@ -87,7 +89,7 @@ internal fun AppInputConsole(
             Icon(Icons.Default.Keyboard, contentDescription = null, tint = style.compositionText,
                 modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(4.dp))
-            Text("系统键盘", color = style.compositionText, fontSize = 12.sp)
+            Text(stringResource(R.string.keyboard_system), color = style.compositionText, fontSize = 12.sp)
           }
         }
       },

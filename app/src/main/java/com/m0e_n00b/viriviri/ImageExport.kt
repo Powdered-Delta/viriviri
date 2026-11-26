@@ -8,7 +8,6 @@ import android.os.Environment
 import android.provider.MediaStore
 import androidx.core.content.FileProvider
 import java.io.File
-import java.io.IOException
 import java.io.OutputStream
 import java.util.UUID
 
@@ -24,12 +23,12 @@ internal fun saveViewerImage(context: Context, image: ViewerImage) {
     put(MediaStore.Images.Media.IS_PENDING, 1)
   }
   val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
-      ?: throw IOException("无法创建本地图片，请检查可用存储空间")
+      ?: throw ImageViewerFailure(R.string.image_save_create_failed)
   try {
-    (resolver.openOutputStream(uri) ?: throw IOException("无法写入图片")).use { writeOriginal(it, image.bytes) }
+    (resolver.openOutputStream(uri) ?: throw ImageViewerFailure(R.string.image_save_write_failed)).use { writeOriginal(it, image.bytes) }
     if (Thread.currentThread().isInterrupted) throw InterruptedException()
     if (resolver.update(uri, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null) != 1)
-      throw IOException("图片保存未完成")
+      throw ImageViewerFailure(R.string.image_save_incomplete)
   } catch (failure: Exception) {
     runCatching { resolver.delete(uri, null, null) }
     throw failure
@@ -39,14 +38,14 @@ internal fun saveViewerImage(context: Context, image: ViewerImage) {
 /** Share only a narrow cache path, preserving bytes/MIME and temporary receiver read access. */
 internal fun viewerShareIntent(context: Context, image: ViewerImage): Intent {
   if (Intent(Intent.ACTION_SEND).apply { type = image.mime }.resolveActivity(context.packageManager) == null)
-    throw IOException("没有可接收图片的分享应用，可先保存到本地")
-  val directory = File(context.cacheDir, "shared-images").apply { if (!exists() && !mkdirs()) throw IOException("无法创建图片分享缓存") }
+    throw ImageViewerFailure(R.string.image_share_no_target)
+  val directory = File(context.cacheDir, "shared-images").apply { if (!exists() && !mkdirs()) throw ImageViewerFailure(R.string.image_share_cache_create_failed) }
   val files = directory.listFiles()?.filter { it.isFile }.orEmpty()
   val cutoff = System.currentTimeMillis() - 24 * 60 * 60 * 1000L
   files.filter { it.lastModified() < cutoff }.forEach { it.delete() }
   val retained = directory.listFiles()?.filter { it.isFile }.orEmpty()
   if (retained.size >= 8 || retained.sumOf { it.length() } + image.bytes.size > 64L * 1024 * 1024)
-    throw IOException("图片分享缓存已满，旧文件保留 24 小时供接收应用读取，请稍后重试")
+    throw ImageViewerFailure(R.string.image_share_cache_full)
   val file = File(directory, "viriviri-${UUID.randomUUID()}.${image.extension}")
   try {
     file.outputStream().use { writeOriginal(it, image.bytes) }
@@ -55,10 +54,10 @@ internal fun viewerShareIntent(context: Context, image: ViewerImage): Intent {
     val send = Intent(Intent.ACTION_SEND).apply {
       type = image.mime
       putExtra(Intent.EXTRA_STREAM, uri)
-      clipData = ClipData.newUri(context.contentResolver, "图片", uri)
+      clipData = ClipData.newUri(context.contentResolver, context.getString(R.string.image_viewer_title), uri)
       addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
-    return Intent.createChooser(send, "分享图片").apply { addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+    return Intent.createChooser(send, context.getString(R.string.image_share_chooser)).apply { addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }
   } catch (failure: Exception) { file.delete(); throw failure }
 }
 

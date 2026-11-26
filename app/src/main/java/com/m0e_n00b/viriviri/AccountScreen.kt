@@ -235,7 +235,7 @@ private fun LoginField(
   Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
       Text(label, color = style.secondaryText)
-      TextButton(onClick = handle::switchKeyboard) { Text(handle.alternateKeyboardLabel, color = style.secondaryText) }
+      TextButton(onClick = handle::switchKeyboard) { Text(stringResource(handle.alternateKeyboardLabelRes), color = style.secondaryText) }
     }
     AppInputField(id, value, changed, app.inputController,
         modifier = Modifier.fillMaxWidth().border(1.dp, style.border, MaterialTheme.shapes.small).padding(LocalWorkbenchTheme.current.fieldInset),

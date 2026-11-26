@@ -34,9 +34,9 @@ internal fun ViriViriUiState.appliedDanmakuRequest(): ContentPlaybackRequest? {
   return ContentPlaybackRequest(identity, appliedPlaybackGeneration)
 }
 
-internal fun playbackResolutionError(error: Throwable): String =
+internal fun playbackResolutionError(error: Throwable, text: (Int) -> String): String =
     if (error is kotlinx.coroutines.TimeoutCancellationException) {
-      "Video source resolution timed out"
+      text(R.string.playback_source_timeout)
     } else {
-      error.message ?: "Unable to play this video"
+      (error as? PlaybackProviderException)?.platformMessage ?: text(R.string.playback_source_failed)
     }

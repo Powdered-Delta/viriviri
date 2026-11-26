@@ -1,5 +1,6 @@
 package com.m0e_n00b.viriviri
 
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.selection.selectableGroup
 import com.m0e_n00b.spatialworkbench.compose.WorkbenchSelectionTab
 import android.content.ActivityNotFoundException
@@ -37,7 +38,7 @@ internal fun SearchCategoryTabs(app: ViriViriAppState, selected: SearchCategory,
     visibleSearchCategories.forEach { category ->
       val count = results.counts[category]?.let { if (it > 99) "99+" else it.toString() }
       WorkbenchSelectionTab(
-          label = listOfNotNull(category.label, count).joinToString(" "),
+          label = listOfNotNull(stringResource(category.labelRes), count).joinToString(" "),
           selected = category == selected,
           onClick = { if (category != selected) app.selectSearchCategory(category) },
           style = style,
@@ -55,20 +56,20 @@ internal fun SearchCategoryFilters(
   Column(modifier.padding(4.dp)) {
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-      category.orders.forEachIndexed { index, label ->
-        FilterButton(label, filter.order == index, true, style) {
+      category.orderLabels.forEachIndexed { index, labelRes ->
+        FilterButton(stringResource(labelRes), filter.order == index, true, style) {
           if (filter.order != index) app.selectSearchCategory(category, filter.copy(order = index))
         }
       }
-      if (category.subtypes.isNotEmpty()) {
-        FilterButton("更多筛选", expanded || filter.subtype != 0, true, style, onToggleMore)
+      if (category.subtypeLabels.isNotEmpty()) {
+        FilterButton(stringResource(R.string.list_filter_more), expanded || filter.subtype != 0, true, style, onToggleMore)
       }
     }
-    if (expanded && category.subtypes.isNotEmpty()) {
+    if (expanded && category.subtypeLabels.isNotEmpty()) {
       Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
           horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        category.subtypes.forEachIndexed { index, label ->
-          FilterButton(label, filter.subtype == index, true, style) {
+        category.subtypeLabels.forEachIndexed { index, labelRes ->
+          FilterButton(stringResource(labelRes), filter.subtype == index, true, style) {
             if (filter.subtype != index) app.selectSearchCategory(category, filter.copy(subtype = index))
           }
         }
@@ -88,10 +89,10 @@ internal fun CategorySearchResults(app: ViriViriAppState, style: WorkbenchPanelS
       }
       item {
         when {
-          results.loading -> Text("正在搜索…", color = style.text)
-          results.error -> TextButton(onClick = app::loadMoreCategoryResults) { Text("搜索失败，重试", color = style.text) }
-          results.nextPage != null -> TextButton(onClick = app::loadMoreCategoryResults) { Text("加载更多", color = style.text) }
-          results.items.isEmpty() -> Text("没有找到相关结果", color = style.text)
+          results.loading -> Text(stringResource(R.string.list_searching), color = style.text)
+          results.error -> TextButton(onClick = app::loadMoreCategoryResults) { Text(stringResource(R.string.search_category_retry), color = style.text) }
+          results.nextPage != null -> TextButton(onClick = app::loadMoreCategoryResults) { Text(stringResource(R.string.list_loading_more), color = style.text) }
+          results.items.isEmpty() -> Text(stringResource(R.string.search_category_no_results), color = style.text)
         }
       }
     }
@@ -105,7 +106,7 @@ internal fun CombinedSearchSuggestions(app: ViriViriAppState, style: WorkbenchPa
   Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
       horizontalArrangement = Arrangement.spacedBy(6.dp)) {
     results.items.filter { it.category in visibleSearchCategories }.forEach { item ->
-      FilterButton(item.category.label + " · " + item.title.take(12), false, true, style) {
+      FilterButton(stringResource(item.category.labelRes) + " · " + item.title.take(12), false, true, style) {
         app.selectSearchCategory(item.category)
       }
     }
@@ -143,7 +144,7 @@ private fun CategorySearchRow(app: ViriViriAppState, item: CategorySearchItem, s
       Column(Modifier.weight(1f)) {
         Text(item.title, maxLines = 2, overflow = TextOverflow.Ellipsis, color = style.text)
         item.detail?.let { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis, color = style.secondaryText) }
-        if (linkError) Text("当前无法打开链接", color = style.secondaryText)
+        if (linkError) Text(stringResource(R.string.search_category_link_failed), color = style.secondaryText)
       }
     }
   }

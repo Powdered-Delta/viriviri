@@ -1,5 +1,7 @@
 package com.m0e_n00b.viriviri
 
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalConfiguration
 import kotlinx.coroutines.ensureActive
 import androidx.compose.runtime.key
 import androidx.compose.runtime.Composable
@@ -38,10 +40,8 @@ internal class CaptionTimeline(cues: List<TimedCaption>) {
 }
 
 internal sealed interface CaptionTrack {
-  val label: String
-
-  data class Embedded(override val label: String, val selection: TrackSelectionOverride) : CaptionTrack
-  data class External(override val label: String, val load: () -> CaptionTimeline) : CaptionTrack
+  data class Embedded(val label: String?, val language: String?, val selection: TrackSelectionOverride) : CaptionTrack
+  data class External(val label: String, val load: () -> CaptionTimeline) : CaptionTrack
 }
 
 internal data class CaptionMenuItem(val label: String, val track: CaptionTrack?, val enabled: Boolean = true)
@@ -57,20 +57,31 @@ internal data class CaptionMenuState(
     val trackFailed: Boolean = false,
 ) {
   val tracks: List<CaptionTrack> get() = external + embedded
-  val status: String?
+  @get:androidx.annotation.StringRes
+  private val statusRes: Int?
     get() = when {
-      pending != null -> "正在加载字幕…"
-      trackFailed -> "字幕加载失败，可重新选择"
-      catalog == CaptionCatalog.LOADING -> "正在查询字幕语言…"
-      catalog == CaptionCatalog.FAILED -> "字幕列表加载失败"
-      tracks.isEmpty() && catalog == CaptionCatalog.READY -> "当前视频没有可用字幕"
+      pending != null -> R.string.captions_loading_track
+      trackFailed -> R.string.captions_track_failed
+      catalog == CaptionCatalog.LOADING -> R.string.captions_loading_catalog
+      catalog == CaptionCatalog.FAILED -> R.string.captions_catalog_failed
+      tracks.isEmpty() && catalog == CaptionCatalog.READY -> R.string.captions_unavailable
       else -> null
     }
 
+  @Composable
   fun items(): List<CaptionMenuItem> = buildList {
-    add(CaptionMenuItem("关闭", null))
-    tracks.forEach { add(CaptionMenuItem(it.label, it)) }
-    status?.let { add(CaptionMenuItem(it, null, enabled = false)) }
+    val locale = LocalConfiguration.current.locales[0]
+    add(CaptionMenuItem(stringResource(R.string.common_close), null))
+    tracks.forEach { track ->
+      val label = when (track) {
+        is CaptionTrack.External -> track.label
+        is CaptionTrack.Embedded -> track.label ?: track.language?.let {
+          Locale.forLanguageTag(it).getDisplayName(locale).ifBlank { it }
+        } ?: stringResource(R.string.captions_track_number, track.selection.trackIndices.first() + 1)
+      }
+      add(CaptionMenuItem(label, track))
+    }
+    statusRes?.let { add(CaptionMenuItem(stringResource(it), null, enabled = false)) }
   }
 }
 
@@ -94,10 +105,8 @@ internal class PlaybackCaptions(private val player: Player) {
         val embedded = tracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }.flatMap { group ->
           (0 until group.length).filter { group.isTrackSupported(it) }.map { index ->
             val format = group.getTrackFormat(index)
-            val label = format.label ?: format.language?.takeUnless { it == "und" }?.let {
-              Locale.forLanguageTag(it).getDisplayName(Locale.SIMPLIFIED_CHINESE).ifBlank { it }
-            } ?: "字幕轨 ${index + 1}"
-            CaptionTrack.Embedded(label, TrackSelectionOverride(group.mediaTrackGroup, index))
+            CaptionTrack.Embedded(format.label, format.language?.takeUnless { it == "und" },
+                TrackSelectionOverride(group.mediaTrackGroup, index))
           }
         }
         mutableMenu.value = mutableMenu.value.copy(embedded = embedded)

@@ -2,39 +2,47 @@ package com.m0e_n00b.viriviri
 
 import com.m0e_n00b.spatialworkbench.core.*
 
-data class InputKey(val id: String, val label: String, val hint: String = "", val widthWeight: Float = 1f, val action: InputAction)
+data class InputKey(
+    val id: String,
+    val label: String = "",
+    val hint: String = "",
+    val widthWeight: Float = 1f,
+    val action: InputAction,
+    @androidx.annotation.StringRes val labelRes: Int? = null,
+)
 data class InputKeyboard(val numberRows: List<List<InputKey>>, val mainRows: List<List<InputKey>>, val actionKeys: List<InputKey>)
 
 object InputKeyboardLayout {
   fun forSession(
       session: InputSession,
       kind: InputFieldKind = InputFieldKind.TEXT,
-      actionLabel: String = "完成",
+      @androidx.annotation.StringRes actionLabelRes: Int = R.string.keyboard_done,
   ): InputKeyboard {
-    val enterLabel = when {
-      session.raw.isEmpty() -> actionLabel
-      session.language == InputLanguage.JAPANESE -> "确定假名"
-      else -> "保留拼音"
+    val enterLabelRes = when {
+      session.raw.isEmpty() -> actionLabelRes
+      session.language == InputLanguage.JAPANESE -> R.string.keyboard_commit_kana
+      else -> R.string.keyboard_keep_pinyin
     }
     val actions = listOf(
-        InputKey("backspace", "退格", action = InputAction.Backspace),
-        InputKey("enter", enterLabel, action = InputAction.Enter),
+        InputKey("backspace", action = InputAction.Backspace, labelRes = R.string.keyboard_backspace),
+        InputKey("enter", action = InputAction.Enter, labelRes = enterLabelRes),
         // The console handles visibility directly before dispatching editor actions.
-        InputKey("hide", "收起", action = InputAction.Finish),
+        InputKey("hide", action = InputAction.Finish, labelRes = R.string.search_collapse),
     )
     if (kind == InputFieldKind.NUMBER) {
       return InputKeyboard(emptyList(), listOf("123", "456", "789", "0").map(::digits), actions)
     }
     val symbols = session.layer == InputLayer.SYMBOLS
-    val toggle = InputKey("symbols", if (symbols) "字母" else "符号", action = InputAction.ToggleSymbols)
+    val toggle = InputKey("symbols", action = InputAction.ToggleSymbols,
+        labelRes = if (symbols) R.string.keyboard_letters else R.string.keyboard_symbols)
     val numbers = listOf("789", "456", "123").map(::digits) +
-        listOf(listOf(toggle.copy(id = "operators", label = if (symbols) "数字" else "运算"), digit('0'), symbol('.')))
-    val spaceLabel = when {
-      session.candidates.isNotEmpty() -> "选首项"
-      session.raw.isEmpty() -> "空格"
-      else -> enterLabel
+        listOf(listOf(toggle.copy(id = "operators", labelRes = if (symbols) R.string.keyboard_digits else R.string.keyboard_operators), digit('0'), symbol('.')))
+    val spaceLabelRes = when {
+      session.candidates.isNotEmpty() -> R.string.keyboard_first_candidate
+      session.raw.isEmpty() -> R.string.keyboard_space
+      else -> enterLabelRes
     }
-    val space = InputKey("space", spaceLabel, widthWeight = 4f, action = InputAction.Space)
+    val space = InputKey("space", widthWeight = 4f, action = InputAction.Space, labelRes = spaceLabelRes)
     val main = if (symbols) symbolRows(toggle, space) else letterRows(session, kind, toggle, space)
     return InputKeyboard(numbers, main, actions)
   }
@@ -55,19 +63,19 @@ object InputKeyboardLayout {
       val label = if (session.shift == InputShift.OFF) letter.toString() else letter.uppercase()
       InputKey("letter:$letter", label, action = InputAction.Text(letter.toString()))
     }
-    val language = when (session.language) {
-      InputLanguage.CHINESE -> "中"
-      InputLanguage.JAPANESE -> "日"
-      InputLanguage.ENGLISH -> when (session.shift) {
-        InputShift.OFF -> "eng"
-        InputShift.SHIFTED -> "Eng"
-        InputShift.CAPS_LOCK -> "ENG"
-      }
+    val englishLabel = when (session.shift) {
+      InputShift.OFF -> "eng"
+      InputShift.SHIFTED -> "Eng"
+      InputShift.CAPS_LOCK -> "ENG"
     }
     val first = when (kind) {
       InputFieldKind.EMAIL -> symbol('@')
       InputFieldKind.PASSWORD -> symbol('_')
-      else -> InputKey("language", language, action = InputAction.CycleLanguage)
+      else -> when (session.language) {
+        InputLanguage.CHINESE -> InputKey("language", action = InputAction.CycleLanguage, labelRes = R.string.keyboard_language_zh)
+        InputLanguage.JAPANESE -> InputKey("language", action = InputAction.CycleLanguage, labelRes = R.string.keyboard_language_ja)
+        InputLanguage.ENGLISH -> InputKey("language", englishLabel, action = InputAction.CycleLanguage)
+      }
     }
     val shift = InputKey("shift", if (session.shift == InputShift.CAPS_LOCK) "⇪" else "⇧", action = InputAction.Shift)
     return listOf(

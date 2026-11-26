@@ -30,7 +30,7 @@ data class InputUiState(
     val direct: Boolean = false,
     val kind: InputFieldKind = InputFieldKind.TEXT,
     val epoch: Long = 0,
-    val actionLabel: String = "完成",
+    @androidx.annotation.StringRes val actionLabelRes: Int = R.string.keyboard_done,
     val fieldLabel: String = "",
 )
 
@@ -131,11 +131,11 @@ class AppInputController(
       generation++
       publish(InputUiState(targetId = id, mode = mode, visible = mode == InputMode.INTERNAL,
           direct = options.direct, kind = options.kind, epoch = generation, fieldLabel = options.label,
-          actionLabel = when (imeAction) {
-            ImeAction.Search -> "搜索"
-            ImeAction.Next -> "下一项"
-            ImeAction.None -> if (options.singleLine) "完成" else "换行"
-            else -> "完成"
+          actionLabelRes = when (imeAction) {
+            ImeAction.Search -> R.string.nav_search
+            ImeAction.Next -> R.string.keyboard_next
+            ImeAction.None -> if (options.singleLine) R.string.keyboard_done else R.string.keyboard_newline
+            else -> R.string.keyboard_done
           },
           session = InputSession(language = if (options.direct) InputLanguage.ENGLISH else preferredLanguage,
               sensitive = options.kind == InputFieldKind.PASSWORD,

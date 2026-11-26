@@ -234,7 +234,7 @@ internal fun EngagementScreen(app: ViriViriAppState, palette: CinemaPalette, inl
                   maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
               if (s.replyTarget != null && s.replyTarget != s.root) PanelIconButton(Icons.Filled.Close, stringResource(R.string.comments_cancel_recipient), style,
                   onClick = { action { controller.reply(it, null) } })
-              PanelIconButton(Icons.Filled.Keyboard, handle.alternateKeyboardLabel, style, enabled = active != null,
+              PanelIconButton(Icons.Filled.Keyboard, stringResource(handle.alternateKeyboardLabelRes), style, enabled = active != null,
                   onClick = { action { handle.switchKeyboard() } })
               PanelIconButton(Icons.Filled.ExpandMore, stringResource(R.string.comments_collapse_reply), style,
                   onClick = { handle.dismiss(); composerExpanded = false })

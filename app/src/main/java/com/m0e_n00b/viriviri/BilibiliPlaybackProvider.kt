@@ -678,7 +678,8 @@ class BilibiliPlaybackProvider(
 
   private fun requireSuccess(response: JSONObject) {
     if (readResponseStatus(response) != 0) {
-      throw PlaybackProviderException(response.optString("message", "Bilibili request failed"))
+      val platformMessage = response.optString("message").takeIf { it.isNotBlank() }
+      throw PlaybackProviderException(platformMessage ?: "Bilibili request failed", platformMessage = platformMessage)
     }
   }
 

@@ -142,13 +142,13 @@ class AppInputFieldTest {
       compose.runOnIdle {
         assertEquals("phone", controller.state.value.targetId)
         assertEquals(InputMode.SYSTEM, controller.state.value.mode)
-        assertEquals("下一项", controller.state.value.actionLabel)
+        assertEquals(R.string.keyboard_next, controller.state.value.actionLabelRes)
         code.switchKeyboard()
       }
       compose.runOnIdle {
         assertEquals(InputMode.INTERNAL, controller.state.value.mode)
         assertEquals("验证码", controller.state.value.fieldLabel)
-        assertEquals("完成", controller.state.value.actionLabel)
+        assertEquals(R.string.keyboard_done, controller.state.value.actionLabelRes)
         assertNull(controller.readout.value)
       }
     } finally { compose.runOnIdle { controller.close() } }
@@ -173,7 +173,7 @@ class AppInputFieldTest {
       assertEquals("你好", submitted)
       assertEquals("", controller.state.value.session.raw)
       assertEquals(InputPurpose.SEARCH, controller.state.value.session.purpose)
-      assertEquals("搜索", controller.state.value.actionLabel)
+      assertEquals(R.string.nav_search, controller.state.value.actionLabelRes)
       compose.runOnIdle { assertEquals("你好", controller.readout.value?.value?.text) }
     } finally { compose.runOnIdle { controller.close() } }
   }
@@ -205,7 +205,7 @@ class AppInputFieldTest {
       }
       compose.waitUntil(5000) { next == 1 }
       assertEquals("123", numeric.text)
-      assertEquals("下一项", controller.state.value.actionLabel)
+      assertEquals(R.string.keyboard_next, controller.state.value.actionLabelRes)
       compose.runOnIdle { second.internal() }
       compose.waitForIdle()
       compose.runOnIdle {
@@ -214,7 +214,7 @@ class AppInputFieldTest {
         controller.dispatch(InputAction.Enter)
       }
       compose.waitUntil(5000) { multiline.text == "hello\n" }
-      assertEquals("换行", controller.state.value.actionLabel)
+      assertEquals(R.string.keyboard_newline, controller.state.value.actionLabelRes)
       compose.runOnIdle { controller.dispatch(InputAction.Clear) }
       compose.waitUntil(5000) { multiline.text.isEmpty() }
     } finally { compose.runOnIdle { controller.close() } }

@@ -12,6 +12,7 @@ import java.nio.ByteOrder
 
 /** One controller-owned decoder; a Drawable must never have callbacks in two hosts. Main-thread controls. */
 internal class ViewerAnimation(val drawable: Drawable, val format: String) {
+  val restartsOnResume: Boolean get() = drawable is AnimatedImageDrawable
   private var generation = 0L
   private var started = false
   private var ended = false
@@ -152,7 +153,7 @@ private fun systemFrameCount(data: ByteArray, mime: String): Int {
 }
 
 internal fun decodeViewerAnimation(data: ByteArray, mime: String, width: Int, height: Int,
-    previewWidth: Int, previewHeight: Int): Pair<ViewerAnimation?, String?> {
+    previewWidth: Int, previewHeight: Int): Pair<ViewerAnimation?, Int?> {
   if (mime !in setOf("image/png", "image/gif", "image/webp")) return null to null
   var drawable: Drawable? = null
   try {
@@ -163,7 +164,7 @@ internal fun decodeViewerAnimation(data: ByteArray, mime: String, width: Int, he
     val pixels = width.toLong() * height
     val apngTooLarge = frames != null && (frames > 200 || pixels > (64L * 1024 * 1024) / 4 / (frames + 4))
     if (width > 2048 || height > 2048 || pixels > 4_000_000 || apngTooLarge || systemFrames > 1000) {
-      return null to "动图超过预览资源上限，仅显示静态图；保存／分享仍为原始动图"
+      return null to R.string.image_anim_preview_limit
     }
     drawable = if (frames != null) {
       data.inputStream().use { ApngDrawable.decode(it) }
@@ -177,15 +178,15 @@ internal fun decodeViewerAnimation(data: ByteArray, mime: String, width: Int, he
         if (value.allocationByteCount > 64L * 1024 * 1024) throw IOException("APNG 解码内存超过上限")
         ViewerAnimation(value, "APNG")
       }
-      is AnimatedImageDrawable -> ViewerAnimation(value, if (mime == "image/gif") "GIF" else "动态 WebP")
+      is AnimatedImageDrawable -> ViewerAnimation(value, if (mime == "image/gif") "GIF" else "WebP")
       else -> null
     }
     return animation to null
   } catch (failure: Exception) {
     (drawable as? ApngDrawable)?.recycle()
-    return null to "动画无法解码，仅显示静态图；保存／分享保留原文件"
+    return null to R.string.image_anim_decode_failed
   } catch (failure: LinkageError) {
     // Missing/unsupported native ABI is an inline fallback, not an app crash.
-    return null to "当前环境无法加载动画解码器；保存／分享保留原文件"
+    return null to R.string.image_anim_decoder_unavailable
   }
 }

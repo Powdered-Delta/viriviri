@@ -84,7 +84,7 @@ internal fun ImmersivePlaybackTools(
       } catch (cancel: CancellationException) {
         throw cancel
       } catch (error: IOException) {
-        status = error.message
+        status = (error as? ImageViewerFailure)?.feedback?.text(context.resources) ?: error.message
       } catch (_: RuntimeException) {
         status = "操作失败，请重试"
       } finally {

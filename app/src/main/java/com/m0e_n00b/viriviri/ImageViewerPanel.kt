@@ -1,5 +1,6 @@
 package com.m0e_n00b.viriviri
 
+import androidx.compose.ui.res.stringResource
 import android.content.Intent
 import android.widget.ImageView
 import androidx.compose.foundation.Image
@@ -36,6 +37,10 @@ import com.m0e_n00b.spatialworkbench.compose.LocalWorkbenchTheme
 import com.m0e_n00b.spatialworkbench.compose.WorkbenchPage
 import com.m0e_n00b.spatialworkbench.compose.WorkbenchPageHeader
 import com.m0e_n00b.spatialworkbench.core.CinemaPalette
+
+@Composable
+private fun ImageViewerFeedback.displayText(): String =
+    httpCode?.let { stringResource(messageRes, it) } ?: stringResource(messageRes)
 
 /** Shared visual component. Its host launches native sharing; it owns no scene or video output. */
 @Composable
@@ -74,15 +79,16 @@ internal fun ImageViewerPanel(controller: ImageViewerController, onShare: (Inten
     val maximumY = ((image?.bitmap?.height ?: 0) * fit * scale - viewport.height).coerceAtLeast(0f) / 2f
     offset = Offset((offset.x + pan.x).coerceIn(-maximumX, maximumX), (offset.y + pan.y).coerceIn(-maximumY, maximumY))
   }
+  val animationDescription = stringResource(R.string.image_original_animated_comment)
   WorkbenchPage(modifier, style) {
-    WorkbenchPageHeader("图片", style) {
-      PanelIconButton(Icons.Default.Download, "保存原图到本地", style, enabled = state.image != null && !state.exporting) {
+    WorkbenchPageHeader(stringResource(R.string.image_viewer_title), style) {
+      PanelIconButton(Icons.Default.Download, stringResource(R.string.image_save_original), style, enabled = state.image != null && !state.exporting) {
         action(controller::save)
       }
-      PanelIconButton(Icons.Default.Share, "分享原图", style, enabled = state.image != null && !state.exporting) {
+      PanelIconButton(Icons.Default.Share, stringResource(R.string.image_share_original), style, enabled = state.image != null && !state.exporting) {
         action { controller.share(it) { intent -> currentShare(intent) } }
       }
-      PanelIconButton(Icons.Default.Close, "关闭图片", style) { action(controller::close) }
+      PanelIconButton(Icons.Default.Close, stringResource(R.string.image_close), style) { action(controller::close) }
     }
     Box(Modifier.weight(1f).fillMaxWidth().clipToBounds().background(style.surfaceStrong)
         .onSizeChanged { viewport = it; transform(1f, Offset.Zero) }
@@ -97,33 +103,38 @@ internal fun ImageViewerPanel(controller: ImageViewerController, onShare: (Inten
         key(token, activeLease.host) {
           AndroidView(factory = { context -> ImageView(context).apply {
             scaleType = ImageView.ScaleType.FIT_CENTER
-            contentDescription = "评论原始动图"
-          } }, modifier = visual, update = { view -> controller.bind(activeLease, view) },
+          } }, modifier = visual, update = { view ->
+              view.contentDescription = animationDescription
+              controller.bind(activeLease, view)
+            },
               onRelease = { view -> controller.unbind(activeLease, view) })
         }
-      } else if (image != null) Image(image.bitmap.asImageBitmap(), "评论原图", visual, contentScale = ContentScale.Fit)
+      } else if (image != null) Image(image.bitmap.asImageBitmap(), stringResource(R.string.image_original_comment), visual, contentScale = ContentScale.Fit)
       else if (state.loading) CircularProgressIndicator(color = style.accent)
       else Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(state.error ?: "图片加载失败", color = style.text)
-        TextButton(onClick = { action(controller::retry) }) { Text("重试", color = style.highlightText) }
+        Text(state.error?.displayText() ?: stringResource(R.string.image_load_failed), color = style.text)
+        TextButton(onClick = { action(controller::retry) }) { Text(stringResource(R.string.retry), color = style.highlightText) }
       }
     }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
       if (state.image?.animation != null) {
         PanelIconButton(if (state.playing) Icons.Default.Pause else Icons.Default.PlayArrow,
-            if (state.playing) "暂停动图" else "播放动图", style) { action(controller::togglePlayback) }
-        Text(if (state.playing) "播放中" else "已暂停", color = style.secondaryText)
+            if (state.playing) stringResource(R.string.image_pause_animation) else stringResource(R.string.image_play_animation), style) { action(controller::togglePlayback) }
+        Text(if (state.playing) stringResource(R.string.image_anim_playing) else stringResource(R.string.image_anim_paused), color = style.secondaryText)
       }
-      PanelIconButton(Icons.Default.ZoomOut, "缩小", style, enabled = state.image != null && scale > 1f) { transform(1f / 1.5f, Offset.Zero) }
-      Text("${(scale * 100).toInt()}%", color = style.secondaryText)
-      PanelIconButton(Icons.Default.ZoomIn, "放大", style, enabled = state.image != null && scale < 8f) { transform(1.5f, Offset.Zero) }
-      PanelIconButton(Icons.Default.FitScreen, "适应窗口", style) { scale = 1f; offset = Offset.Zero }
+      PanelIconButton(Icons.Default.ZoomOut, stringResource(R.string.image_zoom_out), style, enabled = state.image != null && scale > 1f) { transform(1f / 1.5f, Offset.Zero) }
+      Text(stringResource(R.string.nav_percentage, (scale * 100).toInt()), color = style.secondaryText)
+      PanelIconButton(Icons.Default.ZoomIn, stringResource(R.string.image_zoom_in), style, enabled = state.image != null && scale < 8f) { transform(1.5f, Offset.Zero) }
+      PanelIconButton(Icons.Default.FitScreen, stringResource(R.string.image_fit), style) { scale = 1f; offset = Offset.Zero }
     }
-    state.image?.let { Text("${it.width} × ${it.height} · 原始文件 ${(it.bytes.size / 1024)} KB", color = style.secondaryText) }
-    state.image?.animation?.let { Text("${it.format} · 暂停保留当前帧", color = style.secondaryText) }
-    if (state.image?.animation?.format in setOf("GIF", "动态 WebP")) Text("继续播放将从头开始", color = style.secondaryText)
-    state.image?.animationNotice?.let { Text(it, color = style.secondaryText) }
-    if (state.exporting) Text("正在处理原图…", color = style.secondaryText)
-    state.message?.let { Text(it, color = style.text) }
+    state.image?.let { Text(stringResource(R.string.image_original_size, it.width, it.height, it.bytes.size / 1024), color = style.secondaryText) }
+    state.image?.animation?.let { animation ->
+      val format = if (animation.format == "WebP") stringResource(R.string.image_animated_webp) else animation.format
+      Text(stringResource(R.string.image_anim_frame, format), color = style.secondaryText)
+    }
+    if (state.image?.animation?.restartsOnResume == true) Text(stringResource(R.string.image_anim_restart), color = style.secondaryText)
+    state.image?.animationNoticeRes?.let { Text(stringResource(it), color = style.secondaryText) }
+    if (state.exporting) Text(stringResource(R.string.image_exporting), color = style.secondaryText)
+    state.message?.let { Text(it.displayText(), color = style.text) }
   }
 }

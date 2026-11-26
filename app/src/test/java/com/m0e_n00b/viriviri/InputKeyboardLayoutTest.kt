@@ -15,15 +15,17 @@ class InputKeyboardLayoutTest {
       assertEquals(4f, layout.mainRows.last().single { it.id == "space" }.widthWeight)
       assertEquals(InputAction.ToggleSymbols, layout.numberRows.last().first().action)
     }
-    assertEquals(listOf("中", "eng", "日"), layouts.map { it.mainRows.last().first().label })
+    val languageKeys = layouts.map { it.mainRows.last().first() }
+    assertEquals(listOf(R.string.keyboard_language_zh, null, R.string.keyboard_language_ja), languageKeys.map { it.labelRes })
+    assertEquals("eng", languageKeys[1].label)
   }
 
   @Test fun numberAndEmailFieldsHaveDirectKeys() {
     val session = InputSession(language = InputLanguage.ENGLISH)
-    val phone = InputKeyboardLayout.forSession(session, InputFieldKind.NUMBER, "下一项")
+    val phone = InputKeyboardLayout.forSession(session, InputFieldKind.NUMBER, R.string.keyboard_next)
     assertTrue(phone.numberRows.isEmpty())
     assertEquals(listOf("123", "456", "789", "0"), phone.mainRows.map { row -> row.joinToString("") { it.label } })
-    assertEquals("下一项", phone.actionKeys.single { it.id == "enter" }.label)
+    assertEquals(R.string.keyboard_next, phone.actionKeys.single { it.id == "enter" }.labelRes)
     val email = InputKeyboardLayout.forSession(session, InputFieldKind.EMAIL)
     val actions = email.mainRows.flatten().map { it.action }
     assertTrue(listOf(InputAction.Text("@"), InputAction.Text(".")).all { it in actions })
@@ -47,10 +49,10 @@ class InputKeyboardLayoutTest {
 
   @Test fun composingLabelsDescribeTheActualCommit() {
     val session = InputSession(raw = "danmu", candidates = listOf(InputCandidate("弹幕", CompositionRange(0, 5))))
-    fun layout(value: InputSession) = InputKeyboardLayout.forSession(value, actionLabel = "搜索")
-    assertEquals("选首项", layout(session).mainRows.last().single { it.id == "space" }.label)
-    assertEquals("保留拼音", layout(session).actionKeys[1].label)
-    assertEquals("确定假名", layout(session.copy(language = InputLanguage.JAPANESE)).actionKeys[1].label)
-    assertEquals("搜索", layout(InputSession()).actionKeys[1].label)
+    fun layout(value: InputSession) = InputKeyboardLayout.forSession(value, actionLabelRes = R.string.nav_search)
+    assertEquals(R.string.keyboard_first_candidate, layout(session).mainRows.last().single { it.id == "space" }.labelRes)
+    assertEquals(R.string.keyboard_keep_pinyin, layout(session).actionKeys[1].labelRes)
+    assertEquals(R.string.keyboard_commit_kana, layout(session.copy(language = InputLanguage.JAPANESE)).actionKeys[1].labelRes)
+    assertEquals(R.string.nav_search, layout(InputSession()).actionKeys[1].labelRes)
   }
 }

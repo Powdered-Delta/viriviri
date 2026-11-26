@@ -1,5 +1,6 @@
 package com.m0e_n00b.viriviri
 
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -50,7 +51,8 @@ class InputFieldHandle(keyboardChoice: MutableState<InputMode> = mutableStateOf(
   // Login fields share this choice for the lifetime of one form. Each field owns its connection.
   internal var preferredMode by keyboardChoice
   private val alternateMode get() = if (preferredMode == InputMode.SYSTEM) InputMode.INTERNAL else InputMode.SYSTEM
-  val alternateKeyboardLabel get() = if (alternateMode == InputMode.INTERNAL) "内置键盘" else "系统键盘"
+  @get:androidx.annotation.StringRes
+  val alternateKeyboardLabelRes get() = if (alternateMode == InputMode.INTERNAL) R.string.keyboard_internal else R.string.keyboard_system
   fun open() { request?.invoke(preferredMode) }
   fun switchKeyboard() { request?.invoke(alternateMode) }
   internal var request: ((InputMode) -> Unit)? = null
@@ -358,13 +360,13 @@ private fun SystemKeyboardRequestFeedback(
   Row(Modifier.fillMaxWidth().heightIn(min = 18.dp),
       verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
     if (!timedOut) CircularProgressIndicator(Modifier.size(12.dp), color = color, strokeWidth = 1.dp)
-    Text(if (timedOut) "若未弹出，请重试" else "正在请求系统键盘…",
+    Text(if (timedOut) stringResource(R.string.keyboard_system_timeout) else stringResource(R.string.keyboard_system_opening),
         modifier = Modifier.weight(1f), style = textStyle.copy(color = color, fontSize = 11.sp),
         maxLines = 1, overflow = TextOverflow.Ellipsis)
     if (timedOut) {
-      Text("重试", Modifier.focusProperties { canFocus = false }.clickable(onClick = retry),
+      Text(stringResource(R.string.retry), Modifier.focusProperties { canFocus = false }.clickable(onClick = retry),
           style = textStyle.copy(color = color, fontSize = 11.sp))
-      Text("内置", Modifier.focusProperties { canFocus = false }.clickable(onClick = internal),
+      Text(stringResource(R.string.keyboard_internal_short), Modifier.focusProperties { canFocus = false }.clickable(onClick = internal),
           style = textStyle.copy(color = color, fontSize = 11.sp))
     }
   }
