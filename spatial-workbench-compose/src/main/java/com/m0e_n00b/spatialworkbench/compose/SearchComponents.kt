@@ -175,7 +175,7 @@ fun SearchCandidateStrip(
                   imageVector =
                       if (candidateExpanded) Icons.Default.KeyboardArrowUp
                       else Icons.Default.KeyboardArrowDown,
-                  contentDescription = if (candidateExpanded) "收起候选" else "展开候选",
+                  contentDescription = stringResource(if (candidateExpanded) R.string.search_candidates_collapse else R.string.search_candidates_expand),
                   tint = style.candidate.content,
                   modifier = Modifier.size(26.dp),
               )

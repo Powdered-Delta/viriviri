@@ -1,5 +1,6 @@
 package com.m0e_n00b.viriviri
 
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.*
 import androidx.compose.material.icons.Icons
@@ -49,9 +50,9 @@ internal fun FollowButton(app: ViriViriAppState, uid: Long, palette: CinemaPalet
     val canRetry = key != null && value?.loading != true && value?.busy != true && value?.needsRead != false
     Column {
       val status = when {
-        value?.busy == true -> "正在提交…"
-        value?.loading == true -> "读取关注状态…"
-        value?.attribute == 128 && !canRetry -> "已拉黑"
+        value?.busy == true -> stringResource(R.string.follow_submitting)
+        value?.loading == true -> stringResource(R.string.follow_loading)
+        value?.attribute == 128 && !canRetry -> stringResource(R.string.follow_blocked)
         else -> null
       }
       if (status != null) {
@@ -74,17 +75,17 @@ internal fun FollowButton(app: ViriViriAppState, uid: Long, palette: CinemaPalet
           Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
           Spacer(Modifier.width(6.dp))
           Text(when {
-            actor == null -> "登录后关注"
-            canRetry -> "重试关注状态"
-            value?.attribute == 6 -> "已互关"
-            value?.following == true -> "已关注"
-            else -> "关注"
+            actor == null -> stringResource(R.string.follow_sign_in)
+            canRetry -> stringResource(R.string.follow_retry)
+            value?.attribute == 6 -> stringResource(R.string.follow_mutual)
+            value?.following == true -> stringResource(R.string.follow_following)
+            else -> stringResource(R.string.follow_action)
           })
         }
       }
       if (confirm && key != null) Row {
-        TextButton(onClick = { if (active(Lifecycle.State.RESUMED)) { confirm = false; follows.change(key, false) { active(Lifecycle.State.RESUMED) } } }) { Text("确认取消关注", color = style.text) }
-        TextButton(onClick = { confirm = false }) { Text("保留关注", color = style.text) }
+        TextButton(onClick = { if (active(Lifecycle.State.RESUMED)) { confirm = false; follows.change(key, false) { active(Lifecycle.State.RESUMED) } } }) { Text(stringResource(R.string.follow_confirm_unfollow), color = style.text) }
+        TextButton(onClick = { confirm = false }) { Text(stringResource(R.string.follow_keep_following), color = style.text) }
       }
       value?.message?.let { Text(it, color = style.secondaryText) }
       value?.error?.let { Text(it, color = style.secondaryText) }

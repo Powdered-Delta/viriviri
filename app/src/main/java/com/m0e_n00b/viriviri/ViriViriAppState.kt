@@ -196,14 +196,14 @@ class PlayerSession(context: Context) {
   val player = ExoPlayer.Builder(context, DefaultRenderersFactory(context)
       .setMediaCodecSelector(videoCodecSelector).setEnableDecoderFallback(true)).build()
 
-  internal fun playbackInfo(): String {
+  internal fun playbackInfo(context: Context): String {
     val format = player.videoFormat
-    val size = format?.takeIf { it.width > 0 && it.height > 0 }?.let { "${it.width} × ${it.height}" } ?: "等待视频轨道"
+    val size = format?.takeIf { it.width > 0 && it.height > 0 }?.let { "${it.width} × ${it.height}" } ?: context.getString(R.string.playback_waiting_track)
     val decoder = decoderName
     val codec = decoder?.let { name -> codecs.firstOrNull { it.name == name } }
     val kind = when {
-      codec?.isHardwareAccelerated == true -> "硬解"
-      codec?.isSoftwareOnly == true -> "软解"
+      codec?.isHardwareAccelerated == true -> context.getString(R.string.playback_hardware_decoder)
+      codec?.isSoftwareOnly == true -> context.getString(R.string.playback_software_decoder)
       else -> null
     }
     return listOf(size, format?.codecs ?: format?.sampleMimeType, listOfNotNull(kind, decoder).joinToString(" · ").ifBlank { null })
@@ -984,10 +984,10 @@ class ViriViriAppState internal constructor(
     return true
   }
 
-  internal fun currentPlaybackInfo(): String {
+  internal fun currentPlaybackInfo(context: Context): String {
     val ui = mutableState.value
-    if (ui.selected == null || ui.selected.identity != ui.appliedPlaybackIdentity || ui.isResolvingPlayback) return "等待视频轨道"
-    return playerSession.playbackInfo()
+    if (ui.selected == null || ui.selected.identity != ui.appliedPlaybackIdentity || ui.isResolvingPlayback) return context.getString(R.string.playback_waiting_track)
+    return playerSession.playbackInfo(context)
   }
 
   private var settingsProfileUid: Long? = null

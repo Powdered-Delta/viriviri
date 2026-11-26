@@ -1,4 +1,19 @@
 <resources>
   <string name="input_unavailable">Input method unavailable</string>
   <string name="input_retry">Retry</string>
+  <string name="search_label">Search query</string>
+  <string name="search_voice">Voice input</string>
+  <string name="search_system_ime">System keyboard</string>
+  <string name="search_delete">Delete</string>
+  <string name="search_collapse">Collapse</string>
+  <string name="search_expand_candidates">Expand</string>
+  <string name="search_clear_input">Clear input</string>
+  <string name="search_submit">Search</string>
+  <string name="search_keyboard_preview">In-app keyboard preview</string>
+  <string name="common_dismiss">Close</string>
+  <string name="common_collapse">Collapse</string>
+  <string name="search_candidates_collapse">Collapse candidates</string>
+  <string name="search_candidates_expand">Expand candidates</string>
+  <string name="common_submitting">Submitting</string>
+  <string name="message_dismiss">Dismiss message</string>
 </resources>

@@ -46,7 +46,7 @@ internal fun VideoListFilterBar(
       VideoListFilterOption(VideoListSort.DANMAKU, stringResource(R.string.list_sort_danmaku)),
       VideoListFilterOption(VideoListSort.FAVORITES, stringResource(R.string.list_sort_favorites)),
     ))
-    if (searchResults) add(1, VideoListFilterOption(VideoListSort.MOST_PLAYED, "最多播放"))
+    if (searchResults) add(1, VideoListFilterOption(VideoListSort.MOST_PLAYED, stringResource(R.string.list_sort_views)))
   }
   Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
     Row(
@@ -86,16 +86,16 @@ internal fun VideoListFilterBar(
             VideoListFilterOption(VideoListDateFilter.ANY, stringResource(R.string.list_date_any)),
             VideoListFilterOption(VideoListDateFilter.TODAY, stringResource(R.string.list_date_today)),
             VideoListFilterOption(VideoListDateFilter.THIS_WEEK, stringResource(R.string.list_date_week)),
-            if (searchResults) VideoListFilterOption(VideoListDateFilter.HALF_YEAR, "最近半年")
+            if (searchResults) VideoListFilterOption(VideoListDateFilter.HALF_YEAR, stringResource(R.string.list_date_half_year))
             else VideoListFilterOption(VideoListDateFilter.THIS_MONTH, stringResource(R.string.list_date_month)),
         ).forEach { option ->
           FilterButton(option.label, state.date == option.value && state.fromDay == null && state.throughDay == null, true, style) { onDateChanged(option.value) }
         }
         if (onDateRange != null) {
-          SearchDateButton("开始日期", state.fromDay, max = state.throughDay, style = style) {
+          SearchDateButton(stringResource(R.string.list_date_start), state.fromDay, max = state.throughDay, style = style) {
             onDateRange(it, state.throughDay)
           }
-          SearchDateButton("结束日期", state.throughDay, min = state.fromDay, style = style) {
+          SearchDateButton(stringResource(R.string.list_date_end), state.throughDay, min = state.fromDay, style = style) {
             onDateRange(state.fromDay, it)
           }
         }
@@ -108,8 +108,8 @@ internal fun VideoListFilterBar(
             VideoListFilterOption(VideoListDurationFilter.MEDIUM, stringResource(R.string.list_duration_medium)),
           ))
           if (searchResults) {
-            add(VideoListFilterOption(VideoListDurationFilter.THIRTY_TO_SIXTY, "30–60 分钟"))
-            add(VideoListFilterOption(VideoListDurationFilter.OVER_HOUR, "60 分钟以上"))
+            add(VideoListFilterOption(VideoListDurationFilter.THIRTY_TO_SIXTY, stringResource(R.string.list_duration_half_to_hour)))
+            add(VideoListFilterOption(VideoListDurationFilter.OVER_HOUR, stringResource(R.string.list_duration_over_hour)))
           } else add(VideoListFilterOption(VideoListDurationFilter.LONG, stringResource(R.string.list_duration_long)))
         }.forEach { option ->
           FilterButton(option.label, state.duration == option.value, true, style) { onDurationChanged(option.value) }

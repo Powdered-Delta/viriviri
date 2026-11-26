@@ -1,5 +1,6 @@
 package com.m0e_n00b.spatialworkbench.compose
 
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -101,7 +102,7 @@ fun TransientMessageHost(
         }
       }
       if (interactive) {
-        WorkbenchIconButton(Icons.Default.Close, "关闭提示",
+        WorkbenchIconButton(Icons.Default.Close, stringResource(R.string.message_dismiss),
             { onEvent(TransientMessageEvent.Dismiss(message.id)) }, tint = style.content)
       }
     }

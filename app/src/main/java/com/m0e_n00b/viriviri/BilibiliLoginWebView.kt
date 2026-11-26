@@ -1,5 +1,6 @@
 package com.m0e_n00b.viriviri
 
+import androidx.compose.ui.res.stringResource
 import android.annotation.SuppressLint
 import android.content.Context
 import android.text.InputType
@@ -61,7 +62,7 @@ internal fun BilibiliLoginWebView(
   val view = remember(page, captcha?.id, attemptId, reloadKey) { runCatching { LoginWebView(context) }.getOrNull() }
   if (view == null) {
     LaunchedEffect(Unit) { failed() }
-    androidx.compose.material.Text("设备的网页组件暂不可用，请更新系统 WebView 后重试")
+    androidx.compose.material.Text(stringResource(R.string.account_webview_unavailable))
     return
   }
   val alive = remember(view) { booleanArrayOf(true) }

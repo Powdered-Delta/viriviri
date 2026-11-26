@@ -19,19 +19,20 @@ internal fun VideoDescription(app: ViriViriAppState, palette: CinemaPalette) {
   val context by app.videoContext.collectAsState()
   val ui by app.state.collectAsState()
   val identity = ui.selected?.identity
+  val detailsError = context.detailsError
   val style = LocalWorkbenchTheme.current.panelFor(palette)
   key(identity) {
     Column {
-      Text("简介", color = style.text)
+      Text(stringResource(R.string.playback_description), color = style.text)
       when {
-        identity == null -> Text("选择视频后查看简介", color = style.secondaryText)
-        !app.supports(PlatformFeature.DETAILS) -> Text("当前平台不支持视频详情", color = style.secondaryText)
-        context.identity != identity || context.loadingDetails -> Text("正在加载简介…", color = style.secondaryText)
-        context.detailsError != null -> {
-          Text("简介加载失败：${context.detailsError}", color = style.secondaryText)
-          TextButton(onClick = app::retryVideoContext) { Text("重试简介", color = style.text) }
+        identity == null -> Text(stringResource(R.string.detail_select_description), color = style.secondaryText)
+        !app.supports(PlatformFeature.DETAILS) -> Text(stringResource(R.string.detail_description_unsupported), color = style.secondaryText)
+        context.identity != identity || context.loadingDetails -> Text(stringResource(R.string.detail_description_loading), color = style.secondaryText)
+        detailsError != null -> {
+          Text(stringResource(R.string.detail_description_error, detailsError), color = style.secondaryText)
+          TextButton(onClick = app::retryVideoContext) { Text(stringResource(R.string.detail_description_retry), color = style.text) }
         }
-        !context.detailsLoaded -> Text("正在加载简介…", color = style.secondaryText)
+        !context.detailsLoaded -> Text(stringResource(R.string.detail_description_loading), color = style.secondaryText)
         context.details.description.isNullOrBlank() -> Text(stringResource(R.string.detail_no_description), color = style.secondaryText)
         else -> {
           val text = context.details.description.orEmpty()

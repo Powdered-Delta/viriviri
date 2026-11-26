@@ -307,7 +307,7 @@ private fun CockpitStageMenu(ui: ImmersiveEnvironmentUi, onBack: () -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
       PlaybackCanvasSize.entries.forEach { size ->
-        NavigationChoice(size.label, selected = abs(ui.cockpitStageScale - size.scale) < .01f) {
+        NavigationChoice(stringResource(size.labelRes), selected = abs(ui.cockpitStageScale - size.scale) < .01f) {
           SpatialActivityManager.executeOnVrActivity<SpatialVideoSampleActivity> { it.setCockpitStageSize(size) }
         }
       }

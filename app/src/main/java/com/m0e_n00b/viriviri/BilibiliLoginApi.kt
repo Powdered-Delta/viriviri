@@ -20,7 +20,11 @@ internal data class BilibiliAccount(
 )
 internal data class LoginCaptcha(val id: Long, val token: String, val gt: String, val challenge: String)
 internal class CaptchaAnswer(val challenge: String, val validate: String, val seccode: String)
-internal class LoginFailure(val userMessage: String, val expired: Boolean = false) : Exception(userMessage)
+internal class LoginFailure(
+    @androidx.annotation.StringRes val messageRes: Int,
+    val expired: Boolean = false,
+    val platformCode: Int? = null,
+) : Exception(platformCode?.let { "Bilibili sign-in error $it" })
 internal class LoginNeedsVerification(val page: String) : Exception("需要安全验证")
 internal class LoginCaptchaRequired(val captcha: LoginCaptcha) : Exception("需要人机验证")
 internal class LoginRisk(val page: String, val token: String, val requestId: String,
@@ -30,8 +34,8 @@ internal class LoginRiskRequired(val risk: LoginRisk) : Exception("需要验证�
 internal fun requireBilibiliSignIn(data: JSONObject) {
   when (data.opt("isLogin")) {
     true -> Unit
-    false -> throw LoginFailure("登录已失效，请重新登录", expired = true)
-    else -> throw LoginFailure("登录服务未返回有效状态，请重试")
+    false -> throw LoginFailure(R.string.account_expired, expired = true)
+    else -> throw LoginFailure(R.string.account_invalid_status)
   }
 }
 
@@ -53,7 +57,7 @@ internal class BilibiliLoginApi(val cookies: BilibiliCookies, private val identi
       throw LoginCaptchaRequired(captchaFromUrl(challengePage) ?: preCaptcha())
     }
     return checked(root).getString("captcha_key").takeIf { it.isNotEmpty() }
-        ?: throw LoginFailure("短信发送失败，请重试")
+        ?: throw LoginFailure(R.string.account_sms_failed)
   }
 
   fun loginSms(phone: String, code: String, key: String) {
@@ -106,17 +110,17 @@ internal class BilibiliLoginApi(val cookies: BilibiliCookies, private val identi
   private fun importLogin(data: JSONObject) {
     if (data.optInt("status") == 2) {
       val page = data.optString("url")
-      if (!safePassportPage(page)) throw LoginFailure("账号需要安全验证，请使用官方网页登录")
+      if (!safePassportPage(page)) throw LoginFailure(R.string.account_requires_official)
       val query = query(page)
       val token = query["tmp_token"] ?: throw LoginNeedsVerification(page)
       val info = checked(request("$passport/x/safecenter/user/info?tmp_code=${BilibiliAppProtocol.component(token)}"))
           .optJSONObject("account_info")
       if (info?.optBoolean("tel_verify") != true) throw LoginNeedsVerification(page)
       throw LoginRiskRequired(LoginRisk(page, token, query["request_id"] ?: throw LoginNeedsVerification(page),
-          query["source"] ?: "risk", info.optString("hide_tel", "绑定手机号")))
+          query["source"] ?: "risk", info.optString("hide_tel")))
     }
     val list = data.optJSONObject("cookie_info")?.optJSONArray("cookies")
-        ?: throw LoginFailure("服务未返回登录会话，请使用其它登录方式")
+        ?: throw LoginFailure(R.string.account_missing_session)
     for (i in 0 until list.length()) {
       val item = list.getJSONObject(i)
       val expires = item.optLong("expires")
@@ -124,7 +128,7 @@ internal class BilibiliLoginApi(val cookies: BilibiliCookies, private val identi
       cookies.accept(passport, listOf("${item.getString("name")}=${item.getString("value")}; Domain=.bilibili.com; Path=/; Secure; HttpOnly; Max-Age=$ttl"))
     }
     if (cookies.header("https://api.bilibili.com/")?.contains("SESSDATA=") != true)
-      throw LoginFailure("登录会话不完整，请重试")
+      throw LoginFailure(R.string.account_incomplete_session)
   }
 
   private fun encrypt(pem: String, text: String): String {
@@ -140,7 +144,7 @@ internal class BilibiliLoginApi(val cookies: BilibiliCookies, private val identi
         "gee_validate" to answer.validate, "gee_seccode" to answer.seccode)
   }
   private fun captcha(token: String, gt: String, challenge: String): LoginCaptcha {
-    if (token.isBlank() || gt.isBlank() || challenge.isBlank()) throw LoginFailure("无法获取人机验证，请重试")
+    if (token.isBlank() || gt.isBlank() || challenge.isBlank()) throw LoginFailure(R.string.account_captcha_failed)
     return LoginCaptcha(0, token, gt, challenge)
   }
   private fun captchaFromUrl(url: String): LoginCaptcha? {
@@ -157,17 +161,17 @@ internal class BilibiliLoginApi(val cookies: BilibiliCookies, private val identi
   private fun checked(root: JSONObject): JSONObject {
     val code = root.optInt("code", -1)
     if (code != 0) throw LoginFailure(when (code) {
-      -101 -> "登录已失效，请重新登录"
-      -629, -653 -> "账号或密码不正确"
-      1002 -> "手机号格式不正确"
-      1006 -> "短信验证码不正确"
-      1007 -> "短信验证码已过期，请重新获取"
-      1003, 86203 -> "短信发送过于频繁，请稍后重试"
-      -105, 2400, 2406, -662 -> "人机验证已失效，请重试"
-      -2100 -> "账号需要安全验证，请使用官方网页登录"
-      else -> "登录未完成（$code），请重试或使用官方网页登录"
+      -101 -> R.string.account_expired
+      -629, -653 -> R.string.account_invalid_credentials
+      1002 -> R.string.account_invalid_phone_format
+      1006 -> R.string.account_invalid_sms
+      1007 -> R.string.account_sms_expired
+      1003, 86203 -> R.string.account_sms_rate_limit
+      -105, 2400, 2406, -662 -> R.string.account_captcha_expired
+      -2100 -> R.string.account_requires_official
+      else -> throw LoginFailure(R.string.account_sign_in_code, platformCode = code)
     }, expired = code == -101)
-    return root.optJSONObject("data") ?: throw LoginFailure("登录服务返回异常，请重试")
+    return root.optJSONObject("data") ?: throw LoginFailure(R.string.account_invalid_response)
   }
   private fun request(url: String, form: Map<String, String>? = null,
       referer: String = BILIBILI_WEB_LOGIN, app: Boolean = false): JSONObject {
@@ -189,11 +193,11 @@ internal class BilibiliLoginApi(val cookies: BilibiliCookies, private val identi
         val body = form.entries.joinToString("&") { URLEncoder.encode(it.key, "UTF-8") + "=" + URLEncoder.encode(it.value, "UTF-8") }
         connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
       }
-      if (connection.responseCode !in 200..299) throw LoginFailure("登录服务暂不可用，请稍后重试")
+      if (connection.responseCode !in 200..299) throw LoginFailure(R.string.account_service_unavailable)
       connection.headerFields.entries.filter { it.key.equals("Set-Cookie", true) }.forEach { cookies.accept(url, it.value) }
       return connection.inputStream.bufferedReader().use { JSONObject(it.readText()) }
     } catch (e: LoginFailure) { throw e }
-    catch (e: Exception) { throw LoginFailure("无法连接登录服务，请检查网络后重试") }
+    catch (e: Exception) { throw LoginFailure(R.string.account_connection_failed) }
     finally { connection.disconnect() }
   }
 }

@@ -16,13 +16,13 @@ internal data class AccountUiState(
     val purpose: LoginPurpose? = null,
     val webPage: String? = null,
     val webAttemptId: Long = 0,
-    val error: String? = null,
-    val message: String? = null,
+    val error: LoginFailure? = null,
+    @androidx.annotation.StringRes val message: Int? = null,
     val smsWaitSeconds: Int = 0,
     val hasSession: Boolean = false,
     val guestMode: Boolean = false,
     val restoring: Boolean = false,
-    val restoreError: String? = null,
+    @androidx.annotation.StringRes val restoreError: Int? = null,
     val riskPhone: String? = null,
 )
 
@@ -93,15 +93,15 @@ internal class BilibiliAccountController(context: Context, private val onSession
         if (id == generation) {
           risk = e.risk; riskKey = null
           mutableState.value = state.value.copy(captcha = null, riskPhone = e.risk.phone,
-              message = "本次登录需要验证绑定手机号")
+              message = R.string.account_verify_linked_phone)
         }
       }
       catch (e: LoginNeedsVerification) {
         if (id == generation) mutableState.value = state.value.copy(webPage = e.page, webAttemptId = id, captcha = null,
-            message = "请在官方页面完成安全验证；将自动核对登录，未返回时可点击“验证完成”")
+            message = R.string.account_verify_web_prompt)
       } catch (e: Exception) {
         if (id == generation) mutableState.value = state.value.copy(captcha = null,
-            error = (e as? LoginFailure)?.userMessage ?: "登录未完成，请重试")
+            error = e as? LoginFailure ?: LoginFailure(R.string.account_sign_in_retry))
       } finally {
         if (id == generation) mutableState.value = state.value.copy(busy = false)
       }
@@ -126,8 +126,8 @@ internal class BilibiliAccountController(context: Context, private val onSession
         val navUrl = "https://api.bilibili.com/x/web-interface/nav"
         val exists = saved.value("SESSDATA", navUrl) != null
         if (!exists) {
-          if (saved.hasStoredSession()) throw LoginFailure("登录凭据已过期，请重新登录", expired = true)
-          if (verifiedAccount != null) throw LoginFailure("暂时无法读取登录凭据")
+          if (saved.hasStoredSession()) throw LoginFailure(R.string.account_session_expired, expired = true)
+          if (verifiedAccount != null) throw LoginFailure(R.string.account_session_unreadable)
           mutableState.value = state.value.copy(hasSession = false)
           return@launch
         }
@@ -159,10 +159,10 @@ internal class BilibiliAccountController(context: Context, private val onSession
           verifiedAccount = null
           ++sessionRevision
           mutableState.value = state.value.copy(account = null, hasSession = false, sessionRevision = sessionRevision,
-              restoreError = error.userMessage)
+              restoreError = error.messageRes)
           onSessionChanged()
         } else {
-          mutableState.value = state.value.copy(restoreError = "暂时无法验证登录状态，请重试")
+          mutableState.value = state.value.copy(restoreError = R.string.account_restore_retry)
         }
       } finally {
         if (id == restoreGeneration) mutableState.value = state.value.copy(restoring = false)
@@ -177,12 +177,12 @@ internal class BilibiliAccountController(context: Context, private val onSession
     val client = attempt ?: return
     mutableState.value = state.value.copy(captcha = null, purpose = LoginPurpose.SMS)
     operation { id ->
-      if (!phone.matches(Regex("1[0-9]{10}"))) throw LoginFailure("请输入中国大陆 11 位手机号")
+      if (!phone.matches(Regex("1[0-9]{10}"))) throw LoginFailure(R.string.account_phone_invalid)
       val key = withContext(io) { client.sendSms(phone, captcha, answer) }
       if (id != generation) return@operation
       smsKey = key; smsPhone = phone; smsExpires = SystemClock.elapsedRealtime() + 300000
       smsNextSend = SystemClock.elapsedRealtime() + 60000
-      mutableState.value = state.value.copy(message = "验证码已发送，5 分钟内有效")
+      mutableState.value = state.value.copy(message = R.string.account_sms_sent)
       startSmsCountdown()
     }
   }
@@ -192,8 +192,8 @@ internal class BilibiliAccountController(context: Context, private val onSession
     val client = attempt ?: BilibiliLoginApi(BilibiliCookies(), identity)
     operation { id ->
       val key = smsKey?.takeIf { phone == smsPhone && SystemClock.elapsedRealtime() < smsExpires }
-          ?: throw LoginFailure("请先为当前手机号获取验证码")
-      if (!code.matches(Regex("[0-9]{4,8}"))) throw LoginFailure("请输入收到的短信验证码")
+          ?: throw LoginFailure(R.string.account_request_code_first)
+      if (!code.matches(Regex("[0-9]{4,8}"))) throw LoginFailure(R.string.account_enter_sms)
       val profile = withContext(io) { client.loginSms(phone, code, key); client.account() }
       finishLogin(id, client, profile)
     }
@@ -206,7 +206,7 @@ internal class BilibiliAccountController(context: Context, private val onSession
     val client = attempt ?: return
     mutableState.value = state.value.copy(captcha = null, purpose = LoginPurpose.PASSWORD)
     operation { id ->
-      if (username.isBlank() || password.isEmpty()) throw LoginFailure("请输入账号和密码")
+      if (username.isBlank() || password.isEmpty()) throw LoginFailure(R.string.account_credentials_required)
       val profile = withContext(io) { client.loginPassword(username.trim(), password, captcha, answer); client.account() }
       finishLogin(id, client, profile)
     }
@@ -232,7 +232,7 @@ internal class BilibiliAccountController(context: Context, private val onSession
       if (id != generation) return@operation
       riskKey = key; riskExpires = SystemClock.elapsedRealtime() + 300000
       smsNextSend = SystemClock.elapsedRealtime() + 60000
-      mutableState.value = state.value.copy(message = "安全验证码已发送，5 分钟内有效")
+      mutableState.value = state.value.copy(message = R.string.account_security_sms_sent)
       startSmsCountdown()
     }
   }
@@ -243,8 +243,8 @@ internal class BilibiliAccountController(context: Context, private val onSession
     val challenge = risk ?: return
     operation { id ->
       val key = riskKey?.takeIf { SystemClock.elapsedRealtime() < riskExpires }
-          ?: throw LoginFailure("请先获取安全验证码")
-      if (!code.matches(Regex("[0-9]{4,8}"))) throw LoginFailure("请输入收到的安全验证码")
+          ?: throw LoginFailure(R.string.account_request_security_first)
+      if (!code.matches(Regex("[0-9]{4,8}"))) throw LoginFailure(R.string.account_enter_security)
       val profile = withContext(io) { client.verifyRiskSms(challenge, code, key); client.account() }
       finishLogin(id, client, profile)
     }
@@ -268,7 +268,7 @@ internal class BilibiliAccountController(context: Context, private val onSession
     try {
       withContext(NonCancellable + io) { vault.write(cookies) }
     } catch (_: Exception) {
-      throw LoginFailure("登录凭据保存失败，请重试")
+      throw LoginFailure(R.string.account_save_failed)
     } finally {
       committing = false
     }
@@ -276,7 +276,7 @@ internal class BilibiliAccountController(context: Context, private val onSession
     verifiedAccount = account
     ++sessionRevision
     attempt = null; smsKey = null; smsPhone = null; risk = null; riskKey = null
-    mutableState.value = AccountUiState(account = account, sessionRevision = sessionRevision, busy = true, hasSession = true, message = "登录成功")
+    mutableState.value = AccountUiState(account = account, sessionRevision = sessionRevision, busy = true, hasSession = true, message = R.string.account_signed_in)
     onSessionChanged()
   }
 
@@ -292,7 +292,7 @@ internal class BilibiliAccountController(context: Context, private val onSession
     cancelChallenge()
     attempt = BilibiliLoginApi(cookies, identity)
     mutableState.value = state.value.copy(webPage = page, webAttemptId = generation,
-        message = "可在官方页面登录，完成后自动核对；未返回时可点击“验证完成”")
+        message = R.string.account_sign_in_web_prompt)
   }
   fun webCookies(): String? = attempt?.cookies?.header("https://passport.bilibili.com/")
   fun completeWebLogin(expectedAttempt: Long, automatic: Boolean = false) {
@@ -311,7 +311,7 @@ internal class BilibiliAccountController(context: Context, private val onSession
         finishLogin(id, client, profile)
       } catch (e: LoginFailure) {
         if (!automatic || !e.expired) throw e
-        if (id == generation) mutableState.value = state.value.copy(message = "请继续完成网页验证，完成后可点击“验证完成”")
+        if (id == generation) mutableState.value = state.value.copy(message = R.string.account_finish_web_verify)
       }
     }
   }
@@ -324,7 +324,7 @@ internal class BilibiliAccountController(context: Context, private val onSession
       try {
         withContext(NonCancellable + io) { vault.clear() }
       } catch (_: Exception) {
-        throw LoginFailure("本地会话清理失败，请重试退出登录")
+        throw LoginFailure(R.string.account_sign_out_failed)
       } finally {
         committing = false
       }
@@ -334,7 +334,7 @@ internal class BilibiliAccountController(context: Context, private val onSession
       smsPhone = null
       ++sessionRevision
       runCatching { CookieManager.getInstance().removeAllCookies(null) }
-      mutableState.value = AccountUiState(sessionRevision = sessionRevision, message = "已退出登录",
+      mutableState.value = AccountUiState(sessionRevision = sessionRevision, message = R.string.account_signed_out,
           smsWaitSeconds = state.value.smsWaitSeconds, guestMode = state.value.guestMode)
       onSessionChanged()
     }

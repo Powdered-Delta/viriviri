@@ -1,5 +1,6 @@
 package com.m0e_n00b.spatialworkbench.compose
 
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -50,12 +51,13 @@ fun WorkbenchIconButton(
 ) {
   val source = interactionSource ?: remember { MutableInteractionSource() }
   val focused by source.collectIsFocusedAsState()
+  val busyDescription = if (busy) stringResource(R.string.common_submitting) else null
   WorkbenchIconHint(label, enabled = enabled, focused = focusable && focused) {
     IconButton(
         onClick = onClick, enabled = enabled, interactionSource = source,
         modifier = modifier.size(size).focusProperties { canFocus = focusable }.semantics {
           contentDescription = label
-          if (busy) stateDescription = "正在提交"
+          if (busyDescription != null) stateDescription = busyDescription
         },
     ) {
       if (busy) CircularProgressIndicator(Modifier.size(20.dp), color = style.accent, strokeWidth = 2.dp)

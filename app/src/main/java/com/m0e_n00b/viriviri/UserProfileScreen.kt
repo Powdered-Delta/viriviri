@@ -86,8 +86,9 @@ private fun avatarImage(app: ViriViriAppState, normalizedUrl: String?, retryAtte
 internal fun AccountAvatarButton(app: ViriViriAppState, tint: Color, onClick: () -> Unit) {
   val account = app.accountController?.state?.collectAsState()?.value?.account
   val image = avatarImage(app, normalizedThumbnailUrl(account?.avatarUrl))
-  com.m0e_n00b.spatialworkbench.compose.WorkbenchIconHint("我的主页") {
-    IconButton(onClick = onClick, modifier = Modifier.size(48.dp).semantics { contentDescription = "我的主页" }) {
+  val profileLabel = stringResource(R.string.profile_my_home)
+  com.m0e_n00b.spatialworkbench.compose.WorkbenchIconHint(profileLabel) {
+    IconButton(onClick = onClick, modifier = Modifier.size(48.dp).semantics { contentDescription = profileLabel }) {
       if (account != null && image is ThumbnailState.Ready) {
         Image(image.bitmap.asImageBitmap(), null,
             Modifier.size(30.dp).clip(CircleShape).border(1.dp, tint.copy(alpha = 0.85f), CircleShape),
@@ -111,10 +112,10 @@ internal fun UserAvatar(appState: ViriViriAppState, url: String?, name: String?,
     attempt++
   }, contentAlignment = Alignment.Center) {
     when (image) {
-      is ThumbnailState.Ready -> Image(image.bitmap.asImageBitmap(), "${name ?: "用户"}的头像",
+      is ThumbnailState.Ready -> Image(image.bitmap.asImageBitmap(), stringResource(R.string.profile_avatar_name, name ?: stringResource(R.string.profile_user)),
           Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
       ThumbnailState.Loading -> CircularProgressIndicator(Modifier.size(20.dp), color = style.text, strokeWidth = 2.dp)
-      else -> Text(if (image == ThumbnailState.Failed) "重试" else "用户", color = style.text)
+      else -> Text(if (image == ThumbnailState.Failed) stringResource(R.string.retry) else stringResource(R.string.profile_user), color = style.text)
     }
   }
 }
@@ -141,9 +142,9 @@ internal fun CreatorProfileEntry(appState: ViriViriAppState, palette: CinemaPale
         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
       UserAvatar(appState, creator?.avatarUrl, creator?.name ?: selected?.authorName, palette)
       Column {
-        Text(creator?.name ?: selected?.authorName ?: "未知作者", color = style.text,
+        Text(creator?.name ?: selected?.authorName ?: stringResource(R.string.detail_unknown_author), color = style.text,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(if (creator != null) "查看作者主页" else if (context.loadingDetails) "正在加载作者信息…" else "作者信息暂不可用",
+        Text(if (creator != null) stringResource(R.string.profile_open_creator) else if (context.loadingDetails) stringResource(R.string.profile_loading_creator) else stringResource(R.string.profile_creator_unavailable),
             color = style.secondaryText)
       }
     }
@@ -171,7 +172,7 @@ internal fun CreatorProfileEntry(appState: ViriViriAppState, palette: CinemaPale
       follow()
     }
     if (creator == null && context.detailsError != null && appState.supports(PlatformFeature.DETAILS)) {
-      TextButton(onClick = appState::retryVideoContext) { Text("重试作者信息", color = style.text) }
+      TextButton(onClick = appState::retryVideoContext) { Text(stringResource(R.string.profile_retry_creator), color = style.text) }
     }
   }
 }
@@ -180,7 +181,7 @@ internal fun CreatorProfileEntry(appState: ViriViriAppState, palette: CinemaPale
 internal fun UserProfileScreen(appState: ViriViriAppState, palette: CinemaPalette,
     onVideoSelected: (() -> Unit)? = null, nativeActions: (@Composable () -> Unit)? = null, onOpenHistory: (() -> Unit)? = null) {
   if (!appState.supports(PlatformFeature.CREATOR_PROFILES)) {
-    Text("当前平台不支持作者主页")
+    Text(stringResource(R.string.profile_unsupported))
     return
   }
   val state by appState.userProfiles.state.collectAsState()
@@ -250,18 +251,18 @@ internal fun UserProfileScreen(appState: ViriViriAppState, palette: CinemaPalett
       WorkbenchPageHeader(
           title = when {
             ownerAccount != null -> stringResource(R.string.guest_profile_title)
-            nativeActions == null -> "用户主页"
-            else -> "UP 主资料"
+            nativeActions == null -> stringResource(R.string.profile_user_home)
+            else -> stringResource(R.string.profile_creator_title)
           },
           style = style,
-          leading = { PanelIconButton(Icons.AutoMirrored.Filled.ArrowBack, "返回", style, onClick = close) },
+          leading = { PanelIconButton(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.nav_back), style, onClick = close) },
       ) {
         if (ownerAccount != null && onOpenHistory != null) {
-          PanelIconButton(Icons.Default.History, "观看历史", style, onClick = onOpenHistory)
+          PanelIconButton(Icons.Default.History, stringResource(R.string.history_title), style, onClick = onOpenHistory)
         }
         if (ownerAccount != null) {
           GuestModeProfileButton(appState, account, style)
-          PanelIconButton(Icons.Default.Settings, "设置", style, onClick = appState::openPlaybackSettings)
+          PanelIconButton(Icons.Default.Settings, stringResource(R.string.nav_settings), style, onClick = appState::openPlaybackSettings)
         }
         nativeActions?.invoke()
       }
@@ -273,24 +274,24 @@ internal fun UserProfileScreen(appState: ViriViriAppState, palette: CinemaPalett
       }
       LazyColumn(state = list, modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(LocalWorkbenchTheme.current.pageSpacing)) {
         if (state.uploadsQuery.isNotEmpty()) item(key = "query") {
-          WorkbenchSecondaryText("「${state.uploadsQuery}」的投稿搜索结果", style)
+          WorkbenchSecondaryText(stringResource(R.string.profile_upload_results, state.uploadsQuery), style)
         }
         if (state.uploadsQuery.isEmpty()) item(key = "profile") {
           Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
               UserAvatar(appState, state.profile?.avatarUrl, state.profile?.name, palette, Modifier.size(72.dp))
               Column {
-                Text(state.profile?.name ?: "用户 ${state.creator?.creatorId.orEmpty()}", color = style.text, fontWeight = FontWeight.Bold)
+                Text(state.profile?.name ?: stringResource(R.string.profile_creator_id, state.creator?.creatorId.orEmpty()), color = style.text, fontWeight = FontWeight.Bold)
                 Text("${if (legacyUid != null) "UID" else "ID"} ${state.creator?.creatorId.orEmpty()}", color = style.secondaryText)
               }
             }
-            val badges = listOfNotNull(state.profile?.level?.let { "等级 $it" },
-                state.profile?.membershipLabel ?: ownerAccount?.takeIf { it.vip }?.let { "大会员" })
+            val badges = listOfNotNull(state.profile?.level?.let { stringResource(R.string.profile_level, it) },
+                state.profile?.membershipLabel ?: ownerAccount?.takeIf { it.vip }?.let { stringResource(R.string.profile_premium) })
             if (badges.isNotEmpty()) Text(badges.joinToString(" · "), color = style.secondaryText)
             if (ownerAccount != null && nativeActions != null) {
               val privateStats = listOfNotNull(
-                  ownerAccount.coins?.let { "硬币 " + java.math.BigDecimal.valueOf(it).stripTrailingZeros().toPlainString() },
-                  ownerAccount.experience?.let { "经验 $it" + (ownerAccount.nextLevelExperience?.let { next -> " / $next" } ?: "") })
+                  ownerAccount.coins?.let { stringResource(R.string.profile_coin_count, java.math.BigDecimal.valueOf(it).stripTrailingZeros().toPlainString()) },
+                  ownerAccount.experience?.let { stringResource(R.string.profile_exp, it) + (ownerAccount.nextLevelExperience?.let { next -> " / $next" } ?: "") })
               if (privateStats.isNotEmpty()) Text(privateStats.joinToString(" · "), color = style.text)
             }
             if (legacyUid != null && ownerAccount == null) FollowButton(appState, legacyUid, palette) {
@@ -299,24 +300,24 @@ internal fun UserProfileScreen(appState: ViriViriAppState, palette: CinemaPalett
                   appState.userProfiles.state.value.identity == identity && appState.userProfiles.state.value.creator == state.creator
             }
             state.profile?.biography?.let { Text(it, color = style.text) }
-            state.profile?.verification?.let { Text("认证 · $it", color = style.secondaryText) }
+            state.profile?.verification?.let { Text(stringResource(R.string.profile_verified, it), color = style.secondaryText) }
             val stats = listOfNotNull(
-                state.profile?.followingCount?.let { "关注 $it" }, state.profile?.followers?.let { "粉丝 $it" },
-                state.profile?.receivedLikes?.let { "获赞 $it" }, state.profile?.uploadCount?.let { "投稿 $it" })
+                state.profile?.followingCount?.let { stringResource(R.string.profile_following, it) }, state.profile?.followers?.let { stringResource(R.string.profile_followers, it) },
+                state.profile?.receivedLikes?.let { stringResource(R.string.profile_received_likes, it) }, state.profile?.uploadCount?.let { stringResource(R.string.profile_upload_count, it) })
             if (stats.isNotEmpty()) Text(stats.joinToString(" · "), color = style.secondaryText)
-            if (state.loadingProfile) Text("正在加载资料…", color = style.secondaryText)
+            if (state.loadingProfile) Text(stringResource(R.string.profile_loading), color = style.secondaryText)
             state.profileError?.let {
               Text(it, color = style.secondaryText)
-              TextButton(onClick = { currentView?.let(appState.userProfiles::retryProfile) }) { Text("重试资料", color = style.text) }
+              TextButton(onClick = { currentView?.let(appState.userProfiles::retryProfile) }) { Text(stringResource(R.string.profile_retry), color = style.text) }
             }
-            Text("视频投稿", color = style.text, fontWeight = FontWeight.Bold)
+            Text(stringResource(R.string.profile_uploads), color = style.text, fontWeight = FontWeight.Bold)
           }
         }
         if (state.firstPage > 1) item(key = "previous") {
           TextButton(onClick = {
             currentView?.let { if (state.canLoadPrevious) appState.userProfiles.loadPrevious(it) else appState.userProfiles.loadFirstPage(it) }
           }, enabled = currentView != null && !state.loadingUploads && !state.uploadsPaused && state.uploadsError == null) {
-            Text(if (state.canLoadPrevious) "加载前一页（当前从第 ${state.firstPage} 页开始）" else "更早游标已释放，返回第一页", color = style.text)
+            Text(if (state.canLoadPrevious) stringResource(R.string.profile_previous_page, state.firstPage) else stringResource(R.string.profile_restart_cursor), color = style.text)
           }
         }
         items(state.videos, key = { it.identity.stableKey }) { video ->
@@ -329,26 +330,28 @@ internal fun UserProfileScreen(appState: ViriViriAppState, palette: CinemaPalett
         }
         item(key = "pagination") {
           Column {
-            if (state.loadingUploads) Text("正在加载投稿…", color = style.secondaryText)
+            if (state.loadingUploads) Text(stringResource(R.string.profile_loading_uploads), color = style.secondaryText)
             else if (state.uploadsPaused) {
-              Text("投稿加载已暂停，已保留播放前的位置。", color = style.secondaryText)
+              Text(stringResource(R.string.profile_uploads_paused), color = style.secondaryText)
               TextButton(onClick = { currentView?.let(appState.userProfiles::retryUploads) }) {
-                Text("继续加载第 ${state.failedPage} 页", color = style.text)
+                val label = state.failedPage?.let { stringResource(R.string.profile_continue_page, it) }
+                    ?: stringResource(R.string.profile_retry_uploads)
+                Text(label, color = style.text)
               }
             } else if (state.uploadsError != null) {
               Text(state.uploadsError!!, color = style.secondaryText)
-              TextButton(onClick = { currentView?.let(appState.userProfiles::retryUploads) }) { Text("重试投稿", color = style.text) }
+              TextButton(onClick = { currentView?.let(appState.userProfiles::retryUploads) }) { Text(stringResource(R.string.profile_retry_uploads), color = style.text) }
             } else if (state.videos.isEmpty() && !state.hasMore) {
-              Text(if (state.uploadsQuery.isEmpty()) "暂无可播放的视频投稿" else "没有找到匹配的投稿", color = style.secondaryText)
-            } else if (state.hasMore) TextButton(onClick = { currentView?.let(appState.userProfiles::loadMore) }) { Text("加载更多", color = style.text) }
-            else Text("已到最后一页", color = style.secondaryText)
+              Text(if (state.uploadsQuery.isEmpty()) stringResource(R.string.profile_no_uploads) else stringResource(R.string.profile_no_search_uploads), color = style.secondaryText)
+            } else if (state.hasMore) TextButton(onClick = { currentView?.let(appState.userProfiles::loadMore) }) { Text(stringResource(R.string.list_loading_more), color = style.text) }
+            else Text(stringResource(R.string.profile_last_page), color = style.secondaryText)
             if (state.uploadsError != null || state.uploadsPaused) {
               TextButton(onClick = { currentView?.let(appState.userProfiles::loadFirstPage) },
                   enabled = currentView != null && !state.loadingUploads) {
-                Text("重新加载第一页", color = style.text)
+                Text(stringResource(R.string.profile_reload_first_page), color = style.text)
               }
             }
-            if (state.pages.size >= 5) Text("保留最近浏览的 5 页；可加载前一页或继续浏览。", color = style.secondaryText)
+            if (state.pages.size >= 5) Text(stringResource(R.string.profile_page_window), color = style.secondaryText)
           }
         }
       }
@@ -376,22 +379,22 @@ private fun ProfileUploadSearchField(
     AppInputField("profile-upload-search", draft, { draft = it }, app.inputController,
         modifier = Modifier.weight(1f).border(1.dp, style.border, MaterialTheme.shapes.small)
             .padding(LocalWorkbenchTheme.current.fieldInset),
-        handle = input, imeAction = ImeAction.Search, readoutLabel = "搜索当前用户的视频",
+        handle = input, imeAction = ImeAction.Search, readoutLabel = stringResource(R.string.profile_search),
         textStyle = TextStyle(color = style.text), cursorColor = style.text,
         onEditorAction = { submit(draft.text) }, admitted = ::admitted,
         decorationBox = { field ->
           Box {
-            if (draft.text.isBlank()) Text("搜索当前用户的视频", color = style.secondaryText)
+            if (draft.text.isBlank()) Text(stringResource(R.string.profile_search), color = style.secondaryText)
             field()
           }
         })
     if (draft.text.isNotEmpty() || query.isNotEmpty()) {
-      PanelIconButton(Icons.Default.Close, "清空投稿搜索", style, enabled = view != null) {
+      PanelIconButton(Icons.Default.Close, stringResource(R.string.profile_clear_search), style, enabled = view != null) {
         draft = TextFieldValue()
         submit("")
       }
     }
-    PanelIconButton(Icons.Default.Search, "搜索投稿", style, enabled = view != null && draft.text.isNotBlank()) {
+    PanelIconButton(Icons.Default.Search, stringResource(R.string.profile_search_uploads), style, enabled = view != null && draft.text.isNotBlank()) {
       submit(draft.text)
     }
   }
@@ -413,19 +416,19 @@ private fun ProfileUploadRow(video: Recommendation, appState: ViriViriAppState, 
     if (image is ThumbnailState.Ready) {
       Image(image.bitmap.asImageBitmap(), video.title, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
     } else {
-      Text(if (image == ThumbnailState.Failed) "封面不可用" else "封面", color = style.secondaryText)
+      Text(if (image == ThumbnailState.Failed) stringResource(R.string.profile_cover_unavailable) else stringResource(R.string.profile_cover), color = style.secondaryText)
     }
     video.durationSeconds?.let { WorkbenchMediaBadge(formatTransportTimecode(it * 1000L)) }
   }) {
     Text(video.title, color = style.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
     val metrics = listOfNotNull(
-        video.viewCount?.let { formatMetric(it, "播放") },
-        video.danmakuCount?.let { formatMetric(it, "弹幕") },
+        video.viewCount?.let { stringResource(R.string.detail_views, formatMetric(it)) },
+        video.danmakuCount?.let { stringResource(R.string.detail_danmaku_count, formatMetric(it)) },
     )
     if (metrics.isNotEmpty()) WorkbenchSecondaryText(metrics.joinToString(" · "), style)
     val details = listOfNotNull(
-        publishedDate?.let { "发布于 $it" },
-        "充电专属".takeIf { video.access == com.m0e_n00b.spatialworkbench.core.ContentAccess.CHARGING_EXCLUSIVE },
+        publishedDate?.let { stringResource(R.string.profile_published, it) },
+        stringResource(R.string.profile_charging).takeIf { video.access == com.m0e_n00b.spatialworkbench.core.ContentAccess.CHARGING_EXCLUSIVE },
     )
     if (details.isNotEmpty()) WorkbenchSecondaryText(details.joinToString(" · "), style)
   }

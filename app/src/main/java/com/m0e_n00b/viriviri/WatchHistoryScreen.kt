@@ -1,5 +1,6 @@
 package com.m0e_n00b.viriviri
 
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -65,6 +66,9 @@ internal fun WatchHistoryScreen(
     var failed by remember { mutableStateOf(false) }
     var failedCursor by remember { mutableStateOf<WatchCursor?>(null) }
     val scope = rememberCoroutineScope()
+    val deleteUnconfirmed = stringResource(R.string.history_delete_unconfirmed)
+    val deleteFailed = stringResource(R.string.history_delete_failed)
+    val deleteMissingKey = stringResource(R.string.history_delete_missing_key)
     var pendingDelete by remember { mutableStateOf<HistoryRemoval?>(null) }
     var deleting by remember { mutableStateOf(false) }
     var deleteError by remember { mutableStateOf<String?>(null) }
@@ -96,7 +100,7 @@ internal fun WatchHistoryScreen(
               action.record.local?.let(app.localWatchHistory::delete)
               val cloudRecord = action.record.cloud
               if (cloudRecord != null && uid != null) {
-                val cloudKey = cloudRecord.cloudKey ?: throw EngagementFailure("云端记录缺少删除标识")
+                val cloudKey = cloudRecord.cloudKey ?: throw EngagementFailure(deleteMissingKey)
                 app.deleteCloudWatchHistory(uid, revision, cloudKey)
                 removedCloudKeys.add(cloudKey)
                 cloud = cloud.filterNot { it.cloudKey == cloudKey }
@@ -106,11 +110,11 @@ internal fun WatchHistoryScreen(
         } catch (cancel: CancellationException) {
           throw cancel
         } catch (_: EngagementUnknown) {
-          deleteError = "云端操作结果待确认，请刷新历史"
+          deleteError = deleteUnconfirmed
         } catch (failure: EngagementFailure) {
           deleteError = failure.readable
         } catch (_: Exception) {
-          deleteError = "历史记录操作失败"
+          deleteError = deleteFailed
         } finally {
           deleting = false
         }
@@ -148,17 +152,17 @@ internal fun WatchHistoryScreen(
             .clickable(indication = null,
             interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }) {}) {
           WorkbenchPageHeader(
-              title = "观看历史", style = style,
-              subtitle = if (uid == null) "本机记录" else "本机和云端记录",
-              leading = { PanelIconButton(Icons.AutoMirrored.Filled.ArrowBack, "返回", style, onClick = onBack) },
+              title = stringResource(R.string.history_title), style = style,
+              subtitle = if (uid == null) stringResource(R.string.history_local_records) else stringResource(R.string.history_all_records),
+              leading = { PanelIconButton(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.nav_back), style, onClick = onBack) },
           ) {
             TextButton(onClick = { pendingDelete = HistoryRemoval.Bulk() },
                 enabled = !deleting && (canClearLocal || canClearCloud),
                 colors = ButtonDefaults.textButtonColors(contentColor = style.text)) {
-              Text("清空历史")
+              Text(stringResource(R.string.history_clear))
             }
             if (uid != null) {
-              PanelIconButton(Icons.Default.Refresh, "刷新历史", style, enabled = !loading && !deleting) { load(null) }
+              PanelIconButton(Icons.Default.Refresh, stringResource(R.string.history_refresh), style, enabled = !loading && !deleting) { load(null) }
             }
             onImmersive?.let { PancakeImmersiveAction(onClick = it) }
           }
@@ -175,10 +179,10 @@ internal fun WatchHistoryScreen(
             }
             item {
               when {
-                loading || resolvingAccount -> WorkbenchSecondaryText("正在加载…", style)
-                failed -> TextButton(onClick = { load(failedCursor) }) { Text("云端加载失败，重试", color = style.highlightText) }
-                next != null -> TextButton(onClick = { load(next) }) { Text("加载更多", color = style.highlightText) }
-                records.isEmpty() -> WorkbenchSecondaryText("暂无观看记录", style)
+                loading || resolvingAccount -> WorkbenchSecondaryText(stringResource(R.string.common_loading), style)
+                failed -> TextButton(onClick = { load(failedCursor) }) { Text(stringResource(R.string.history_cloud_retry), color = style.highlightText) }
+                next != null -> TextButton(onClick = { load(next) }) { Text(stringResource(R.string.list_loading_more), color = style.highlightText) }
+                records.isEmpty() -> WorkbenchSecondaryText(stringResource(R.string.history_empty), style)
               }
             }
           }
@@ -203,6 +207,13 @@ private fun WatchHistoryDeleteConfirmation(
 ) {
   // A Spatial panel has its own window context. Keep confirmation in its Compose hierarchy.
   val bulk = action is HistoryRemoval.Bulk
+  val title = stringResource(if (bulk) R.string.history_clear_title else R.string.history_delete)
+  val message = when (action) {
+    is HistoryRemoval.Bulk -> stringResource(R.string.history_clear_prompt)
+    is HistoryRemoval.Single -> stringResource(
+        R.string.history_delete_prompt, action.record.resume.video.title, stringResource(action.record.sourceLabelRes),
+    )
+  }
   var localSelected by remember(action) { mutableStateOf(false) }
   var cloudSelected by remember(action) { mutableStateOf(false) }
   val clearLocal = localSelected && canClearLocal
@@ -212,31 +223,31 @@ private fun WatchHistoryDeleteConfirmation(
         .pointerInput(Unit) { detectTapGestures {} })
     WorkbenchDialogSurface(
         modifier = Modifier.align(Alignment.Center).padding(style.horizontalPadding)
-            .widthIn(max = 400.dp).fillMaxWidth().semantics { paneTitle = action.title },
+            .widthIn(max = 400.dp).fillMaxWidth().semantics { paneTitle = title },
         style = style,
   ) {
-      WorkbenchTitle(action.title, style)
-      Text(action.message)
+      WorkbenchTitle(title, style)
+      Text(message)
       if (bulk) {
-        HistorySourceChoice("本机 · 当前平台在此设备上的观看记录", clearLocal, canClearLocal, style) {
+        HistorySourceChoice(stringResource(R.string.history_clear_local), clearLocal, canClearLocal, style) {
           localSelected = it
         }
-        HistorySourceChoice("云端 · 当前哔哩哔哩账号的全部云端历史", clearCloud, canClearCloud, style) {
+        HistorySourceChoice(stringResource(R.string.history_clear_cloud), clearCloud, canClearCloud, style) {
           cloudSelected = it
         }
         if (clearCloud) {
-          WorkbenchSecondaryText("包括其他设备同步的记录。若同时选择本机，将在云端确认成功后清空本机。", style)
+          WorkbenchSecondaryText(stringResource(R.string.history_clear_cloud_detail), style)
         }
       }
       Row(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         TextButton(onClick = onCancel, colors = ButtonDefaults.textButtonColors(contentColor = style.text)) {
-          Text("取消")
+          Text(stringResource(R.string.common_cancel))
         }
         Button(onClick = { onConfirm(if (bulk) HistoryRemoval.Bulk(clearLocal, clearCloud) else action) },
             enabled = !bulk || clearLocal || clearCloud, colors = ButtonDefaults.buttonColors(
             backgroundColor = LocalWorkbenchTheme.current.danger,
             contentColor = LocalWorkbenchTheme.current.onDanger)) {
-          Text(action.confirmLabel)
+          Text(stringResource(if (bulk) R.string.history_confirm_clear else R.string.history_confirm_delete))
         }
       }
     }
@@ -256,28 +267,15 @@ private fun HistorySourceChoice(label: String, checked: Boolean, enabled: Boolea
 }
 
 private sealed interface HistoryRemoval {
-  val title: String
-  val message: String
-  val confirmLabel: String
-
-  data class Single(val record: MergedWatchRecord) : HistoryRemoval {
-    override val title = "删除观看记录"
-    override val message = "删除「${record.resume.video.title}」的${record.sourceLabel.replace(" + ", "和")}记录？"
-    override val confirmLabel = "删除记录"
-  }
-
-  data class Bulk(val local: Boolean = false, val cloud: Boolean = false) : HistoryRemoval {
-    override val title = "清空观看历史"
-    override val message = "选择要清空的来源。此操作无法撤销。"
-    override val confirmLabel = "确认清空"
-  }
+  data class Single(val record: MergedWatchRecord) : HistoryRemoval
+  data class Bulk(val local: Boolean = false, val cloud: Boolean = false) : HistoryRemoval
 }
 
-private val MergedWatchRecord.sourceLabel: String
+private val MergedWatchRecord.sourceLabelRes: Int
   get() = when {
-    local != null && cloud != null -> "本机 + 云端"
-    cloud != null -> "云端"
-    else -> "本机"
+    local != null && cloud != null -> R.string.history_both_sources
+    cloud != null -> R.string.history_cloud_source
+    else -> R.string.history_local_source
   }
 
 @Composable
@@ -300,17 +298,17 @@ private fun WatchHistoryRow(
         Image(thumbnail.bitmap.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
       }
   }, trailing = {
-    PanelIconButton(Icons.Default.DeleteOutline, "删除观看记录", style, enabled = deleteEnabled, onClick = onDelete)
+    PanelIconButton(Icons.Default.DeleteOutline, stringResource(R.string.history_delete), style, enabled = deleteEnabled, onClick = onDelete)
   }) {
       Text(video.title, color = style.text, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
       val part = video.partNumber?.let { "P" + it + " " + video.partTitle.orEmpty() }
-      val progress = if (record.completed) "已看完" else formatTransportTimecode(record.positionMs) +
+      val progress = if (record.completed) stringResource(R.string.history_completed) else formatTransportTimecode(record.positionMs) +
           (video.durationSeconds?.let { " / " + formatTransportTimecode(it * 1_000L) } ?: "")
       Text(listOfNotNull(video.authorName.takeIf { it.isNotBlank() }, part, progress).joinToString(" · "),
           style = MaterialTheme.typography.body2, color = style.secondaryText, maxLines = 2,
           overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
       Surface(shape = MaterialTheme.shapes.small, color = style.surfaceStrong, contentColor = style.text) {
-        Text(entry.sourceLabel, Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+        Text(stringResource(entry.sourceLabelRes), Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
             style = MaterialTheme.typography.caption)
       }
   }

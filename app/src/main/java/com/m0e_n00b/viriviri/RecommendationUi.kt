@@ -1,5 +1,6 @@
 package com.m0e_n00b.viriviri
 
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -324,7 +325,7 @@ private fun CenterContentWorkspace(
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp, vertical = 4.dp),
             ) {
               Text(
-                  text = if (state.profilePlaybackReturn) "返回用户主页" else
+                  text = if (state.profilePlaybackReturn) stringResource(R.string.viewer_back_profile) else
                       when (state.searchWorkspace.workbenchReturnTarget) {
                         WorkbenchReturnTarget.VIDEO_LIST -> stringResource(R.string.nav_video_list)
                         WorkbenchReturnTarget.SEARCH_RESULTS -> stringResource(R.string.search_results)
@@ -454,7 +455,7 @@ private fun CenterWorkspaceHeader(
       SearchWorkspaceRoute.SEARCH_EMPTY,
       SearchWorkspaceRoute.SEARCH_RESULTS -> {
         if (!appState.supports(PlatformFeature.SEARCH)) {
-          Text("当前平台不支持搜索", color = style.secondaryText)
+          Text(stringResource(R.string.search_platform_unavailable), color = style.secondaryText)
           return@Row
         }
         val inputHandle = remember { InputFieldHandle() }
@@ -668,7 +669,7 @@ internal fun VideoListPanel(
           if (state.isLoadingNextPage || state.paginationPaused || state.paginationError != null) {
             PaginationStatus(state, palette, onRetryPagination)
           } else if (canLoadNext) {
-            TextButton(onClick = onLoadNextPage) { Text("继续加载", color = style.text) }
+            TextButton(onClick = onLoadNextPage) { Text(stringResource(R.string.list_continue_loading), color = style.text) }
           }
         }
     isGridView ->
@@ -722,11 +723,11 @@ private fun PaginationStatus(state: ViriViriUiState, palette: CinemaPalette, onR
     state.paginationError != null || state.paginationPaused ->
         Column(modifier = Modifier.padding(8.dp)) {
           Text(
-              state.paginationError ?: "此页没有新增视频，自动加载已暂停",
+              state.paginationError ?: stringResource(R.string.list_pagination_paused),
               color = palette.composeColor(CinemaColorRole.SECONDARY_TEXT),
           )
           TextButton(onClick = onRetryPagination) {
-            Text(if (state.paginationPaused) "继续加载" else stringResource(R.string.retry),
+            Text(if (state.paginationPaused) stringResource(R.string.list_continue_loading) else stringResource(R.string.retry),
                 color = palette.composeColor(CinemaColorRole.NORMAL_TEXT))
           }
         }
@@ -799,18 +800,18 @@ private fun RecommendationCard(
         verticalAlignment = Alignment.CenterVertically,
     ) {
       Text(
-          formatMetric(recommendation.viewCount, "播放"),
+          stringResource(R.string.detail_views, formatMetric(recommendation.viewCount)),
           color = palette.composeColor(CinemaColorRole.SECONDARY_TEXT),
       )
       recommendation.likeCount?.let { likeCount ->
         Icon(
             imageVector = Icons.Default.Favorite,
-            contentDescription = "Likes",
+            contentDescription = stringResource(R.string.list_likes_description),
             tint = palette.composeColor(CinemaColorRole.SECONDARY_TEXT),
             modifier = Modifier.size(14.dp),
         )
         Text(
-            formatMetric(likeCount, "点赞"),
+            stringResource(R.string.list_likes_count, formatMetric(likeCount)),
             color = palette.composeColor(CinemaColorRole.SECONDARY_TEXT),
         )
       }
@@ -818,13 +819,15 @@ private fun RecommendationCard(
   }
 }
 
-internal fun formatMetric(value: Long?, label: String): String =
-    when {
-      value == null -> "$label --"
-      value >= 100_000_000L -> "$label %.1f亿".format(value / 100_000_000f)
-      value >= 10_000L -> "$label %.1f万".format(value / 10_000f)
-      else -> "$label $value"
-    }
+@Composable
+internal fun formatMetric(value: Long?): String {
+  if (value == null) return "--"
+  val locale = LocalConfiguration.current.locales[0]
+  return remember(value, locale) {
+    android.icu.text.CompactDecimalFormat.getInstance(locale, android.icu.text.CompactDecimalFormat.CompactStyle.SHORT)
+        .format(value)
+  }
+}
 
 @Composable
 private fun RecommendationThumbnailContent(state: ThumbnailState?, palette: CinemaPalette) {
@@ -864,10 +867,10 @@ private fun RecommendationRow(
 private fun Viewer(state: ViriViriUiState, appState: ViriViriAppState) {
   Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
     androidx.activity.compose.BackHandler(enabled = !state.accountOpen && !state.profileOpen && !state.engagementOpen, onBack = appState::returnToRecommendations)
-    Button(onClick = appState::returnToRecommendations) { Text(if (state.profilePlaybackReturn) "返回用户主页" else "Back to recommendations") }
+    Button(onClick = appState::returnToRecommendations) { Text(if (state.profilePlaybackReturn) stringResource(R.string.viewer_back_profile) else stringResource(R.string.viewer_back_recommendations)) }
     CreatorProfileEntry(appState)
     EngagementEntry(appState, LocalWorkbenchTheme.current.palette)
-    Text(state.selected?.title ?: "Selected video", color = LocalWorkbenchTheme.current.panel.text)
+    Text(state.selected?.title ?: stringResource(R.string.viewer_selected_video), color = LocalWorkbenchTheme.current.panel.text)
     state.error?.let { Text(it, color = LocalWorkbenchTheme.current.danger) }
     VideoMetadata(appState, LocalWorkbenchTheme.current.palette)
     VideoDescription(appState, LocalWorkbenchTheme.current.palette)

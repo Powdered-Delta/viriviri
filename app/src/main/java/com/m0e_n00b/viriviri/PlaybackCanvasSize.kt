@@ -2,12 +2,12 @@ package com.m0e_n00b.viriviri
 
 /** Physical scale of the existing MediaStage and its attached non-video overlays. */
 enum class PlaybackCanvasSize(
-    val label: String,
+    @androidx.annotation.StringRes val labelRes: Int,
     val scale: Float,
 ) {
-  COMPACT("紧凑", 0.82f),
-  STANDARD("标准", 1.0f),
-  LARGE("宽大", 1.18f),
+  COMPACT(R.string.canvas_size_compact, 0.82f),
+  STANDARD(R.string.canvas_size_standard, 1.0f),
+  LARGE(R.string.canvas_size_large, 1.18f),
 
   ;
 

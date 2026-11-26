@@ -1371,7 +1371,7 @@ SHORTS_COMMENTS  [契约]
 | 术语 | 代码 | 取值 |
 | --- | --- | --- |
 | 清晰度 | `PlaybackQuality` | `AUTO` / `360p` / `480p` / `720p` / `1080p` |
-| 显示比例 | `PlaybackDisplayRatio` | `Auto` / `16:9` / `4:3` / `1:1` / `9:16` |
+| 显示比例 | `PlaybackDisplayRatio` | 自动（英文 Auto）/ `16:9` / `4:3` / `1:1` / `9:16` |
 | 画布大小 | `PlaybackCanvasSize` | `紧凑 0.82` / `标准 1.00` / `宽大 1.18`（钳制 0.70–2.00） |
 | 倍速 | `PlaybackSpeedControl` | [实现] 日常菜单为 0.75 / 1 / 1.25 / 1.5 / 2 / 2.5 / 3x，由 `player.playbackParameters.speed` 驱动 |
 | 音量 | `PlaybackVolumeControl` | 由 `player.volume` 驱动 |

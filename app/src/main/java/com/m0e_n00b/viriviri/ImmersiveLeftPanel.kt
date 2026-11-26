@@ -74,7 +74,7 @@ private fun ImmersiveVideoDetailPanel(
         val ui by appState.state.collectAsState()
         if (ui.profilePlaybackReturn) androidx.compose.material.TextButton(onClick = {
           if (onReturnProfile != null) onReturnProfile() else appState.returnToRecommendations()
-        }) { Text("返回用户主页", color = style.text) }
+        }) { Text(stringResource(R.string.viewer_back_profile), color = style.text) }
         WorkbenchSection(style = style) {
           VideoDescription(appState, palette)
         }

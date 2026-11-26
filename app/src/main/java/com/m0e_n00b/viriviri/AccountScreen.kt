@@ -30,10 +30,11 @@ import com.m0e_n00b.spatialworkbench.core.InputMode
 internal fun AccountScreen(appState: ViriViriAppState, palette: CinemaPalette, onBack: () -> Unit, nativeActions: (@Composable () -> Unit)? = null, onOpenHistory: (() -> Unit)? = null) {
   val controller = appState.accountController
   if (!appState.supports(PlatformFeature.LEGACY_ACCOUNT) || controller == null) {
-    Text("当前平台不支持账号登录")
+    Text(stringResource(R.string.account_login_unavailable))
     return
   }
   val state by controller.state.collectAsState()
+  val riskPhone = state.riskPhone
   val style = LocalWorkbenchTheme.current.panelFor(palette)
   var method by remember { mutableStateOf(LoginPurpose.SMS) }
   var username by remember { mutableStateOf(TextFieldValue()) }
@@ -43,7 +44,12 @@ internal fun AccountScreen(appState: ViriViriAppState, palette: CinemaPalette, o
   var riskCode by remember { mutableStateOf(TextFieldValue()) }
   var agreed by remember { mutableStateOf(false) }
   var captchaReload by remember(state.captcha?.id) { mutableStateOf(0) }
-  var localError by remember { mutableStateOf<String?>(null) }
+  var localError by remember { mutableStateOf<Int?>(null) }
+  val loginError = state.error?.let { error ->
+    error.platformCode?.let { stringResource(error.messageRes, it) } ?: stringResource(error.messageRes)
+  }
+  val feedback = localError?.let { stringResource(it) } ?: loginError
+  val message = state.message?.let { stringResource(it) }
   val keyboardChoice = remember(state.hasSession) { mutableStateOf(InputMode.INTERNAL) }
   val accountHandle = remember(keyboardChoice) { InputFieldHandle(keyboardChoice) }
   val secretHandle = remember(keyboardChoice) { InputFieldHandle(keyboardChoice) }
@@ -59,36 +65,36 @@ internal fun AccountScreen(appState: ViriViriAppState, palette: CinemaPalette, o
   fun sendCode() {
     if (state.busy) return
     localError = null
-    if (!agreed) { localError = "请先阅读并同意登录协议"; return }
-    if (!phone.text.matches(Regex("1[0-9]{10}"))) { localError = "请输入中国大陆 11 位手机号"; return }
+    if (!agreed) { localError = R.string.account_agreement_required; return }
+    if (!phone.text.matches(Regex("1[0-9]{10}"))) { localError = R.string.account_phone_invalid; return }
     appState.inputController.hide()
     controller.sendSms(phone.text)
   }
   fun submit() {
     if (state.busy) return
     localError = null
-    if (!agreed) { localError = "请先阅读并同意登录协议"; return }
+    if (!agreed) { localError = R.string.account_agreement_required; return }
     if (method == LoginPurpose.SMS) {
       appState.inputController.hide()
       controller.loginSms(phone.text, code.text)
     }
-    else if (username.text.isBlank() || password.text.isEmpty()) localError = "请输入账号和密码"
+    else if (username.text.isBlank() || password.text.isEmpty()) localError = R.string.account_credentials_required
     else { appState.inputController.hide(); controller.loginPassword(username.text, password.text) }
   }
   val ui by appState.state.collectAsState()
   if (nativeActions != null) HostBackHandler(enabled = !ui.inputUi.visible, onBack = onBack)
   WorkbenchPage(style = style) {
-    WorkbenchPageHeader("账号", style,
-        leading = { PanelIconButton(Icons.AutoMirrored.Filled.ArrowBack, "返回", style, onClick = onBack) }) {
+    WorkbenchPageHeader(stringResource(R.string.nav_account), style,
+        leading = { PanelIconButton(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.nav_back), style, onClick = onBack) }) {
       if (state.account == null && onOpenHistory != null) TextButton(onClick = onOpenHistory) {
-        Text("本地观看历史", color = style.text)
+        Text(stringResource(R.string.account_local_history), color = style.text)
       }
       nativeActions?.invoke()
     }
     val captcha = state.captcha
     val webPage = state.webPage
     if (captcha != null || webPage != null) {
-      Text(state.message ?: "完成验证后将继续本次操作", color = style.secondaryText)
+      Text(message ?: stringResource(R.string.account_verify_continue), color = style.secondaryText)
       BilibiliLoginWebView(
           page = webPage, captcha = captcha, seedCookies = controller.webCookies(),
           attemptId = state.webAttemptId, reloadKey = captchaReload,
@@ -105,13 +111,13 @@ internal fun AccountScreen(appState: ViriViriAppState, palette: CinemaPalette, o
             }
           },
           onCancel = { controller.cancelChallenge(); password = TextFieldValue() },
-          onError = { localError = "验证页面加载失败，请重试或检查网络" },
+          onError = { localError = R.string.account_verify_load_failed },
       )
-      (localError ?: state.error)?.let { Text(it, color = style.text) }
+      feedback?.let { Text(it, color = style.text) }
       Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (webPage != null) Button(onClick = { controller.completeWebLogin(state.webAttemptId) }, enabled = !state.busy) { Text("验证完成") }
-        if (captcha != null && localError != null) TextButton(onClick = { localError = null; captchaReload++ }) { Text("重新加载验证码", color = style.text) }
-        TextButton(onClick = { password = TextFieldValue(); controller.cancelChallenge(); localError = null }) { Text("取消验证", color = style.text) }
+        if (webPage != null) Button(onClick = { controller.completeWebLogin(state.webAttemptId) }, enabled = !state.busy) { Text(stringResource(R.string.account_verify_done)) }
+        if (captcha != null && localError != null) TextButton(onClick = { localError = null; captchaReload++ }) { Text(stringResource(R.string.account_reload_captcha), color = style.text) }
+        TextButton(onClick = { password = TextFieldValue(); controller.cancelChallenge(); localError = null }) { Text(stringResource(R.string.account_cancel_verification), color = style.text) }
       }
     } else {
       Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
@@ -122,33 +128,35 @@ internal fun AccountScreen(appState: ViriViriAppState, palette: CinemaPalette, o
           Text(stringResource(R.string.guest_profile_description), color = style.secondaryText)
           Button(onClick = appState::openOwnProfile) { Text(stringResource(R.string.guest_profile_return)) }
         } else if (account != null || state.hasSession || state.restoring) {
-          Text(account?.name ?: "已保存的登录会话", color = style.text, style = MaterialTheme.typography.h5)
-          account?.let { Text("UID ${it.uid}" + if (it.vip) " · 大会员" else "", color = style.secondaryText) }
+          Text(account?.name ?: stringResource(R.string.account_saved_session), color = style.text, style = MaterialTheme.typography.h5)
+          account?.let { Text(if (it.vip) stringResource(R.string.account_vip_uid, it.uid) else "UID ${it.uid}", color = style.secondaryText) }
           TextButton(onClick = controller::restore, enabled = !state.busy && !state.restoring) {
-            Text(if (state.restoring) "正在恢复登录状态…" else "刷新登录状态", color = style.text)
+            Text(if (state.restoring) stringResource(R.string.account_restoring) else stringResource(R.string.account_refresh), color = style.text)
           }
           if (state.hasSession) {
-            TextButton(onClick = controller::logout, enabled = !state.busy) { Text("退出登录", color = style.text) }
+            TextButton(onClick = controller::logout, enabled = !state.busy) { Text(stringResource(R.string.account_sign_out), color = style.text) }
           }
-        } else if (state.riskPhone != null) {
-          Text("验证绑定手机号：${state.riskPhone}", color = style.text)
+        } else if (riskPhone != null) {
+          val verificationLabel = if (riskPhone.isBlank()) stringResource(R.string.account_verify_linked_phone)
+              else stringResource(R.string.account_verify_phone, riskPhone)
+          Text(verificationLabel, color = style.text)
           if (!state.busy) {
             Button(onClick = controller::beginRiskSms, enabled = state.smsWaitSeconds == 0) {
-              Text(if (state.smsWaitSeconds > 0) "${state.smsWaitSeconds} 秒后重发" else "获取安全验证码")
+              Text(if (state.smsWaitSeconds > 0) stringResource(R.string.account_resend_wait, state.smsWaitSeconds) else stringResource(R.string.account_get_security_code))
             }
-            LoginField("安全验证码", "login-risk-code", riskCode, { riskCode = it }, appState,
+            LoginField(stringResource(R.string.account_security_code), "login-risk-code", riskCode, { riskCode = it }, appState,
                 InputFieldKind.NUMBER, ImeAction.Done, codeHandle, style,
                 onAction = { controller.verifyRiskSms(riskCode.text) })
-            Button(onClick = { controller.verifyRiskSms(riskCode.text) }) { Text("验证并登录") }
-            TextButton(onClick = { riskCode = TextFieldValue(); controller.cancelChallenge() }) { Text("取消安全验证", color = style.text) }
-            TextButton(onClick = controller::openWebLogin) { Text("改用官方页面验证", color = style.secondaryText) }
+            Button(onClick = { controller.verifyRiskSms(riskCode.text) }) { Text(stringResource(R.string.account_verify_sign_in)) }
+            TextButton(onClick = { riskCode = TextFieldValue(); controller.cancelChallenge() }) { Text(stringResource(R.string.account_cancel_security), color = style.text) }
+            TextButton(onClick = controller::openWebLogin) { Text(stringResource(R.string.account_official_verify), color = style.secondaryText) }
           }
         } else {
           Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             listOf(LoginPurpose.SMS, LoginPurpose.PASSWORD).forEach { item ->
               OutlinedButton(onClick = {
                 controller.cancelChallenge(); method = item; password = TextFieldValue(); code = TextFieldValue(); localError = null
-              }, enabled = !state.busy) { Text(if (item == LoginPurpose.SMS) "短信登录" else "密码登录") }
+              }, enabled = !state.busy) { Text(if (item == LoginPurpose.SMS) stringResource(R.string.account_sms_sign_in) else stringResource(R.string.account_password_sign_in)) }
             }
           }
           if (!state.busy) {
@@ -163,55 +171,55 @@ internal fun AccountScreen(appState: ViriViriAppState, palette: CinemaPalette, o
                 Checkbox(checked = agreed, onCheckedChange = null,
                     colors = CheckboxDefaults.colors(checkedColor = style.accent, uncheckedColor = style.secondaryText))
               }
-              Text("我已阅读并同意哔哩哔哩用户协议和隐私政策", Modifier.weight(1f), color = style.text)
+              Text(stringResource(R.string.account_agreement), Modifier.weight(1f), color = style.text)
             }
             val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
             Row {
-              TextButton(onClick = { uriHandler.openUri("https://www.bilibili.com/blackboard/protocal/licence.html") }) { Text("用户协议", color = style.highlightText) }
-              TextButton(onClick = { uriHandler.openUri("https://www.bilibili.com/blackboard/privacy-pc.html") }) { Text("隐私政策", color = style.highlightText) }
+              TextButton(onClick = { uriHandler.openUri("https://www.bilibili.com/blackboard/protocal/licence.html") }) { Text(stringResource(R.string.account_terms), color = style.highlightText) }
+              TextButton(onClick = { uriHandler.openUri("https://www.bilibili.com/blackboard/privacy-pc.html") }) { Text(stringResource(R.string.account_privacy), color = style.highlightText) }
             }
             if (method == LoginPurpose.SMS) {
-              Text("未注册的手机号可能会创建账号。", color = style.secondaryText)
+              Text(stringResource(R.string.account_sms_registration), color = style.secondaryText)
             }
             if (!agreed) Text(
-                if (method == LoginPurpose.SMS) "同意协议后可获取验证码。" else "同意协议后可登录。",
+                if (method == LoginPurpose.SMS) stringResource(R.string.account_terms_before_code) else stringResource(R.string.account_terms_before_login),
                 color = style.secondaryText,
             )
             if (method == LoginPurpose.SMS) {
-              LoginField("手机号（+86 中国大陆）", "login-phone", phone,
+              LoginField(stringResource(R.string.account_phone), "login-phone", phone,
                   { if (phone.text != it.text) { code = TextFieldValue(); controller.phoneChanged() }; phone = it }, appState,
                   InputFieldKind.NUMBER, ImeAction.Next, accountHandle, style, codeHandle::open)
               Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Button(onClick = ::sendCode, enabled = agreed && state.smsWaitSeconds == 0) {
-                  Text(if (state.smsWaitSeconds > 0) "${state.smsWaitSeconds} 秒后重发" else "获取验证码")
+                  Text(if (state.smsWaitSeconds > 0) stringResource(R.string.account_resend_wait, state.smsWaitSeconds) else stringResource(R.string.account_get_code))
                 }
               }
-              (localError ?: state.error ?: state.message)?.let { Text(it, color = style.text) }
-              LoginField("短信验证码", "login-code", code, { code = it }, appState,
+              (feedback ?: message)?.let { Text(it, color = style.text) }
+              LoginField(stringResource(R.string.account_sms_code), "login-code", code, { code = it }, appState,
                   InputFieldKind.NUMBER, ImeAction.Done, codeHandle, style, ::submit)
             } else {
-              LoginField("手机号／邮箱", "login-username", username, { username = it }, appState,
+              LoginField(stringResource(R.string.account_username), "login-username", username, { username = it }, appState,
                   InputFieldKind.EMAIL, ImeAction.Next, accountHandle, style, secretHandle::open)
-              LoginField("密码", "login-password", password, { password = it }, appState,
+              LoginField(stringResource(R.string.account_password), "login-password", password, { password = it }, appState,
                   InputFieldKind.PASSWORD, ImeAction.Done, secretHandle, style, ::submit)
             }
-            Button(onClick = ::submit, enabled = agreed) { Text("登录") }
+            Button(onClick = ::submit, enabled = agreed) { Text(stringResource(R.string.account_sign_in)) }
           }
           TextButton(onClick = { password = TextFieldValue(); controller.openWebLogin() }, enabled = !state.busy) {
-            Text("使用官方网页登录／完成安全验证", color = style.secondaryText)
+            Text(stringResource(R.string.account_official_sign_in), color = style.secondaryText)
           }
         }
         state.restoreError?.takeUnless { state.guestMode }?.let { error ->
-          Text(error, color = style.secondaryText)
+          Text(stringResource(error), color = style.secondaryText)
           if (!state.hasSession) TextButton(onClick = controller::restore, enabled = !state.restoring) {
-            Text("重试恢复登录状态", color = style.text)
+            Text(stringResource(R.string.account_retry_restore), color = style.text)
           }
         }
-        if (state.busy) { LinearProgressIndicator(Modifier.fillMaxWidth()); Text("正在处理，请稍候…", color = style.secondaryText) }
+        if (state.busy) { LinearProgressIndicator(Modifier.fillMaxWidth()); Text(stringResource(R.string.common_processing), color = style.secondaryText) }
         if (state.busy || method != LoginPurpose.SMS || account != null || state.hasSession || state.riskPhone != null) {
-          (localError ?: state.error ?: state.message)?.let { Text(it, color = style.text) }
+          (feedback ?: message)?.let { Text(it, color = style.text) }
         }
-        if (state.busy) TextButton(onClick = { password = TextFieldValue(); controller.cancelChallenge() }) { Text("取消", color = style.text) }
+        if (state.busy) TextButton(onClick = { password = TextFieldValue(); controller.cancelChallenge() }) { Text(stringResource(R.string.common_cancel), color = style.text) }
       }
     }
   }

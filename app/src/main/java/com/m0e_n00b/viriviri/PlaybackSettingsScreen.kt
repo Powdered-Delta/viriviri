@@ -54,11 +54,11 @@ internal fun GuestProfileScreen(app: ViriViriAppState, onOpenHistory: (() -> Uni
   HostBackHandler(onBack = app::closeUserProfile)
   WorkbenchPage {
     WorkbenchPageHeader(stringResource(R.string.guest_profile_title), leading = {
-      PanelIconButton(Icons.AutoMirrored.Filled.ArrowBack, "返回", style, onClick = app::closeUserProfile)
+      PanelIconButton(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.nav_back), style, onClick = app::closeUserProfile)
     }) {
-      onOpenHistory?.let { PanelIconButton(Icons.Default.History, "观看历史", style, onClick = it) }
+      onOpenHistory?.let { PanelIconButton(Icons.Default.History, stringResource(R.string.history_title), style, onClick = it) }
       GuestModeProfileButton(app, account, style)
-      PanelIconButton(Icons.Default.Settings, "设置", style, onClick = app::openPlaybackSettings)
+      PanelIconButton(Icons.Default.Settings, stringResource(R.string.nav_settings), style, onClick = app::openPlaybackSettings)
     }
     if (account.guestMode) {
       Text(stringResource(R.string.guest_profile_mode), color = style.text)
@@ -88,11 +88,11 @@ internal fun GuestModeProfileButton(app: ViriViriAppState, account: AccountUiSta
   )
 }
 
-enum class SettingsPage(val title: String) {
-  ROOT("设置"),
-  APPEARANCE("外观"),
-  PLAYBACK("音视频"),
-  ABOUT("关于"),
+enum class SettingsPage(@androidx.annotation.StringRes val titleRes: Int) {
+  ROOT(R.string.nav_settings),
+  APPEARANCE(R.string.settings_appearance),
+  PLAYBACK(R.string.settings_playback),
+  ABOUT(R.string.settings_about),
 }
 
 @Composable
@@ -102,8 +102,8 @@ internal fun PlaybackSettingsScreen(app: ViriViriAppState, state: ViriViriUiStat
   val style = tokens.panel
   HostBackHandler(enabled = !state.inputUi.visible, onBack = app::closePlaybackSettings)
   WorkbenchPage {
-    WorkbenchPageHeader(page.title, leading = {
-      PanelIconButton(Icons.AutoMirrored.Filled.ArrowBack, "返回", style, onClick = app::closePlaybackSettings)
+    WorkbenchPageHeader(stringResource(page.titleRes), leading = {
+      PanelIconButton(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.nav_back), style, onClick = app::closePlaybackSettings)
     })
     key(page) {
       Column(
@@ -112,19 +112,19 @@ internal fun PlaybackSettingsScreen(app: ViriViriAppState, state: ViriViriUiStat
       ) {
         when (page) {
           SettingsPage.ROOT -> {
-            SettingsEntry(Icons.Default.Palette, "外观", "亮暗模式与自定义配色") {
+            SettingsEntry(Icons.Default.Palette, stringResource(R.string.settings_appearance), stringResource(R.string.settings_appearance_summary)) {
               app.openSettingsPage(SettingsPage.APPEARANCE)
             }
-            SettingsEntry(Icons.Default.PlayCircle, "音视频", "解码、画质、倍速与播放行为") {
+            SettingsEntry(Icons.Default.PlayCircle, stringResource(R.string.settings_playback), stringResource(R.string.settings_playback_summary)) {
               app.openSettingsPage(SettingsPage.PLAYBACK)
             }
             if (app.supports(PlatformFeature.LEGACY_ACCOUNT)) {
-              SettingsEntry(Icons.Default.AccountCircle, "账号管理", "登录与账号切换", app::openAccountWorkspace)
+              SettingsEntry(Icons.Default.AccountCircle, stringResource(R.string.settings_account), stringResource(R.string.settings_account_summary), app::openAccountWorkspace)
             }
-            SettingsEntry(Icons.Default.Info, "关于", "版本、致谢与 GitHub 项目页") {
+            SettingsEntry(Icons.Default.Info, stringResource(R.string.settings_about), stringResource(R.string.settings_about_summary)) {
               app.openSettingsPage(SettingsPage.ABOUT)
             }
-            SettingsEntry(Icons.AutoMirrored.Filled.ExitToApp, "退出应用", "停止播放并关闭应用",
+            SettingsEntry(Icons.AutoMirrored.Filled.ExitToApp, stringResource(R.string.settings_exit), stringResource(R.string.settings_exit_summary),
                 onClick = { ViriViriApplication.playbackLifecycle.exitFromSettings() })
           }
           SettingsPage.APPEARANCE -> AppearanceSettings(app)
@@ -171,23 +171,23 @@ private fun AppearanceSettings(app: ViriViriAppState) {
     return
   }
 
-  PlaybackSettingChoices("主题模式", listOf(false, true), library.dark, { if (it) "深色" else "浅色" }) {
+  PlaybackSettingChoices(stringResource(R.string.settings_theme_mode), listOf(false, true), library.dark, { if (it) stringResource(R.string.settings_dark) else stringResource(R.string.settings_light) }) {
     if (it != library.dark) appearance.setDark(it)
   }
   Row(horizontalArrangement = Arrangement.spacedBy(tokens.pageSpacing)) {
-    Button(onClick = { draft = active.copy(id = "", name = "") }) { Text("新建主题") }
+    Button(onClick = { draft = active.copy(id = "", name = "") }) { Text(stringResource(R.string.settings_new_theme)) }
     if (active.id.startsWith("custom-")) {
-      TextButton(onClick = { draft = active }) { Text("编辑当前主题", color = tokens.highlight) }
+      TextButton(onClick = { draft = active }) { Text(stringResource(R.string.settings_edit_current_theme), color = tokens.highlight) }
     }
   }
-  PlaybackSettingToggle("沉浸顶栏时钟", "显示系统本地时间", clockVisible, appearance::setClockVisible)
-  Text("预设配色", color = style.text)
+  PlaybackSettingToggle(stringResource(R.string.settings_immersive_clock), stringResource(R.string.settings_local_time), clockVisible, appearance::setClockVisible)
+  Text(stringResource(R.string.settings_color_presets), color = style.text)
   appearancePresets.filter { it.dark == library.dark }.forEach { scheme ->
     AppearanceSchemeRow(scheme, selected = active.id == scheme.id) { appearance.select(scheme) }
   }
   val custom = library.custom.filter { it.dark == library.dark }
   if (custom.isNotEmpty()) {
-    Text("自定义主题", color = style.text)
+    Text(stringResource(R.string.settings_custom_themes), color = style.text)
     custom.forEach { scheme ->
       AppearanceSchemeRow(scheme, selected = active.id == scheme.id) { appearance.select(scheme) }
     }
@@ -206,7 +206,7 @@ private fun AppearanceSchemeRow(scheme: AppearanceScheme, selected: Boolean, onC
       AppearanceSwatch(scheme.colors.background.toComposeColor(), style.border, 26.dp)
       AppearanceSwatch(scheme.colors.main.toComposeColor(), style.border, 26.dp)
       Text(scheme.name, Modifier.weight(1f), color = style.text)
-      if (selected) Icon(Icons.Default.Check, contentDescription = "当前方案", tint = tokens.highlight)
+      if (selected) Icon(Icons.Default.Check, contentDescription = stringResource(R.string.settings_current_scheme), tint = tokens.highlight)
     }
   }
 }
@@ -239,21 +239,21 @@ private fun AppearanceSchemeEditor(
     ViriViriApplication.appearance.save(draft.id.ifEmpty { null }, normalizedName, dark, colors)
     close()
   }
-  Text(if (draft.id.isEmpty()) "新建主题" else "编辑主题", style = MaterialTheme.typography.subtitle1, color = style.text)
-  Text("主题名称", color = style.text)
+  Text(if (draft.id.isEmpty()) stringResource(R.string.settings_new_theme) else stringResource(R.string.settings_edit_theme), style = MaterialTheme.typography.subtitle1, color = style.text)
+  Text(stringResource(R.string.settings_theme_name), color = style.text)
   AppInputField("appearance-name", name, { if (it.text.length <= 36) name = it }, app.inputController,
       modifier = Modifier.fillMaxWidth().border(1.dp, style.border, MaterialTheme.shapes.small).padding(tokens.fieldInset),
       textStyle = TextStyle(color = style.text), cursorColor = style.text)
-  if (duplicate) Text("此模式已有同名主题", color = tokens.danger)
-  PlaybackSettingChoices("归属模式", listOf(false, true), dark, { if (it) "深色" else "浅色" }) { dark = it }
-  Text("输入六位 HEX 色值。", color = style.secondaryText)
-  AppearanceColorField(app, "appearance-background", "页面底色",
+  if (duplicate) Text(stringResource(R.string.settings_duplicate_theme), color = tokens.danger)
+  PlaybackSettingChoices(stringResource(R.string.settings_theme_applies_to), listOf(false, true), dark, { if (it) stringResource(R.string.settings_dark) else stringResource(R.string.settings_light) }) { dark = it }
+  Text(stringResource(R.string.settings_hex_hint), color = style.secondaryText)
+  AppearanceColorField(app, "appearance-background", stringResource(R.string.settings_background),
       (nextBackground ?: draft.colors.background).toComposeColor(), background, { background = it }, ::save)
-  AppearanceColorField(app, "appearance-main", "重点色",
+  AppearanceColorField(app, "appearance-main", stringResource(R.string.settings_accent),
       (nextMain ?: draft.colors.main).toComposeColor(), main, { main = it }, ::save)
   Row(horizontalArrangement = Arrangement.spacedBy(tokens.pageSpacing)) {
-    Button(onClick = ::save, enabled = canSave) { Text("保存并使用") }
-    TextButton(onClick = ::close) { Text("取消", color = tokens.highlight) }
+    Button(onClick = ::save, enabled = canSave) { Text(stringResource(R.string.settings_save_apply)) }
+    TextButton(onClick = ::close) { Text(stringResource(R.string.common_cancel), color = tokens.highlight) }
   }
 }
 
@@ -290,31 +290,31 @@ private fun AppearanceColorField(
 @Composable
 private fun PlaybackDefaultsSettings(app: ViriViriAppState, settings: PlaybackPreferences) {
   val update = app::updatePlaybackPreferences
-  PlaybackSettingToggle("开启硬解", "关闭后优先使用设备可用的软件解码器", settings.preferHardware) {
+  PlaybackSettingToggle(stringResource(R.string.settings_hardware_decoding), stringResource(R.string.settings_hardware_summary), settings.preferHardware) {
     update { old -> old.copy(preferHardware = it) }
   }
   if (app.platformDescriptor.id == "bilibili") {
-    PlaybackSettingToggle("游客尝试 1080p", "未登录时尝试获取 1080p，以实际返回的码流为准", settings.tryGuest1080p) {
+    PlaybackSettingToggle(stringResource(R.string.settings_guest_1080p), stringResource(R.string.settings_guest_1080p_summary), settings.tryGuest1080p) {
       update { old -> old.copy(tryGuest1080p = it) }
     }
   }
-  PlaybackSettingChoices("默认画质", PlaybackQuality.entries, settings.quality, { it.label }) {
+  PlaybackSettingChoices(stringResource(R.string.settings_quality), PlaybackQuality.entries, settings.quality, { it.label }) {
     update { old -> old.copy(quality = it) }
   }
-  PlaybackSettingChoices("默认倍速", settings.speeds, settings.speed, PlaybackSpeedControl::label) {
+  PlaybackSettingChoices(stringResource(R.string.settings_speed), settings.speeds, settings.speed, { PlaybackSpeedControl.label(it) }) {
     update { old -> old.copy(speed = it) }
   }
   PlaybackSpeedEditor(app, settings)
-  PlaybackSettingChoices("默认画面比例", PlaybackDisplayRatio.entries, settings.ratio, { it.label }) {
+  PlaybackSettingChoices(stringResource(R.string.settings_ratio), PlaybackDisplayRatio.entries, settings.ratio, { it.label ?: stringResource(R.string.playback_ratio_auto) }) {
     update { old -> old.copy(ratio = it) }
   }
-  PlaybackSettingChoices("快进／快退步长", PlaybackPreferences.SEEK_STEPS, settings.seekSeconds, { "$it 秒" }) {
+  PlaybackSettingChoices(stringResource(R.string.settings_seek_step), PlaybackPreferences.SEEK_STEPS, settings.seekSeconds, { stringResource(R.string.common_seconds, it) }) {
     update { old -> old.copy(seekSeconds = it) }
   }
-  PlaybackSettingToggle("自动播放", "打开新视频后自动开始播放", settings.autoplay) {
+  PlaybackSettingToggle(stringResource(R.string.settings_autoplay), stringResource(R.string.settings_autoplay_summary), settings.autoplay) {
     update { old -> old.copy(autoplay = it) }
   }
-  PlaybackSettingToggle("继续上次位置", "查找该分 P 的本机观看进度", settings.resume) {
+  PlaybackSettingToggle(stringResource(R.string.settings_resume), stringResource(R.string.settings_resume_summary), settings.resume) {
     update { old -> old.copy(resume = it) }
   }
 }
@@ -325,11 +325,11 @@ private fun AboutSettings() {
   val style = tokens.panel
   val context = LocalContext.current
   Text("${stringResource(R.string.nav_brand)} ${BuildConfig.VERSION_NAME} · ${BuildConfig.GIT_SHA}", color = style.text)
-  Text("致谢 PiliPlus、BiliSail、NewPipe、YouTube VR 和 Meta Spatial SDK 团队。", color = style.secondaryText)
+  Text(stringResource(R.string.settings_credits), color = style.secondaryText)
   TextButton(onClick = {
     val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/Powdered-Delta/viriviri"))
     try { context.startActivity(intent) } catch (_: ActivityNotFoundException) { }
-  }) { Text("GitHub 项目页", color = tokens.highlight) }
+  }) { Text(stringResource(R.string.settings_github), color = tokens.highlight) }
 }
 
 @Composable
@@ -346,7 +346,7 @@ private fun PlaybackSettingToggle(title: String, detail: String, checked: Boolea
 }
 
 @Composable
-private fun <T> PlaybackSettingChoices(title: String, values: List<T>, current: T, label: (T) -> String, onSelect: (T) -> Unit) {
+private fun <T> PlaybackSettingChoices(title: String, values: List<T>, current: T, label: @Composable (T) -> String, onSelect: (T) -> Unit) {
   val tokens = LocalWorkbenchTheme.current
   Text(title, color = tokens.panel.text)
   Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -375,10 +375,10 @@ private fun PlaybackSpeedEditor(app: ViriViriAppState, settings: PlaybackPrefere
     input.dismiss()
     editing = false
   }
-  Text("倍速列表", color = style.text)
+  Text(stringResource(R.string.settings_speed_list), color = style.text)
   Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
     settings.speeds.forEach { rate ->
-      if (rate == 1f) Text("1x 固定", color = style.secondaryText, modifier = Modifier.padding(horizontal = 8.dp))
+      if (rate == 1f) Text(stringResource(R.string.settings_speed_fixed), color = style.secondaryText, modifier = Modifier.padding(horizontal = 8.dp))
       else TextButton(onClick = {
         selected = rate
         value = TextFieldValue(PlaybackSpeedControl.label(rate).removeSuffix("x"))
@@ -387,29 +387,29 @@ private fun PlaybackSpeedEditor(app: ViriViriAppState, settings: PlaybackPrefere
     }
   }
   Row {
-    TextButton(onClick = { selected = null; value = TextFieldValue(); editing = true }) { Text("添加倍速") }
+    TextButton(onClick = { selected = null; value = TextFieldValue(); editing = true }) { Text(stringResource(R.string.settings_add_speed)) }
     TextButton(onClick = {
       update { it.copy(speeds = PlaybackSpeedControl.supportedSpeeds) }
       input.dismiss()
       editing = false
-    }) { Text("恢复预设") }
+    }) { Text(stringResource(R.string.settings_reset_presets)) }
   }
   if (editing) {
-    Text("输入 0.25–4，最多两位小数", color = style.secondaryText)
+    Text(stringResource(R.string.settings_speed_hint), color = style.secondaryText)
     AppInputField("playback-speed", value, { next ->
       if (next.text.matches(Regex("[0-9]?(?:[.][0-9]{0,2})?"))) value = next
     }, app.inputController, modifier = Modifier.fillMaxWidth().border(1.dp, style.border, MaterialTheme.shapes.small)
         .padding(tokens.fieldInset),
         handle = input, textStyle = TextStyle(color = style.text), cursorColor = style.text, onEditorAction = ::save)
     Row {
-      TextButton(onClick = ::save, enabled = canSave) { Text("保存") }
+      TextButton(onClick = ::save, enabled = canSave) { Text(stringResource(R.string.common_save)) }
       if (selected != null) TextButton(onClick = {
         val removed = selected
         update { it.copy(speeds = it.speeds.filterNot { rate -> rate == removed }) }
         input.dismiss()
         editing = false
-      }) { Text("删除") }
-      TextButton(onClick = { input.dismiss(); editing = false }) { Text("取消") }
+      }) { Text(stringResource(R.string.common_delete)) }
+      TextButton(onClick = { input.dismiss(); editing = false }) { Text(stringResource(R.string.common_cancel)) }
     }
   }
 }

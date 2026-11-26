@@ -1,5 +1,7 @@
 package com.m0e_n00b.viriviri
 
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -43,7 +45,7 @@ import kotlinx.coroutines.flow.first
 internal fun EngagementScreen(app: ViriViriAppState, palette: CinemaPalette, inline: Boolean = false) {
   val controller = app.engagement
   if (!app.supports(PlatformFeature.LEGACY_INTERACTIONS) || controller == null) {
-    Text("当前平台不支持评论互动")
+    Text(stringResource(R.string.comments_interactions_unavailable))
     return
   }
   val s by controller.state.collectAsState()
@@ -125,20 +127,20 @@ internal fun EngagementScreen(app: ViriViriAppState, palette: CinemaPalette, inl
     // Consume Back while restoring too, so the retained Viewer cannot navigate underneath the overlay.
     if (!inline || s.root != null || app.imageViewer.state.collectAsState().value.source != null) HostBackHandler(onBack = close)
     WorkbenchPage(style = style) {
-      WorkbenchPageHeader(if (s.root != null) "楼中楼" else "评论", style, leading = {
-        if (!inline || s.root != null) PanelIconButton(Icons.AutoMirrored.Filled.ArrowBack, if (s.root != null) "返回全部评论" else "返回详情", style, onClick = close)
+      WorkbenchPageHeader(if (s.root != null) stringResource(R.string.comments_thread) else stringResource(R.string.detail_comments), style, leading = {
+        if (!inline || s.root != null) PanelIconButton(Icons.AutoMirrored.Filled.ArrowBack, if (s.root != null) stringResource(R.string.comments_back_all) else stringResource(R.string.comments_back_details), style, onClick = close)
       }) {
-        PanelIconButton(Icons.Filled.Refresh, "刷新评论", style, enabled = active != null && s.busy.isEmpty(),
+        PanelIconButton(Icons.Filled.Refresh, stringResource(R.string.comments_refresh), style, enabled = active != null && s.busy.isEmpty(),
             onClick = { action { handle.dismiss(); composerExpanded = false; controller.refresh(it) } })
       }
       LazyColumn(state = list, modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item(key = "status") {
           Column {
-            if (id == null) Text("视频标识尚未加载，请返回并重试视频详情。", color = style.text)
-            if (id != null && id.uid == null) TextButton(onClick = { action { app.openEngagementLogin(it) } }) { Text("登录后发表评论", color = style.text) }
-            if (s.busy.any { it in setOf("comment", "delete") }) Text("正在提交评论操作…", color = style.secondaryText)
+            if (id == null) Text(stringResource(R.string.comments_missing_video), color = style.text)
+            if (id != null && id.uid == null) TextButton(onClick = { action { app.openEngagementLogin(it) } }) { Text(stringResource(R.string.comments_sign_in), color = style.text) }
+            if (s.busy.any { it in setOf("comment", "delete") }) Text(stringResource(R.string.comments_submitting), color = style.secondaryText)
             s.commentMessage?.let { Text(it, color = style.text) }
-            if (s.unknown.any { it in setOf("comment", "delete") }) Text("有评论操作结果未确认，正在读取列表；不会直接重发。", color = style.text)
+            if (s.unknown.any { it in setOf("comment", "delete") }) Text(stringResource(R.string.comments_unconfirmed), color = style.text)
           }
         }
         when (s.mode) {
@@ -154,7 +156,7 @@ internal fun EngagementScreen(app: ViriViriAppState, palette: CinemaPalette, inl
                       onReply = { action { controller.reply(it, root); composerExpanded = true } },
                       onRetry = { action { controller.retryCommentVote(it, root) } })
                 }
-                if (s.commentsLoaded && s.comments.isEmpty()) Text("暂无评论", color = style.text)
+                if (s.commentsLoaded && s.comments.isEmpty()) Text(stringResource(R.string.comments_empty), color = style.text)
               }
             }
             items(s.comments, key = { "reply-${it.id}" }) { comment ->
@@ -178,37 +180,37 @@ internal fun EngagementScreen(app: ViriViriAppState, palette: CinemaPalette, inl
                       val parent = if (child.parent == comment.id) comment
                         else comment.previews.firstOrNull { it.id == child.parent }
                       TextButton(enabled = active != null, onClick = { action { controller.thread(it, comment) } }) {
-                        Text(if (parent != null) "${child.name} 回复 ${parent.name}" else child.name, color = style.text)
+                        Text(if (parent != null) stringResource(R.string.comments_reply_attribution, child.name, parent.name) else child.name, color = style.text)
                       }
                       VideoRichText(child.text, app, palette, mediaIdentity?.takeIf { it.videoId == id?.videoId }, emotes = child.emotes, maxLines = 2,
                           onOpen = { action { controller.thread(it, comment) } })
-                      if (child.pictures.isNotEmpty()) Text("含图片 · 进入楼中楼查看", color = style.secondaryText)
+                      if (child.pictures.isNotEmpty()) Text(stringResource(R.string.comments_thread_images), color = style.secondaryText)
                     }
                   }
                   if (comment.previews.isNotEmpty() || comment.replies != 0) TextButton(enabled = active != null,
                       onClick = { action { controller.thread(it, comment) } }) {
-                    Text(comment.replies?.let { "查看全部 $it 条回复" } ?: "查看回复", color = style.text)
+                    Text(comment.replies?.let { pluralStringResource(R.plurals.comments_all_replies, it, it) } ?: stringResource(R.string.comments_view_replies), color = style.text)
                   }
                 }
                 Row {
                   if (comment.uid == id?.uid) TextButton(enabled = active != null && s.busy.isEmpty() && "delete" !in s.unknown,
-                      onClick = { action { deletion = comment } }) { Text("删除", color = style.text) }
+                      onClick = { action { deletion = comment } }) { Text(stringResource(R.string.common_delete), color = style.text) }
                 }
                 if (deletion == comment) Row {
-                  TextButton(onClick = { action { controller.delete(it, comment) }; deletion = null }) { Text("确认删除自己的评论", color = style.text) }
-                  TextButton(onClick = { deletion = null }) { Text("取消", color = style.text) }
+                  TextButton(onClick = { action { controller.delete(it, comment) }; deletion = null }) { Text(stringResource(R.string.comments_confirm_delete), color = style.text) }
+                  TextButton(onClick = { deletion = null }) { Text(stringResource(R.string.common_cancel), color = style.text) }
                 }
               }
             }
             item(key = "comment-page") {
               Column {
-                if (s.commentsLoading) Text("正在加载评论…", color = style.text)
+                if (s.commentsLoading) Text(stringResource(R.string.cockpit_comments_loading), color = style.text)
                 s.commentsError?.let { Text(it, color = style.text) }
-                if (!s.commentsLoading && (s.more || s.commentsError != null)) TextButton(onClick = { action(controller::page) }) { Text(if (s.commentsError != null) "重试本页" else "加载更多", color = style.text) }
-                if (s.comments.size >= 100) Text("仅保留最近 100 条；继续加载会移动窗口，刷新可从头查看。", color = style.secondaryText)
+                if (!s.commentsLoading && (s.more || s.commentsError != null)) TextButton(onClick = { action(controller::page) }) { Text(if (s.commentsError != null) stringResource(R.string.comments_retry_page) else stringResource(R.string.list_loading_more), color = style.text) }
+                if (s.comments.size >= 100) Text(stringResource(R.string.comments_window), color = style.secondaryText)
                 if (("comment" in s.unknown || "delete" in s.unknown) && s.unknown.filter { it == "comment" || it == "delete" }.all { it in s.reconciled } && s.commentsLoaded && !s.commentsLoading && s.commentsError == null) {
-                  Text("热门列表未出现评论不能证明提交失败；必要时请在官方客户端核对自己的评论。", color = style.text)
-                  TextButton(onClick = { action(controller::acknowledgeComment) }) { Text("我已核对自己的评论，结束未确认操作", color = style.text) }
+                  Text(stringResource(R.string.comments_verify_official), color = style.text)
+                  TextButton(onClick = { action(controller::acknowledgeComment) }) { Text(stringResource(R.string.comments_acknowledge), color = style.text) }
                 }
               }
             }
@@ -220,30 +222,30 @@ internal fun EngagementScreen(app: ViriViriAppState, palette: CinemaPalette, inl
           if (!composerExpanded) {
             TextButton(enabled = active != null && !s.inputDisabled, modifier = Modifier.fillMaxWidth(),
                 onClick = { action { composerExpanded = true } }) {
-              Icon(Icons.Filled.Edit, "展开回复栏", tint = style.secondaryText)
+              Icon(Icons.Filled.Edit, stringResource(R.string.comments_expand_reply), tint = style.secondaryText)
               Spacer(Modifier.width(8.dp))
-              Text(s.draft.ifBlank { s.replyTarget?.let { "回复 ${it.name}" } ?: s.inputHint ?: "写一条评论…" },
+              Text(s.draft.ifBlank { s.replyTarget?.let { stringResource(R.string.comments_reply_to, it.name) } ?: s.inputHint ?: stringResource(R.string.comments_write) },
                   color = style.secondaryText, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             }
-            if (s.inputDisabled) Text("该视频暂不允许发表评论。", color = style.secondaryText)
+            if (s.inputDisabled) Text(stringResource(R.string.comments_disabled), color = style.secondaryText)
           } else {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-              Text(s.replyTarget?.let { "回复 ${it.name}" } ?: "发表评论", color = style.text,
+              Text(s.replyTarget?.let { stringResource(R.string.comments_reply_to, it.name) } ?: stringResource(R.string.comments_post), color = style.text,
                   maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-              if (s.replyTarget != null && s.replyTarget != s.root) PanelIconButton(Icons.Filled.Close, "取消回复对象", style,
+              if (s.replyTarget != null && s.replyTarget != s.root) PanelIconButton(Icons.Filled.Close, stringResource(R.string.comments_cancel_recipient), style,
                   onClick = { action { controller.reply(it, null) } })
               PanelIconButton(Icons.Filled.Keyboard, handle.alternateKeyboardLabel, style, enabled = active != null,
                   onClick = { action { handle.switchKeyboard() } })
-              PanelIconButton(Icons.Filled.ExpandMore, "收起回复栏（保留草稿）", style,
+              PanelIconButton(Icons.Filled.ExpandMore, stringResource(R.string.comments_collapse_reply), style,
                   onClick = { handle.dismiss(); composerExpanded = false })
-              PanelIconButton(Icons.AutoMirrored.Filled.Send, if (s.replyTarget == null) "发表评论" else "发送回复", style,
+              PanelIconButton(Icons.AutoMirrored.Filled.Send, if (s.replyTarget == null) stringResource(R.string.comments_post) else stringResource(R.string.comments_send_reply), style,
                   busy = "comment" in s.busy,
                   enabled = active != null && s.busy.isEmpty() && "comment" !in s.unknown && s.draft.isNotBlank() &&
                       !s.inputDisabled && s.commentsLoaded && !s.commentsLoading && s.commentsError == null,
                   onClick = { action { handle.dismiss(); controller.post(it) } })
             }
             s.inputHint?.let { Text(it, color = style.secondaryText, style = MaterialTheme.typography.caption) }
-            if (s.inputDisabled) Text("该视频暂不允许发表评论。", color = style.text)
+            if (s.inputDisabled) Text(stringResource(R.string.comments_disabled), color = style.text)
             AppInputField("comment-${id?.generation}", input, { value -> action {
                   controller.draft(it, value.text)
                   val accepted = controller.state.value.draft
@@ -252,7 +254,7 @@ internal fun EngagementScreen(app: ViriViriAppState, palette: CinemaPalette, inl
                 app.inputController, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp, max = 90.dp).border(1.dp, style.border, MaterialTheme.shapes.small)
                     .padding(LocalWorkbenchTheme.current.fieldInset),
                 options = InputFieldOptions(InputFieldKind.TEXT, singleLine = false), imeAction = ImeAction.None, handle = handle,
-                readoutLabel = s.replyTarget?.let { "回复 ${it.name}" } ?: "发表评论",
+                readoutLabel = s.replyTarget?.let { stringResource(R.string.comments_reply_to, it.name) } ?: stringResource(R.string.comments_post),
                 admitted = { lease?.let { restored && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && controller.valid(it) } == true },
                 textStyle = TextStyle(color = style.text), cursorColor = style.text, onEditorAction = {})
           }
@@ -269,13 +271,15 @@ private fun CommentActions(comment: VideoComment, state: EngagementState, active
   val vote = state.commentVotes[comment.id] ?: CommentVote(comment.likeCount, comment.liked)
   val anonymous = state.identity?.uid == null
   val count = vote.count?.toString() ?: "—"
+  val action = stringResource(if (vote.liked == true) R.string.comments_unlike else R.string.comments_like)
+  val description = vote.count?.let { stringResource(R.string.comments_like_description, action, it) }
+      ?: stringResource(R.string.comments_like_unknown, action)
   Column {
     Row(verticalAlignment = Alignment.CenterVertically) {
       TextButton(enabled = active && state.busy.isEmpty() && !vote.uncertain &&
           (anonymous || vote.liked != null), onClick = onLike,
           modifier = Modifier.heightIn(min = 48.dp).semantics {
-            contentDescription = (if (vote.liked == true) "取消评论点赞" else "点赞评论") +
-                (vote.count?.let { "，$it 个赞" } ?: "，点赞数未知")
+            contentDescription = description
           }) {
         if (vote.pending) CircularProgressIndicator(Modifier.size(20.dp), color = style.accent, strokeWidth = 2.dp)
         else Icon(if (vote.liked == true) Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp,
@@ -284,14 +288,14 @@ private fun CommentActions(comment: VideoComment, state: EngagementState, active
         Spacer(Modifier.width(6.dp))
         Text(count, color = if (vote.liked == true) style.text else style.secondaryText)
       }
-      PanelIconButton(Icons.AutoMirrored.Outlined.Reply, "回复 ${comment.name}", style,
+      PanelIconButton(Icons.AutoMirrored.Outlined.Reply, stringResource(R.string.comments_reply_to, comment.name), style,
           enabled = active && !state.inputDisabled, onClick = onReply)
-      if (!anonymous && vote.liked == null && !vote.uncertain) Text("点赞状态暂不可用", color = style.secondaryText,
+      if (!anonymous && vote.liked == null && !vote.uncertain) Text(stringResource(R.string.comments_vote_unavailable), color = style.secondaryText,
           style = MaterialTheme.typography.caption)
     }
     vote.message?.let { Text(it, color = style.secondaryText, style = MaterialTheme.typography.caption) }
     if (vote.uncertain) TextButton(enabled = active && state.busy.isEmpty() && !vote.reading, onClick = onRetry) {
-      Text(if (vote.reading) "正在读取点赞状态…" else "重试读取点赞状态", color = style.text)
+      Text(if (vote.reading) stringResource(R.string.comments_vote_loading) else stringResource(R.string.comments_vote_retry), color = style.text)
     }
   }
 }

@@ -1,5 +1,6 @@
 package com.m0e_n00b.viriviri
 
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.selection.selectableGroup
 import com.m0e_n00b.spatialworkbench.compose.WorkbenchSelectionTab
 import androidx.compose.ui.draw.clip
@@ -114,12 +115,12 @@ internal fun ImmersiveRightPanel(
     }
     if (selected == null) {
       Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        WorkbenchSecondaryText("选择视频后查看分P、合集和相关推荐")
+        WorkbenchSecondaryText(stringResource(R.string.context_select_video))
       }
     } else if (tab == ContextTab.COMMENTS) {
       if (state.engagementOpen) EngagementScreen(appState, LocalWorkbenchTheme.current.palette, inline = true)
-      else if (context.loadingDetails) ContextStatus("正在加载评论…")
-      else ContextStatus(context.detailsError ?: "视频评论暂不可用", appState::retryVideoContext)
+      else if (context.loadingDetails) ContextStatus(stringResource(R.string.cockpit_comments_loading))
+      else ContextStatus(context.detailsError ?: stringResource(R.string.cockpit_comments_no_identity), appState::retryVideoContext)
     } else {
       // Separate both lazy identity and scroll state: tab changes must not reuse item anchors.
       key(tab) {
@@ -128,21 +129,21 @@ internal fun ImmersiveRightPanel(
           if (state.isResolvingPlayback || state.error != null) {
             item("playback-status") {
               ContextStatus(
-                  if (state.isResolvingPlayback) "正在加载视频…" else state.error.orEmpty(),
+                  if (state.isResolvingPlayback) stringResource(R.string.viewer_loading_video) else state.error.orEmpty(),
                   retry = if (state.isResolvingPlayback) null else appState::retrySelectedVideo)
             }
           }
           if (!appState.supports(if (tab == ContextTab.COLLECTION) PlatformFeature.DETAILS else PlatformFeature.RELATED)) {
-            item { ContextStatus(if (tab == ContextTab.COLLECTION) "当前平台不支持详情和选集" else "当前平台不支持相关视频") }
+            item { ContextStatus(if (tab == ContextTab.COLLECTION) stringResource(R.string.context_details_unavailable) else stringResource(R.string.context_related_unavailable)) }
           } else if (context.identity != selected.identity) {
-            item { ContextStatus("正在加载…") }
+            item { ContextStatus(stringResource(R.string.common_loading)) }
           } else if (tab == ContextTab.COLLECTION) {
-            if (context.loadingDetails) item("loading") { ContextStatus("正在加载选集…") }
+            if (context.loadingDetails) item("loading") { ContextStatus(stringResource(R.string.context_loading_parts)) }
             context.detailsError?.let { error ->
               item("error") { ContextStatus(error, appState::retryVideoContext) }
             }
             if (context.details.parts.size > 1) {
-              item("parts-title") { ContextSectionTitle("分P · ${context.details.parts.size}") }
+              item("parts-title") { ContextSectionTitle(stringResource(R.string.context_parts_count, context.details.parts.size)) }
               items(context.details.parts, key = { "part:${it.identity.stableKey}" }) { part ->
                 RequestContextThumbnail(appState, selected.coverUrl, thumbnails)
                 ContextVideoRow(
@@ -155,12 +156,12 @@ internal fun ImmersiveRightPanel(
             }
             context.details.collectionTitle?.let { title ->
               item("collection-title") {
-                ContextSectionTitle("$title · ${context.details.sections.sumOf { it.videos.size }}集")
+                ContextSectionTitle(stringResource(R.string.context_collection_count, title, context.details.sections.sumOf { it.videos.size }))
               }
             }
             context.details.sections.forEachIndexed { index, section ->
               if (context.details.sections.size > 1 && section.title.isNotBlank()) {
-                item("section:$index") { ContextSectionTitle("${section.title} · ${section.videos.size}集") }
+                item("section:$index") { ContextSectionTitle(stringResource(R.string.context_collection_count, section.title, section.videos.size)) }
               }
               items(section.videos, key = { "collection:$index:${it.identity.stableKey}" }) { video ->
                 RequestContextThumbnail(appState, video.coverUrl, thumbnails)
@@ -173,10 +174,10 @@ internal fun ImmersiveRightPanel(
             }
             if (detailsKnown && !context.loadingDetails && context.detailsError == null &&
                 !hasCollectionContent) {
-              item("empty") { ContextStatus("当前视频为单P，暂无合集") }
+              item("empty") { ContextStatus(stringResource(R.string.context_single_part_no_collection)) }
             }
           } else {
-            if (context.loadingRelated) item("loading") { ContextStatus("正在加载相关推荐…") }
+            if (context.loadingRelated) item("loading") { ContextStatus(stringResource(R.string.context_loading_related)) }
             context.relatedError?.let { error ->
               item("error") { ContextStatus(error, appState::retryVideoContext) }
             }
@@ -188,7 +189,7 @@ internal fun ImmersiveRightPanel(
               }
             }
             if (!context.loadingRelated && context.relatedError == null && context.related.isEmpty()) {
-              item("empty") { ContextStatus("暂无相关推荐") }
+              item("empty") { ContextStatus(stringResource(R.string.context_no_related)) }
             }
           }
         }
@@ -229,10 +230,14 @@ private fun ContextRecommendationRow(
       }) {
       Text(video.title, color = style.text, fontSize = 14.sp, lineHeight = 19.sp,
           fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-      Text("${if (selected) "正在播放 · " else ""}UP · ${video.authorName.takeUnless { it.isBlank() || it == "Unknown author" } ?: "未知UP主"}",
+      Text(listOfNotNull(stringResource(R.string.context_now_playing).takeIf { selected },
+          stringResource(R.string.context_creator_byline, video.authorName.takeUnless { it.isBlank() || it == "Unknown author" }
+              ?: stringResource(R.string.detail_unknown_author))).joinToString(" · "),
           color = style.secondaryText, fontSize = 12.sp, maxLines = 1,
           overflow = TextOverflow.Ellipsis)
-      Text("${formatMetric(video.viewCount, "播放")} · ${formatMetric(video.danmakuCount, "弹幕")}",
+      val views = stringResource(R.string.detail_views, formatMetric(video.viewCount))
+      val danmaku = stringResource(R.string.detail_danmaku_count, formatMetric(video.danmakuCount))
+      Text("$views · $danmaku",
           color = style.secondaryText, fontSize = 11.sp, maxLines = 1,
           overflow = TextOverflow.Ellipsis)
   }
@@ -244,11 +249,11 @@ private fun ContextThumbnail(state: ThumbnailState?, hasCover: Boolean, onRetry:
   when (state) {
     is ThumbnailState.Ready -> Image(state.bitmap.asImageBitmap(), null,
         contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-    ThumbnailState.Failed -> Box(Modifier.fillMaxSize().clickable(onClickLabel = "重试封面", onClick = onRetry),
+    ThumbnailState.Failed -> Box(Modifier.fillMaxSize().clickable(onClickLabel = stringResource(R.string.context_retry_cover), onClick = onRetry),
         contentAlignment = Alignment.Center) {
-      Text("封面失败\n点击重试", color = style.secondaryText, fontSize = 10.sp)
+      Text(stringResource(R.string.context_cover_failed), color = style.secondaryText, fontSize = 10.sp)
     }
-    else -> Text(if (hasCover) "加载中…" else "暂无封面",
+    else -> Text(if (hasCover) stringResource(R.string.common_loading) else stringResource(R.string.list_no_image),
         color = style.secondaryText, fontSize = 10.sp)
   }
 }
@@ -264,7 +269,7 @@ private fun ContextSectionTitle(title: String) {
 private fun ContextStatus(text: String, retry: (() -> Unit)? = null) {
   Column(Modifier.fillMaxWidth().padding(8.dp)) {
     WorkbenchSecondaryText(text)
-    retry?.let { TextButton(onClick = it) { Text("重试") } }
+    retry?.let { TextButton(onClick = it) { Text(stringResource(R.string.retry)) } }
   }
 }
 

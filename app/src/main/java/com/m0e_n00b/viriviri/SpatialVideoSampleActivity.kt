@@ -1706,7 +1706,7 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
                     val captions = ViriViriApplication.appState.playerSession.captions
                     val state by captions.menu.collectAsState()
                     val items = state.items()
-                    ImmersiveOptionMenu("字幕（CC）", items.map { it.label },
+                    ImmersiveOptionMenu(getString(R.string.playback_captions), items.map { it.label },
                         selected = items.indexOfFirst { it.enabled && it.track == state.selected },
                         disabledIndices = items.indices.filter { !items[it].enabled }.toSet()) { index ->
                       items.getOrNull(index)?.takeIf { it.enabled }?.let { captions.select(it.track) }
@@ -1830,16 +1830,16 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
   }
 
   private suspend fun captureImmersiveFrame(): android.graphics.Bitmap {
-    val panel = spatialVideoPanelSceneObject ?: throw java.io.IOException("当前画面尚未准备好")
-    val geometry = playbackStageController.appliedLayout?.geometry ?: throw java.io.IOException("画面尺寸尚未准备好")
+    val panel = spatialVideoPanelSceneObject ?: throw java.io.IOException(getString(R.string.frame_picture_unready))
+    val geometry = playbackStageController.appliedLayout?.geometry ?: throw java.io.IOException(getString(R.string.frame_dimensions_unready))
     val size = player.videoSize
-    if (size.width <= 0 || size.height <= 0) throw java.io.IOException("当前画面尚未准备好")
+    if (size.width <= 0 || size.height <= 0) throw java.io.IOException(getString(R.string.frame_picture_unready))
     val frame = ViriViriApplication.appState.playerSession.renderedFrame.value
     val width = (size.width * size.pixelWidthHeightRatio).toInt().coerceAtLeast(1)
     val bitmap = copyImmersiveVideoFrame(panel.surface, canvasHandler, width, size.height)
     try {
       if (panel !== spatialVideoPanelSceneObject || frame !== ViriViriApplication.appState.playerSession.renderedFrame.value) {
-        throw java.io.IOException("画面已更新，请重试")
+        throw java.io.IOException(getString(R.string.frame_picture_retry))
       }
       if (frameDanmaku || frameSubtitles) overlayCapture?.invoke()?.let { layer ->
         val readable = if (layer.config == android.graphics.Bitmap.Config.HARDWARE) {
@@ -1984,11 +1984,11 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
 
   private fun updateSeekButtonLabels(root: View, seconds: Int) {
     root.findViewById<View>(R.id.back_button).apply {
-      contentDescription = "快退 $seconds 秒"
+      contentDescription = context.getString(R.string.playback_rewind_seconds, seconds)
       tooltipText = contentDescription
     }
     root.findViewById<View>(R.id.forward_button).apply {
-      contentDescription = "快进 $seconds 秒"
+      contentDescription = context.getString(R.string.playback_forward_seconds, seconds)
       tooltipText = contentDescription
     }
   }
@@ -3061,17 +3061,17 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
   private fun showStageSettingsMenu(anchor: View, includeDebug: Boolean = false) {
     val app = ViriViriApplication.appState
     val actions = linkedMapOf<String, () -> Unit>()
-    actions["字幕（CC）"] = {
+    actions[getString(R.string.playback_captions)] = {
       app.loadCaptionTracks()
       showPlaybackTool(ImmersiveTool.CAPTIONS, anchor)
     }
     actions.putAll(linkedMapOf(
-        "空降" to ::openImmersiveSeek,
-        "播放信息" to { showPlaybackInformation(anchor) },
-        "显示比例" to { showPlaybackDisplayRatioMenu(anchor) },
-        "画布大小" to { showPlaybackCanvasSizeMenu(anchor) },
-        "重置舞台高度" to ::resetStageYToDefault,
-        "恢复平面" to ::resetPlaybackCurvatureToFlat,
+        getString(R.string.playback_seek) to ::openImmersiveSeek,
+        getString(R.string.playback_info) to { showPlaybackInformation(anchor) },
+        getString(R.string.playback_display_ratio) to { showPlaybackDisplayRatioMenu(anchor) },
+        getString(R.string.playback_canvas_size) to { showPlaybackCanvasSizeMenu(anchor) },
+        getString(R.string.playback_reset_stage_height) to ::resetStageYToDefault,
+        getString(R.string.cockpit_stage_make_flat) to ::resetPlaybackCurvatureToFlat,
     ))
     if (includeDebug && BuildConfig.DEBUG) {
       actions["弹幕 Z：" + stageDanmakuBaseLocalZ] = {
@@ -3081,24 +3081,24 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
       actions["合成顺序：" + cycleBackdropOrderCandidateLabel()] = { cycleBackdropOrderCandidate() }
       actions["舞台遮挡保护：" + stagePrimaryActionOcclusionGuardEnabled] = { toggleStagePrimaryActionOcclusionGuard() }
     }
-    showPlaybackOptions(anchor, "播放设置", actions.keys.toList(), null, { it }) { actions.getValue(it)() }
+    showPlaybackOptions(anchor, getString(R.string.playback_settings), actions.keys.toList(), null, { it }) { actions.getValue(it)() }
   }
 
   private fun showPlaybackDisplayRatioMenu(anchor: View) {
     val app = ViriViriApplication.appState
-    showPlaybackOptions(anchor, "显示比例", PlaybackDisplayRatio.entries, app.state.value.playbackDisplayRatio,
-        { it.label }, app::selectPlaybackDisplayRatio)
+    showPlaybackOptions(anchor, getString(R.string.playback_display_ratio), PlaybackDisplayRatio.entries, app.state.value.playbackDisplayRatio,
+        { it.label ?: getString(R.string.playback_ratio_auto) }, app::selectPlaybackDisplayRatio)
   }
 
   private fun showPlaybackCanvasSizeMenu(anchor: View) {
     val app = ViriViriApplication.appState
-    showPlaybackOptions(anchor, "画布大小", PlaybackCanvasSize.entries, app.state.value.playbackCanvasSize,
-        { it.label }, app::selectPlaybackCanvasSize)
+    showPlaybackOptions(anchor, getString(R.string.playback_canvas_size), PlaybackCanvasSize.entries, app.state.value.playbackCanvasSize,
+        { getString(it.labelRes) }, app::selectPlaybackCanvasSize)
   }
 
   private fun showPlaybackQualityMenu(anchor: View) {
     val app = ViriViriApplication.appState
-    showPlaybackOptions(anchor, "清晰度", PlaybackQuality.entries, app.state.value.playbackQuality,
+    showPlaybackOptions(anchor, getString(R.string.playback_quality), PlaybackQuality.entries, app.state.value.playbackQuality,
         { it.label }, app::selectPlaybackQuality)
   }
 
@@ -3170,7 +3170,7 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
   }
 
   private fun showPlaybackInformation(anchor: View) {
-    playbackOptions = ImmersiveOptionMenu("播放信息", ViriViriApplication.appState.currentPlaybackInfo().lines(),
+    playbackOptions = ImmersiveOptionMenu(getString(R.string.playback_info), ViriViriApplication.appState.currentPlaybackInfo(this).lines(),
         selected = -1, readOnly = true, choose = {})
     showPlaybackTool(ImmersiveTool.TRANSPORT_OPTIONS, anchor)
   }
@@ -3178,8 +3178,8 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
   private fun showPlaybackSpeedMenu(anchor: View) {
     val speeds = ViriViriApplication.appState.state.value.playbackPreferences.speeds
     val options: List<Float?> = listOf(null) + speeds
-    showPlaybackOptions(anchor, "倍速", options, PlaybackSpeedControl.normalizedForDisplay(player.playbackParameters.speed),
-        { speed -> speed?.let(PlaybackSpeedControl::label) ?: "盯帧" }) {
+    showPlaybackOptions(anchor, getString(R.string.playback_speed), options, PlaybackSpeedControl.normalizedForDisplay(player.playbackParameters.speed),
+        { speed -> speed?.let(PlaybackSpeedControl::label) ?: getString(R.string.playback_frame_mode) }) {
       if (it == null) openImmersiveFrame() else player.playbackParameters = player.playbackParameters.withSpeed(it)
     }
   }

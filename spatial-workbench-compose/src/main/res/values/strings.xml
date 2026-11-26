@@ -12,4 +12,8 @@
   <string name="search_keyboard_preview">应用键盘预览</string>
   <string name="common_dismiss">关闭</string>
   <string name="common_collapse">收起</string>
+  <string name="search_candidates_collapse">收起候选</string>
+  <string name="search_candidates_expand">展开候选</string>
+  <string name="common_submitting">正在提交</string>
+  <string name="message_dismiss">关闭提示</string>
 </resources>

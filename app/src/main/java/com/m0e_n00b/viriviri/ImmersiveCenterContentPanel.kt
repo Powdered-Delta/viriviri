@@ -1,5 +1,6 @@
 package com.m0e_n00b.viriviri
 
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.MaterialTheme
 import androidx.compose.material.Surface
@@ -50,7 +51,7 @@ internal fun ImmersiveCenterContentPanel(
             shape = MaterialTheme.shapes.medium,
             color = theme.panel.surface,
         ) {
-          PanelIconButton(Icons.Default.OndemandVideo, "返回视频", theme.panel, onClick = onReturnToPlayback)
+          PanelIconButton(Icons.Default.OndemandVideo, stringResource(R.string.viewer_back_video), theme.panel, onClick = onReturnToPlayback)
         }
       }
       Box(Modifier.weight(1f).fillMaxWidth().clip(MaterialTheme.shapes.large)) {

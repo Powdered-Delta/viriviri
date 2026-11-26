@@ -18,12 +18,12 @@
       android:layout_height="44dp"
       android:layout_weight="1"
       android:background="@android:color/transparent"
-      android:contentDescription="Browse"
+      android:contentDescription="@string/browse_videos"
       android:drawableTop="@drawable/ic_browse"
       android:gravity="center"
       android:minHeight="0dp"
       android:minWidth="0dp"
-      android:tooltipText="Browse"
+      android:tooltipText="@string/browse_videos"
     />
     <Button
       android:id="@+id/back_button"
@@ -31,12 +31,12 @@
       android:layout_height="44dp"
       android:layout_weight="1"
       android:background="@android:color/transparent"
-      android:contentDescription="快退 10 秒"
+      android:contentDescription="@string/playback_rewind"
       android:drawableTop="@drawable/back"
       android:gravity="center"
       android:minHeight="0dp"
       android:minWidth="0dp"
-      android:tooltipText="快退 10 秒"
+      android:tooltipText="@string/playback_rewind"
     />
     <Button
       android:id="@+id/play_pause_button"
@@ -44,12 +44,12 @@
       android:layout_height="44dp"
       android:layout_weight="1"
       android:background="@android:color/transparent"
-      android:contentDescription="Play or pause"
+      android:contentDescription="@string/playback_play_pause"
       android:drawableTop="@drawable/play"
       android:gravity="center"
       android:minHeight="0dp"
       android:minWidth="0dp"
-      android:tooltipText="Play or pause"
+      android:tooltipText="@string/playback_play_pause"
     />
     <Button
       android:id="@+id/forward_button"
@@ -57,12 +57,12 @@
       android:layout_height="44dp"
       android:layout_weight="1"
       android:background="@android:color/transparent"
-      android:contentDescription="快进 10 秒"
+      android:contentDescription="@string/playback_forward"
       android:drawableTop="@drawable/forward"
       android:gravity="center"
       android:minHeight="0dp"
       android:minWidth="0dp"
-      android:tooltipText="快进 10 秒"
+      android:tooltipText="@string/playback_forward"
     />
     <Button
       android:id="@+id/volume_button"
@@ -70,14 +70,14 @@
       android:layout_height="44dp"
       android:layout_weight="1"
       android:background="@android:color/transparent"
-      android:contentDescription="Volume"
+      android:contentDescription="@string/playback_volume"
       android:drawablePadding="1dp"
       android:drawableTop="@drawable/ic_volume"
       android:gravity="center"
       android:minHeight="0dp"
       android:minWidth="0dp"
       android:text="@string/volume_default"
-      android:tooltipText="Volume"
+      android:tooltipText="@string/playback_volume"
     />
     <Button
       android:id="@+id/quality_button"
@@ -85,12 +85,12 @@
       android:layout_height="44dp"
       android:layout_weight="1"
       android:background="@android:color/transparent"
-      android:contentDescription="Playback quality"
+      android:contentDescription="@string/playback_quality"
       android:gravity="center"
       android:minHeight="0dp"
       android:minWidth="0dp"
       android:text="@string/quality_auto"
-      android:tooltipText="Playback quality"
+      android:tooltipText="@string/playback_quality"
     />
     <Button
       android:id="@+id/speed_button"
@@ -98,14 +98,14 @@
       android:layout_height="44dp"
       android:layout_weight="1"
       android:background="@android:color/transparent"
-      android:contentDescription="Playback speed"
+      android:contentDescription="@string/playback_speed"
       android:drawablePadding="1dp"
       android:drawableTop="@drawable/ic_speed"
       android:gravity="center"
       android:minHeight="0dp"
       android:minWidth="0dp"
       android:text="@string/speed_default"
-      android:tooltipText="Playback speed"
+      android:tooltipText="@string/playback_speed"
     />
     <Button
       android:id="@+id/danmaku_button"
@@ -126,12 +126,12 @@
       android:layout_height="44dp"
       android:layout_weight="1"
       android:background="@android:color/transparent"
-      android:contentDescription="播放设置"
+      android:contentDescription="@string/playback_settings"
       android:drawableTop="@drawable/ic_playback_settings"
       android:gravity="center"
       android:minHeight="0dp"
       android:minWidth="0dp"
-      android:text="设置"
+      android:text="@string/nav_settings"
     />
   </LinearLayout>
   <LinearLayout

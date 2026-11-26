@@ -1,5 +1,6 @@
 package com.m0e_n00b.viriviri
 
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
@@ -49,7 +50,7 @@ internal fun ImmersiveTransportOptions(
   val tokens = theme.panel
   val surface = theme.menuSurface
   val accent = tokens.accent
-  Box(Modifier.fillMaxSize().clickable(onClickLabel = "关闭播放选项", onClick = onClose), contentAlignment = Alignment.BottomCenter) {
+  Box(Modifier.fillMaxSize().clickable(onClickLabel = stringResource(R.string.playback_close_options), onClick = onClose), contentAlignment = Alignment.BottomCenter) {
     Surface(
         Modifier.padding(bottom = 8.dp)
             .width(if (menu == null) 104.dp else if (menu.readOnly) 216.dp else 158.dp)
@@ -58,8 +59,8 @@ internal fun ImmersiveTransportOptions(
     ) {
       Column {
         Row(Modifier.fillMaxWidth().height(34.dp).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-          Text(menu?.title ?: "音量", Modifier.weight(1f), style = MaterialTheme.typography.subtitle2)
-          com.m0e_n00b.spatialworkbench.compose.WorkbenchIconButton(Icons.Default.Close, "关闭", onClose,
+          Text(menu?.title ?: stringResource(R.string.playback_volume), Modifier.weight(1f), style = MaterialTheme.typography.subtitle2)
+          com.m0e_n00b.spatialworkbench.compose.WorkbenchIconButton(Icons.Default.Close, stringResource(R.string.common_close), onClose,
               style = tokens, size = 34.dp, focusable = false)
         }
         if (menu == null) {
@@ -102,9 +103,10 @@ internal fun ImmersiveTransportOptions(
 private fun VerticalVolumeSlider(volume: Float, accent: Color, track: Color, onVolume: (Float) -> Unit) {
   val value = volume.coerceIn(0f, 1f)
   val update by rememberUpdatedState(onVolume)
+  val volumeDescription = stringResource(R.string.playback_volume_description)
   Canvas(Modifier.size(width = 56.dp, height = 132.dp)
       .semantics {
-        contentDescription = "播放器音量"
+        contentDescription = volumeDescription
         progressBarRangeInfo = ProgressBarRangeInfo(value, 0f..1f)
         setProgress {
           update(it.coerceIn(0f, 1f))
