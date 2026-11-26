@@ -2,7 +2,7 @@
 
 > 交接文档。写于 2026-10-20，由上一轮 session 在连续 9 小时后产出。
 > 目标读者：接手的新 session（无需读旧对话即可开工）。
-> 项目：`D:\Workspace\unity\viriviri`（Meta Spatial SDK 0.13.2 / Quest 2 / Horizon OS = Android 14, SDK 34）
+> 项目：`<viriviri checkout>`（Meta Spatial SDK 0.13.2 / Quest 2 / Horizon OS = Android 14, SDK 34）
 
 ---
 
@@ -131,7 +131,7 @@ MediaRoom 网格参考（glTF 内嵌 base64，`MediaRoom.gltf` mesh[2]）：
 ## 5. 设备与命令
 
 ```
-设备: 192.168.0.234:5555 (WiFi adb，易掉线；掉了就 adb connect 重连)
+设备: $device 为已授权的 Quest 序列号 (WiFi adb，易掉线；掉了就 adb connect 重连)
 已 root: Magisk，`su -c id` → uid=0(root)（上一轮已放行 shell）
 ```
 
@@ -149,7 +149,7 @@ MediaRoom 网格参考（glTF 内嵌 base64，`MediaRoom.gltf` mesh[2]）：
 
 **截图**（单眼 crop 是用户给的经验值）：
 ```powershell
-adb -s 192.168.0.234:5555 exec-out screencap -p > full.png   # 3664x1920 立体帧
+adb -s "$device" exec-out screencap -p > full.png   # 3664x1920 立体帧
 # 单眼区域: crop W=1600 H=900 X=2017 Y=510
 ```
 

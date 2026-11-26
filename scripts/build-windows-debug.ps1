@@ -11,7 +11,7 @@ $gradleWrapper = Join-Path $projectRoot 'gradlew.bat'
 $apkPath = Join-Path $projectRoot 'app\build\outputs\apk\debug\app-debug.apk'
 
 if ([string]::IsNullOrWhiteSpace($JavaHome)) {
-  $JavaHome = 'D:\Program Files\Java\jdk-17'
+  throw 'Set JAVA_HOME to a JDK 17 installation or pass -JavaHome.'
 }
 
 $javaExe = Join-Path $JavaHome 'bin\java.exe'

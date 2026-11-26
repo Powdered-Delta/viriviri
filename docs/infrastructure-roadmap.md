@@ -11,7 +11,7 @@ reference.
 2. Validate the one-player, one-active-video-Surface Spatial media path across
    ordinary landscape and portrait sources.
 3. Preserve device observations with build identity and bounded logs before
-   attributing system behavior to ViriViri.
+   attributing system behavior to viriviri.
 4. Introduce persistent user data only when it has a stable product surface and
    explicit ownership, privacy, and deletion behavior.
 
@@ -29,7 +29,7 @@ objects based on this observation alone. A future reproduction must capture:
 - whether every world panel drifts or only the wrist panel;
 - the action path, including long-press reset, system menu, 2D/immersive route,
   passthrough, and hand-tracking availability transitions;
-- `adb logcat -d -s ViriViriSpatial:I` and a timestamped visual description.
+- process-filtered debug logs and a timestamped visual description. See the [device debugging workflow](quest-device-debug-loop.md).
 
 If all fixed panels drift together, investigate the system reference space first.
 If only the wrist panel drifts, investigate `AvatarBody` hand/head transforms and
@@ -65,42 +65,11 @@ MP4 fallbacks.
 
 ## Watching History
 
-ViriViri will eventually support watching history, but it should not be
-implemented until the redesigned immersive Browse/Library placement and
-navigation model are stable. The first persistent history UI belongs to that
-future Library surface, not to a temporary debug or legacy panel.
+The local history is already available through the profile. The app repository keeps up to 200 records. For a Bilibili upload with multiple parts, it stores the most recently watched part and its progress as a single row. Selecting the local row opens that part. Automatic resume for a part selected elsewhere requires a match for that part. Recordings are shared across 2D and immersive hosts, and the history UI offers removal and clearing.
 
-### Local History First
+Cloud history is a separate view for signed-in users. It reads and removes server history using the existing account session. Playback does not upload local history or send a heartbeat. Guest mode suppresses authenticated requests and new local history writes while preserving the saved sign-in and existing history.
 
-The future local record should be owned by an app repository, not by a player,
-Spatial panel, Compose UI, or Bilibili provider. A tentative record shape is:
-
-```text
-content ID, title, author, cover reference,
-last position, known duration, last watched time, completion state
-```
-
-It must have bounded retention, explicit clear/delete actions, and offline
-behavior. Recording cadence and completion thresholds must be deterministic and
-shared by the 2D and immersive hosts. The single shared Player remains playback
-truth; persistence observes controlled snapshots and never creates a second
-player or video Surface.
-
-### Optional Bilibili Sync
-
-Bilibili sync is a separate feature from local history and defaults to off.
-It requires all of the following before any request can be sent:
-
-1. Explicit Bilibili login and consent for history synchronization.
-2. Secure credential storage and a deletion/sign-out path.
-3. A user-visible enable/disable control distinct from local-history recording.
-4. A bounded, cancellable report policy with no silent retry storm.
-5. Verified request contracts for history report/heartbeat/list behavior.
-6. Clear handling when a source is restricted, unsupported, or not eligible.
-
-Until these conditions exist, ViriViri must remain anonymous: it sends no
-Cookie, SESSDATA, CSRF value, access token, or playback heartbeat. It may retain
-local history only after that separate implementation is approved.
+Uploading local history remains a proposal. It would require explicit user consent, separate controls, verified endpoints, and bounded, cancellable reporting. See [video platform capabilities](video-platforms.md).
 
 ## PiliPlus Reference
 
@@ -108,5 +77,5 @@ PiliPlus demonstrates why local and remote history must be separated. Its histor
 list, pause state, delete/clear controls, report endpoint, and progress heartbeat
 are distinct account-aware operations. Its report and heartbeat requests use an
 explicit authenticated account and CSRF value, while its history UI can query
-server state. ViriViri should borrow the separation of concerns, not copy the
+server state. viriviri should borrow the separation of concerns, not copy the
 protocol into its anonymous provider.

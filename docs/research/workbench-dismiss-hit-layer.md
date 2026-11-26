@@ -194,8 +194,8 @@ app/src/main/assets/scenes/**     ← 构建产物（:app:export 生成），已
 AGENTS.md 要求静态空间布置走 Meta Spatial Editor，不要用 Kotlin 硬编码。headless 用法：
 
 ```powershell
-$cli = 'D:\Program Files\Meta Spatial Editor\v16\Resources\CLI.exe'
-$mse = 'D:\Program Files\Meta Spatial Editor\v16\Resources\mse-agent.exe'
+$cli = $env:META_SPATIAL_EDITOR_CLI
+$mse = Join-Path (Split-Path -Parent $cli) 'mse-agent.exe'
 
 Start-Process $cli -ArgumentList 'serve','-p','app\scenes\Main.metaspatial'   # 起 headless 编辑器
 & $mse ping                                                                   # 期望 pong

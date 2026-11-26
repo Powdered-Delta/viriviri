@@ -246,8 +246,8 @@ val sceneDirectory = projectDir.dir("scenes")
 spatial {
   allowUsageDataCollection.set(true)
   scenes {
-    // Keep the scene exporter explicit so Windows builds include authored GLXF assets.
-    cliPath.set("D:\\Program Files\\Meta Spatial Editor\\v16\\Resources\\CLI.exe")
+    cliPath.set(providers.gradleProperty("metaSpatialEditorCli")
+        .orElse(providers.environmentVariable("META_SPATIAL_EDITOR_CLI")))
 
     exportItems {
       item {

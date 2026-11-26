@@ -4,17 +4,23 @@ param(
   [switch]$Run,
   [switch]$Restore,
   [string]$SessionDirectory,
-  [string]$MetavrExe = 'C:\Users\N00b\.metavr\npm\binaries\@meta-quest__metavr-win32-x64\1.8.0.17.10\metavr.exe',
-  [string]$Device = '192.168.0.234:5555',
+  [string]$MetavrExe,
+  [string]$Device,
   [ValidateRange(45,1800)][int]$MaxSeconds = 600
 )
 $ErrorActionPreference = 'Stop'
 if ($Run -and $Restore) { throw 'Choose Run or Restore.' }
 if (-not $Run -and -not $Restore) {
-  Write-Output 'No device actions. Start: .\scripts\capture-stage-isolation.ps1 -Run; restore: -Restore -SessionDirectory <saved directory>'
+  Write-Output 'No device actions. Start: .\scripts\capture-stage-isolation.ps1 -Run -Device <serial>; restore: -Restore -SessionDirectory <saved directory>'
   return
 }
-$cli = (Resolve-Path -LiteralPath $MetavrExe).Path
+if ($Run -and [string]::IsNullOrWhiteSpace($Device)) { throw 'Run requires -Device from metavr device list.' }
+if ($MetavrExe) {
+  $cli = (Resolve-Path -LiteralPath $MetavrExe).Path
+} else {
+  $cli = (Get-Command metavr.exe -CommandType Application -ErrorAction SilentlyContinue).Source
+  if (-not $cli) { throw 'Add metavr.exe to PATH or pass -MetavrExe with its executable path.' }
+}
 $script:stopRequested = $false
 # Read the explicit response terminator without waiting for CLI telemetry flush.
 # All device commands are finite; killing this owned CLI never kills an app.

@@ -43,7 +43,7 @@ Copy-Item mcp.example.json mcp.json
 > 脚本会**自动**从 `mcp.json` 解析 host + token —— **不要把 token 抄进脚本、也不要写进文档**。
 > 提交范围内只允许出现占位符。
 
-> **`playwright-core` 一定要配 `executablePath`** 指向已缓存的 chromium。
+> `keepalive.mjs` 默认查找 Playwright 缓存中的 Chromium。也可用 `--exe` 或 `PENPOT_CHROMIUM` 指定现有浏览器。
 > 装全量 `playwright` 包会触发浏览器下载，而本机到 CDN 的连接不稳定。
 
 ---

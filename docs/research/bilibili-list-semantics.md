@@ -10,7 +10,7 @@
 | --- | --- |
 | 仓库 | `https://github.com/bggRGjQaUbCoE/PiliPlus` |
 | HEAD | `b2d6a5be`（`main`，**2026-10-10**） |
-| 本地路径 | `D:\Workspace\_refs\PiliPlus`（**仓库外**，浅克隆，只读） |
+| 本地路径 | `<PiliPlus checkout>`（**仓库外**，浅克隆，只读） |
 | 规模 | 1625 文件 / 23.9 MB |
 
 > 采用 PiliPlus 而非官方文档：它需要**逐个对接**这些接口，字段名与分支条件都是被真实数据逼出来的，

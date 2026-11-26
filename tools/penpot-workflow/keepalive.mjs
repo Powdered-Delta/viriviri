@@ -24,8 +24,7 @@ const opt = (n, d) => { const i = argv.indexOf('--' + n); return i >= 0 && argv[
 
 const DIR = path.resolve(opt('dir', HERE));
 const MINUTES = Number(opt('minutes', 45));
-const EXE = opt('exe', process.env.PENPOT_CHROMIUM ||
-  'C:\\Users\\N00b\\AppData\\Local\\ms-playwright\\chromium-1243\\chrome-win64\\chrome.exe');
+const EXE = opt('exe', process.env.PENPOT_CHROMIUM || chromium.executablePath());
 const BASE = opt('base', process.env.PENPOT_BASE || '');   // 例：https://<host>
 const LOG = path.join(DIR, 'keepalive.log');
 const OUT = path.join(DIR, 'shots');

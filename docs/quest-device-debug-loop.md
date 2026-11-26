@@ -1,16 +1,27 @@
 # Quest 设备调试闭环（截图 / 日志 / A-B 验证）
 
-> 适用：在本机对物理 Quest 头显做"改代码 → 装机 → 观察 → 判定"的循环。
-> 不是运行时行为文档（那在 [quest-runtime-notes.md](quest-runtime-notes.md)），也不是架构文档。
-> 本文所有命令与数值都在 2026-10-20 的 Quest 2 / Horizon OS（Android 14, SDK 34）上实测过。
+## 当前流程
 
----
+1. 在 Windows 使用 JDK 17 运行 `scripts/build-windows-debug.ps1`。记录输出中的 Git HEAD、APK 路径和 SHA-256。工作区有未提交变更时同一个 HEAD 可产生不同的 APK。
+2. 运行 `npx -y metavr doctor` 检查 platform-tools，再执行 `npx -y metavr device list` 确认设备授权。设备升级后掉线或无法授权时先更新 platform-tools。
+3. 安装、启动和截图各须得到当前回合明确授权。安装时使用 `npx -y metavr --device $device app install $apk --replace` 保留应用数据。允许启动时执行 `npx -y metavr --device $device app launch com.m0e_n00b.viriviri`。
+4. 记录设备型号、Horizon OS 版本、复现时间、场景和复现步骤。按实际构建写入 [验收清单](device-acceptance.md)，并将画面异常与 [运行时问题记录](quest-runtime-notes.md) 对照。
+
+日志建议先确定复现时间，再按进程抓取限量样本，以保留其他会话的日志。以下变量分别填入已授权的设备序列号与应用进程 ID。
+
+```powershell
+npx -y metavr --device $device adb logcat --lines 300 --pid $processId --out-format threadtime
+```
+
+## 历史调试记录（2026-10-20）
+
+以下为 Quest 2 / Horizon OS Android 14 上的实测记录，保留当时的命令、实验和限制。历史 APK、日志清空命令、输入实验及 `viriviri.noVideoMesh` 构建开关仅用于理解该轮证据。当前设备操作使用上方流程。
 
 ## 1. 一次性准备
 
 | 项 | 值 |
 | --- | --- |
-| 设备连接 | `adb connect 192.168.0.234:5555`（WiFi adb） |
+| 设备连接 | `adb connect <Quest IP:端口>`（WiFi adb） |
 | 包名 | `com.m0e_n00b.viriviri` |
 | 主 Activity | `com.m0e_n00b.viriviri/.SpatialVideoSampleActivity` |
 | 帧缓冲 | **3664 × 1920**，左右并排立体（单眼 ≈ 1832 × 1920） |
@@ -19,7 +30,8 @@
 **adb 位置**（不在 PATH 时）：
 
 ```powershell
-$adb = "C:\Users\N00b\AppData\Local\Android\Sdk\platform-tools\adb.exe"
+$adb = Join-Path $env:ANDROID_HOME 'platform-tools\adb.exe'
+$device = Read-Host 'Quest IP:port'
 ```
 
 ### 1.1 WiFi adb 会反复掉线
@@ -28,7 +40,7 @@ $adb = "C:\Users\N00b\AppData\Local\Android\Sdk\platform-tools\adb.exe"
 处理：**每条长命令前先重连**，并确认设备在位。
 
 ```powershell
-& $adb connect 192.168.0.234:5555
+& $adb connect $device
 & $adb devices      # 必须看到 "<ip>:5555  device"
 ```
 
@@ -84,15 +96,15 @@ Select-String -Path app\build\generated\source\buildConfig\debug\com\m0e_n00b\vi
 手动安装时**必须看输出**：
 
 ```powershell
-& $adb -s 192.168.0.234:5555 install -r -t (Resolve-Path 'app\build\outputs\apk\debug\app-debug.apk').Path
+& $adb -s $device install -r -t (Resolve-Path 'app\build\outputs\apk\debug\app-debug.apk').Path
 # 期望: "Performing Streamed Install" + "Success"
 ```
 
 然后**用系统时间戳确认**（安装失败时前面的步骤会静默跳过）：
 
 ```powershell
-& $adb -s 192.168.0.234:5555 shell "dumpsys package com.m0e_n00b.viriviri | grep lastUpdateTime"
-& $adb -s 192.168.0.234:5555 shell "pidof com.m0e_n00b.viriviri"
+& $adb -s $device shell "dumpsys package com.m0e_n00b.viriviri | grep lastUpdateTime"
+& $adb -s $device shell "pidof com.m0e_n00b.viriviri"
 ```
 
 > 教训：曾出现 `install` 输出被管道吞掉、`lastUpdateTime` 仍是两小时前，而后续日志看起来"正常"——
@@ -111,7 +123,7 @@ Select-String -Path app\build\generated\source\buildConfig\debug\com\m0e_n00b\vi
 
 ```powershell
 $full = "$env:TEMP\vv-full.png"
-& cmd /c "`"$adb`" -s 192.168.0.234:5555 exec-out screencap -p > `"$full`""
+& cmd /c "`"$adb`" -s $device exec-out screencap -p > `"$full`""
 ```
 
 得到 3664×1920 的左右并排立体帧（实测 2.9–5 MB PNG）。
@@ -123,15 +135,18 @@ $full = "$env:TEMP\vv-full.png"
 crop W=1600  H=900  X=2017  Y=510
 ```
 
-本地裁切（Pillow；`python` 是 Store 占位程序，用下面两个之一）：
+本地裁切使用已安装 Pillow 的 Python 环境。
 
 ```powershell
-$py = "C:\ProgramData\miniconda3\python.exe"     # 或: uv run --no-project python
+$py = (Get-Command python.exe -CommandType Application).Source
 @'
+import tempfile
+from pathlib import Path
 from PIL import Image
-im = Image.open(r"C:\Users\N00b\AppData\Local\Temp\vv-full.png").convert("RGB")
-im.resize((1200, int(1200*im.size[1]/im.size[0]))).save(r"C:\...\vv-full-small.png")   # 整帧缩略
-im.crop((2017, 510, 2017+1600, 510+900)).save(r"C:\...\vv-eye.png")                    # 单眼
+tmp = Path(tempfile.gettempdir())
+im = Image.open(tmp / "vv-full.png").convert("RGB")
+im.resize((1200, int(1200*im.size[1]/im.size[0]))).save(tmp / "vv-full-small.png")   # 整帧缩略
+im.crop((2017, 510, 2017+1600, 510+900)).save(tmp / "vv-eye.png")                    # 单眼
 print("full:", im.size)
 '@ | Set-Content "$env:TEMP\crop.py" -Encoding utf8
 & $py "$env:TEMP\crop.py"
@@ -175,9 +190,9 @@ print("full:", im.size)
 - 要看连续过程：起一个持久抓取（写文件），不要反复 `-d`。
 
 ```powershell
-& $adb -s 192.168.0.234:5555 logcat -c
+& $adb -s $device logcat -c
 # ...触发动作...
-& $adb -s 192.168.0.234:5555 logcat -d -v time -s ViriViriAspect:I ViriViriBackdrop:I
+& $adb -s $device logcat -d -v time -s ViriViriAspect:I ViriViriBackdrop:I
 ```
 
 带级别过滤时注意：`-s TAG:I` 会保留 `I/W/E`，但 **丢掉 `Log.d`**。若某段是 `Log.d`，要么在代码里提升级别，
@@ -242,14 +257,14 @@ View 类面板（XML/Compose）在系统输入层没有 viewport，`PanelSceneOb
 按 display 注入（需要 shell 的 `INJECT_EVENTS`）：
 
 ```powershell
-& $adb -s 192.168.0.234:5555 shell "input touchscreen -d 300 tap 599 82"
+& $adb -s $device shell "input touchscreen -d 300 tap 599 82"
 # 注意参数顺序：<source> 在 -d 之前
 ```
 
 完整取值：
 
 ```powershell
-& $adb -s 192.168.0.234:5555 shell "dumpsys display | grep 'DisplayInfo{'"
+& $adb -s $device shell "dumpsys display | grep 'DisplayInfo{'"
 ```
 
 ---

@@ -84,40 +84,30 @@ Cylinder: carrierLocalZ = baseLocalZ - radius
 上述 base−radius 使用同一有效米制空间。整组缩放已烘入宽高、半径和层间距：
 有效半径 rEffective=r0×s，载体局部 Z=(base−r0)×s，平面时为 base×s。
 原生 panel scale 保持 1，父级世界位置不乘倍率；控制与保存使用未缩放半径。
-见[规格 §5](playback-stage-rendering-spec.md#5-坐标与曲率契约)，实机漂移仍待验收。
+见[规格 §5](playback-stage-rendering-spec.md#5-坐标与曲率契约)。两场景的曲面文字均使用 SDK 轴原点，见下一节。
 不能把“有调用补偿方法”表述为“已经正确实现整组缩放”。
 
 保持的是 **曲面中央点**，不是每一个边缘点；改变曲率时边缘会按圆弧移动。
 `SURFACE_ANCHOR_OFFSET_SIGN=-1` 是上述原点关系的结果，不是调试旋钮。
 半径变化时从 authored base 绝对重算；不要累加，也不要根据画面症状试着改成 +1。
 
-## 5. 开孔与视频分别采用哪一种原点
+## 5. 正式视频、开孔及弹幕的原点
 
-用户确认上一版弯曲方向正确，但开孔中心仍随曲率漂移。292 组日志及只读 Inspector 表明，
-有效半径、mesh 边界和 ECS 补偿均已更新，父链无额外 Scale；这不是最终渲染姿态读数。
+正式路径用 SDK 默认 OPAQUE 视频开孔与视频合成层，两者共享按源比例适配的形状和视频载体。驾驶舱弹幕用 SDK 原生圆柱生成全舞台透明网格，与视频共用有效半径和轴原点。下表的 base 和 r 均为已缩放的米制参数。
 
-当前实现将两种原点分开：
-
-| 对象 | 网格中心局部 Z | 载体局部 Z | 半径变化影响 |
+| 对象 | 曲面中央点的网格局部 Z | 曲面载体局部 Z | 平面载体局部 Z |
 | --- | --- | --- | --- |
-| compositor 视频载体 | +r（只保留 bounds，不写颜色/深度） | base-r | 继续现有视频补偿 |
-| `PlaybackStageAperture` 开孔 | 0 | base | 只改变弧边，中心不使用半径抵消 |
+| 视频及同载体 SDK 开孔 | +r | base−r | base |
+| 驾驶舱幕布字幕和弹幕网格 | +r | base−r | base |
+| 观影室幕布字幕和弹幕，以及使用 SDK 形状的背景层 | +r | base−r | base |
 
-`createPlaybackStageApertureMesh` 使用表面中心坐标 r*(cos(theta)-1)，边缘方向保持 local -Z。
-独立动态开孔实体与视频实体同属舞台根，不挂在视频的圆柱轴载体下。
-`PlaybackStagePanelRenderer` 用同一份布局和舞台世界姿态提交两者，宽高、有效半径都已包含倍率。
-开孔的 baseLocalZ 已缩放；原生 scale 为 1。视频旧轴网格关闭颜色、深度写入，不再产生第二个孔。
-
-`videoTextureCrop` 仍为 `Crop.NONE`；4:3／竖屏完整帧和全舞台弹幕保持原有契约。
-这项结构修正消除开孔的半径级平移，不能被描述为已测得或修复了一个 SDK 内部 bug。
+驾驶舱文字网格与视频使用同一 SDK 圆柱生成函数，文字宽度按完整舞台提交。视频与文字的世界位置由 ECS 父链推导，深度间距按幕布整体缩放。应用使用已提交的实际视频平面或圆柱求交，绘制点沿手柄射线向前偏移 2.5 cm。视频以 Crop.NONE 采样完整画面。详见[正式播放显示实现](production-stage-rendering.md)。
 
 ## 6. 证据与验证边界
 
-- 用户已确认旧共享载体版弯曲方向正确，中心漂移未通过；表面原点版尚待实机验收。
-- `SpatialCoordinateContractTest` 执行实际 SDK Pose/Quaternion；`PlaybackStageApertureMeshTest`
-  检查表面原点的实际生成顶点，覆盖旋转父节点、倍率、比例及平面切换。
-- apertureLocalBounds 是原生 mesh 局部边界；submittedWorldZ 仅为提交值，不能直接相加。
-- Inspector 读数为操作后的 ECS 组件，不是 GPU／compositor readback。
+- 历史共享载体版的用户反馈确认弯曲方向正确，中心漂移仍可复现。292 组日志及只读 Inspector 记录了该版本的半径、网格边界和 ECS 补偿。apertureLocalBounds 属于原生网格局部空间，submittedWorldZ 是世界坐标提交值，Inspector 读取的是 ECS 组件。这些数据无法直接还原 GPU 或合成器的最终姿态。
+- 2026-10-21 独立开孔候选用表面中心原点，用户报告开孔不跟随曲率，文字和缩放仍错位。该独立开孔已弃用。候选与实机结果见[历史交接](playback-stage-handoff-2026-10-21.md)。
+- 当前的 SpatialCoordinateContractTest 执行实际 SDK Pose/Quaternion。PlaybackStageOverlayGeometryTest 覆盖同一竖屏片源的平面、曲面、缩放与回到平面的连续提交，验证视频和全宽文字共享有效半径及轴原点。头显上的曲率联动、窄视频边缘和射线指示点仍待复测。
 
 
 ## 7. 独立输入台（2026-10-28）
@@ -139,8 +129,8 @@ SDK pitch = 90° - 相对水平的倾角；yaw = atan2(panel.x-head.x, panel.z-h
 键盘局部偏移为零；双圆形按钮面板基础 0.10 × 0.036m、局部偏移 (0, -0.125, 0)。
 根保持单位缩放；面板 Scale、条偏移和独立抓取 collider 同倍率更新，避免只缩视觉。
 左圆形抓手中心 x=-0.032m，独立 collider 为 0.036 × 0.036 × 0.018m；右圆形复位不参与抓取。
-控制器 trigger／握柄及原生手势位移提案由 `SpatialManipulationSystem` 统一经过轴、范围和最终校验。`InputPanelDeformer` 在呼出、拖拽及释放时计算朝向、倾角、子面板缩放和 collider；宿主管理显示及呼出请求。松手后不再采样头部驱动形态。静态尺寸和偏移由 MSE 场景提供。详见[组件说明书](spatial-interaction-components.md)。
-空间键盘的射线指示点沿命中面法线偏移 0.003m。构建为 Spatial SDK 0.13.2 的指示点绘制加入按命中面板选择偏移的逻辑。各条射线分别应用，抓手和其他面板使用 SDK 原有偏移，点击仍使用 SDK 的原始命中点。
+控制器 trigger／握柄及原生手势位移提案由 `SpatialManipulationSystem` 统一经过轴、范围和最终校验。`InputPanelDeformer` 在呼出、拖拽及释放时计算朝向、倾角、子面板缩放和 collider；宿主管理显示及呼出请求。松手后不再采样头部驱动形态。静态尺寸和偏移由 MSE 场景提供。详见[输入组件生命周期](components/app.md#6-输入组件生命周期)。
+空间键盘的射线指示点沿命中面法线偏移 0.003m。构建为 Spatial SDK 0.13.2 的指示点绘制加入按命中面板选择偏移的逻辑。各条射线分别应用。两场景的幕布使用第 5 节的应用指向反馈，抓手和其他面板沿用 SDK 偏移。
 
 输入台不拥有视频 Surface；键盘头部提供系统键盘入口，搜索和评论的只读预览由原字段提供。搜索显式进入时初始化并重摆一次，保留搜索文字和有效手动高度。
 

@@ -3,54 +3,28 @@
 ## 范围与基线
 
 - 当前主线分支：`main`
-- 应用名称：`ViriViri`
+- 应用名称：`viriviri`
 - 包名：`com.m0e_n00b.viriviri`
 - 上游：Meta Spatial SDK Samples 的 `SpatialVideoSample`
 - 上游提交：`d3cc1b7`
 - Meta Spatial SDK：`0.13.2`
-- 设备：Quest 2，序列号 `1WMHHB63832104`
-- 系统：Horizon OS / Android 14，build `UP1A.231005.007.A1`
+- 历史设备基线：Quest 2 / Horizon OS Android 14，build `UP1A.231005.007.A1`
 
 旧实现 `com.viriviri.app` 保留在 `archive/legacy-android`，只作为技术储备和运行时问题的对照，不再是当前主线。
 
-## 本机构建适配
+## 本机构建与场景导出
 
-上游样例使用 `compileSdk = 34`。本机 Android SDK 的 Platform 34 不可用，且自动下载超时，因此当前主线使用：
-
-```text
-compileSdk = 36
-targetSdk = 34
-```
-
-Windows Meta Spatial Editor CLI is installed at:
-
-```text
-D:\Program Files\Meta Spatial Editor\v16\Resources\CLI.exe
-```
-
-The Gradle Spatial plugin exports `app/scenes/Main.metaspatial` into
-`app/src/main/assets/scenes/`. `:app:preBuild` depends on `:app:export`, so a
-normal debug build packages the authored MediaRoom environment:
-
-```text
-assets/scenes/Composition.glxf
-assets/scenes/MediaRoom.gltf
-assets/scenes/<exported-textures>.png
-```
-
-`SpatialVideoSampleActivity` loads `apk:///scenes/Composition.glxf` and looks
-up the exported `MediaRoom` node. The GLXF composition references
-`MediaRoom.gltf`; the environment is visible outside system passthrough and is
-hidden when MR passthrough is enabled. A Windows export/build validation
-confirmed that the debug APK contains `Composition.glxf`, `MediaRoom.gltf`, and
-three exported texture PNG assets under `assets/scenes/`. Quest visual
-validation of the packaged environment remains a separate manual step.
-
-构建命令：
+当前 Gradle 配置使用 `compileSdk = 36` 和 `targetSdk = 34`。在 Windows 使用 JDK 17 执行统一验证脚本。
 
 ```powershell
-.\gradlew.bat :app:testDebugUnitTest :app:assembleDebug --no-build-cache --no-daemon
+.\scripts\build-windows-debug.ps1
 ```
+
+`:app:preBuild` 通过 `:app:export` 调用 Meta Spatial Editor v16，导出 `app/scenes/Main.metaspatial`，产物位于 `app/src/main/assets/scenes/`。APK 内的 `assets/scenes/Composition.glxf` 包含观影室、驾驶舱和共享锚点，运行时从 `apk:///scenes/Composition.glxf` 加载。透视切换隐藏所选场景环境，幕布布局保留。
+
+驾驶舱星空使用独立打包的 `cockpit_starfield.jpg`。这是仓库为驾驶舱原创生成的 4096 × 2048 等距圆柱全天球贴图，星点和云带均用算法合成，无第三方图像或数据。安装 Python 的 NumPy 和 Pillow 后，用 `python scripts/generate-cockpit-starfield.py` 重建。旧的重投影脚本 `scripts/bake-cockpit-skybox.ps1` 默认把旧素材烘焙到临时目录。
+
+APK 中有静态资源只能确认打包。两个场景的贴图、抬头星空以及播放和输入需要分别验收。详见 [设备验收清单](device-acceptance.md) 和 [设备调试流程](quest-device-debug-loop.md)。
 
 ## 2D 与沉浸式切换契约
 
@@ -117,9 +91,9 @@ OpenXR_SessionImpl: xrEndSession
 XrLayerInfos (count = 0)
 ```
 
-因此当前归因为：Horizon OS 的 immersive / Home / 2D volumetric window 重复交接可能触发 runtime 时序问题。官方样例本轮未在同一时间窗捕获 `xrBeginFrame` timeout，因此不能声称两者的每条日志完全一致；但已足以排除“仅旧应用视频接管导致”的解释。
+根据该轮证据，Horizon OS 的 immersive / Home / 2D volumetric window 重复交接可能触发 runtime 时序问题。官方样例本轮未在同一时间窗捕获 `xrBeginFrame` timeout，因此不能声称两者的每条日志完全一致；但已足以排除“仅旧应用视频接管导致”的解释。
 
-现场采集命令：
+以下是早期复现所用的命令。重新采集时使用 [当前设备调试流程](quest-device-debug-loop.md)。
 
 ```powershell
 adb logcat -c
@@ -146,18 +120,17 @@ adb shell dumpsys activity activities > temp\viriviri-spatial-video-activity.txt
 2D 窗口布局与长按重置可能同时改变该 reference space；应用无法可靠区分这类系统
 偏移和用户实际转头。此前的自动补偿会把两者叠加，导致偶发性偏航和不稳定布局。
 
-返回 immersive 时保持现有 panel Transform。视频、推荐列表和 `Video Mode` panel
-继续作为固定的顶层布局；控制条和 MR 按钮仍是父 panel 子节点。若系统层重置后布局
-不适合当前视角，用户可通过现有抓取能力手动放置 panel。
+返回沉浸时保留所选场景和各面板已有的空间布局。观影室和驾驶舱的面板挂载见 [当前 UI 结构](ui-structure-and-terminology.md)。若系统重置后幕布位置需要调整，可使用抓条。
 
 ### 验收步骤
 
 1. 启动沉浸式应用并进入 2D 窗口。
 2. 在 2D 中转头或长按重置视野后返回 immersive：应用不得额外旋转、移动或缩放 panel。
-3. 检查视频、视频列表、`Video Mode` panel 的相对布局保持固定。
-4. 检查控制条与 MR 按钮仍跟随其父 panel，且不出现独立漂移。
+3. 在观影室核对幕布和播放控件。在驾驶舱核对幕布、顶栏、Dock 和呼出的工作台面板，均应保持切换前的空间布局。
 
-## 当前边界
+## 早期排查记录（观影室与交接）
+
+现行舞台与射线实现见 [正式舞台渲染](production-stage-rendering.md) 和 [幕布射线排查](immersive-ray-hit-troubleshooting.md)。以下含早期观影室与 Quest 2 调试证据，构建号和未验收事项见相应记录。
 
 - Workbench 外部收起命中层：`WorkbenchOuterDismiss` 必须**引擎可见**且材质**全透明**
   （`alphaMode` = `Blend`、alpha 0）。**不得**设 `Visible(false)` —— 那会让实体退出命中测试，

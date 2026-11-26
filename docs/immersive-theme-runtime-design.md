@@ -79,7 +79,7 @@
 | --- | --- |
 | GrabGroupSpec／GrabMemberSpec／组校验 | core 契约已实现；不自动建立实际抓取会话 |
 | 当前主幕布和输入台抓取 | SpatialManipulationSystem 接收独立绑定；InputPanelDeformer 只负责输入组形变 |
-| 输入捕获／配置／准入／取消 | 已有统一操作管线，具体按钮和生命周期以[空间操作组件说明书](spatial-interaction-components.md)为准 |
+| 输入捕获／配置／准入／取消 | 已有统一操作管线，具体按钮和生命周期以[空间操作组件说明书](components/app.md)为准 |
 | GrabPilotSystem | 保留源码，当前未注册；不要作为生产接入范例 |
 | 任意主题声明驱动抓取组 | 仍是未完成的适配目标；手感与 SDK 行为需单独验收 |
 
@@ -935,7 +935,7 @@ parser、validator、fixture 与单测，**不接 adapter、不注册新 system�
 | --- | --- | --- |
 | 0.1 | 修正 `immersive-ui-low-code-architecture.md:10` 的 mse-agent 过期声明 | 文档 |
 | 0.2 | 在 `ui-structure-and-terminology.md` 增补"主题契约零消费"与"anchor 悬空"两条事实，并修正两处标注：`:731` 的 `DanmakuLaneScheduler`（`[实现]` → `[未接线]`，**入口不可达**：`loadDanmaku()` 无生产调用者）、`:640` 的 `PanelPresentationPolicy`（`[契约]` → **`[实现]（部分）`**：仅 `PERSISTENT` 被 `PlaybackCanvasContracts.kt:82-86` 消费，其余 4 项无 reader） | 文档 |
-| 0.3 | 确认 mse-agent 操作规程（`D:\Program Files\Meta Spatial Editor\v16\Resources\mse-agent.exe`） | 工具 |
+| 0.3 | 确认 mse-agent 操作规程（`mse-agent.exe`） | 工具 |
 
 **回滚点**：纯文档，无回滚风险。
 

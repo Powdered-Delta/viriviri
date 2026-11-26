@@ -324,7 +324,7 @@ private fun AboutSettings() {
   val tokens = LocalWorkbenchTheme.current
   val style = tokens.panel
   val context = LocalContext.current
-  Text("ViriViri ${BuildConfig.VERSION_NAME} · ${BuildConfig.GIT_SHA}", color = style.text)
+  Text("${stringResource(R.string.nav_brand)} ${BuildConfig.VERSION_NAME} · ${BuildConfig.GIT_SHA}", color = style.text)
   Text("致谢 PiliPlus、BiliSail、NewPipe、YouTube VR 和 Meta Spatial SDK 团队。", color = style.secondaryText)
   TextButton(onClick = {
     val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/Powdered-Delta/viriviri"))

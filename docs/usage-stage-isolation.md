@@ -3,10 +3,11 @@
 在项目根目录的 **PowerShell 7 交互终端**运行。先自行进入播放场景，保持头显连接；按项目要求确认 platform-tools 为当前版本。脚本运行 `metavr doctor`，不会安装、启动、重启或停止 APK，不会开启额外 compositor 日志。
 
 ```powershell
-.\scripts\capture-stage-isolation.ps1 -Run -Device '192.168.0.234:5555'
+$device = Read-Host 'Quest device serial'
+.\scripts\capture-stage-isolation.ps1 -Run -Device $device
 ```
 
-默认设备 `192.168.0.234:5555`，可用 `-Device` 指定；`-MetavrExe` 可指定实际 metavr.exe。默认安全上限 600 秒，可用 `-MaxSeconds 900` 调整（45–1800 秒）。上限从设备第一次写属性之前开始计时，包括等待确认。
+从 `metavr device list` 取设备序列号填入 `$device`。脚本从 PATH 查找 `metavr.exe`，也可通过 `-MetavrExe` 指定可执行文件。默认安全上限 600 秒，可用 `-MaxSeconds 900` 调整（45–1800 秒）。上限从设备第一次写属性之前开始计时，包括等待确认。
 
 1. 看到绿色 **「已生效：PROJECTION 已隐藏」** 后，从平面增加曲率自动进入曲面，调尺寸，再减小曲率回到平面；观察视频和裁切边界。只有当前 generation 显示「已生效」时才操作。
 2. 完成后在原终端按 **Enter**。脚本停止隔离、精确恢复原始属性并显示读回值，然后收集日志。输出目录会在启动时打印。
@@ -16,10 +17,11 @@
 
 设备后台 worker 每秒保存带设备 UTC/epoch 的 layer 快照和状态事件，包括 `ACTIVATION_PLAN`、`VALIDATED_PLAN`、`MUTATION_START`、`SNAPSHOT`、`PROPERTY_READBACK`、`ISOLATION_CONFIRMED`、`GAP_START`、`REBIND_PLAN`、`REBIND_APPLIED`、`GAP_END`、`WORKER_RESULT`、`INTERVAL_END` 和 `RESTORATION`。gap 会显式标记为不可用于用户操作分析。独立 watchdog 在原始 deadline 到达时尝试恢复，正常退出也会恢复。主机通过短命令读取仍在更新的确认状态及属性，避免等待长命令缓冲输出后才开始操作。确认要求 runtime mask 与属性一致，且当前唯一 PROJECTION 为 `Not Visible`；不会仅凭 setprop 成功显示已生效。
 
-关闭终端、断连或异常时，设备 watchdog 仍会尝试恢复，但断电、系统故障或 shell 无法执行时无法保证恢复。恢复连接后，在另一终端执行以下命令（也可随时用它主动结束原实验）：
+关闭终端、断连或异常时，设备 watchdog 仍会尝试恢复，但断电、系统故障或 shell 无法执行时无法保证恢复。恢复连接后，将脚本输出的会话目录填入 `$sessionDirectory`，在另一终端执行以下命令（也可随时用它主动结束原实验）：
 
 ```powershell
-.\scripts\capture-stage-isolation.ps1 -Restore -SessionDirectory 'D:\Workspace\unity\viriviri\temp\stage-isolation-实际时间'
+$sessionDirectory = Read-Host 'Saved session directory'
+.\scripts\capture-stage-isolation.ps1 -Restore -SessionDirectory $sessionDirectory
 ```
 
 保留 `session.json` 与 `worker.sh`；恢复命令只操作对应会话，并读回两项原始属性。只有看到 **「已恢复并读回」** 或 `restoration.json` 中 `restored=true` 才算主机确认完成。中断的会话恢复之前不要开始另一轮。设备端采用全局所有者锁；没有恢复成功会阻止重叠实验。

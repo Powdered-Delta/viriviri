@@ -25,7 +25,7 @@
 - APK：`temp/YouTube_1.79.11.apk`，103,854,592 字节。
 - SHA-256：`326450e21c3da49a654bf56336d2ce377c476d9c34d2731debba9388d7721da6`。
 - `aapt2 dump badging`：`com.google.android.apps.youtube.vr.oculus`，1.79.11 / 17911000，minSdk 26，targetSdk 32。
-- `D:/Workspace/apk-reverse` 已执行 `git pull --ff-only`：`068280a → 90d9bd3e5715e0fffd7a3ee1bcb0c22f51b15664`，更新后的提交日期为 2026-10-27。
+- `<apk-reverse checkout>` 已执行 `git pull --ff-only`：`068280a → 90d9bd3e5715e0fffd7a3ee1bcb0c22f51b15664`，更新后的提交日期为 2026-10-27。
 - 使用该仓库的 `skills/apk-reverse/SKILL.md`、doctor、DEX 字符串脚本及 indexer-first 方法；另外使用 Android SDK build-tools 36.1.0 的 `aapt2` 和本地安装的 `droidasc 0.1.2.post3`。
 - 研究了 APK 资源表、Manifest、84 份相关布局，以及按调用链定位的少量类；未进行整包 Java 导出。
 - 原始 APK 与 `temp/ytvr_extract` 保持只读；生成内容位于 `temp/ytvr-static`、`temp/ytvr-*.java` 等临时文件。仓库只保留归纳报告与少量声明事实，不提交第三方完整反编译代码和素材。
@@ -223,8 +223,8 @@ boolean 为 false → SearchSystem 事件路径
 在仓库根目录的 PowerShell 运行；工具路径可替换。所有操作均为本地静态读取。
 
 ```powershell
-$py = 'C:/ProgramData/miniconda3/python.exe'
-$aapt = 'C:/Users/N00b/AppData/Local/Android/Sdk/build-tools/36.1.0/aapt2.exe'
+$py = (Get-Command python.exe -CommandType Application).Source
+$aapt = Join-Path $env:ANDROID_HOME 'build-tools\36.1.0\aapt2.exe'
 $apk = 'temp/YouTube_1.79.11.apk'
 $env:PYTHONPATH = "$PWD/temp/ytvr-tools"
 $env:PYTHONUTF8 = '1'

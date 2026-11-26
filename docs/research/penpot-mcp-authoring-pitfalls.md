@@ -288,7 +288,7 @@ MCP 只能读回**数据**；它无法证明"画面对不对、互动点不点�
 
 | 项 | 值 |
 | --- | --- |
-| 包 | `playwright-core@1.62.1`（装在 `D:\Workspace\_refs\penpot-e2e`，**仓库外**） |
+| 包 | `playwright-core@1.62.1`（装在 `<penpot-e2e checkout>`，**仓库外**） |
 | 浏览器 | `%LOCALAPPDATA%\ms-playwright\chromium-1243\chrome-win64\chrome.exe`（**已在缓存里，不要重新下载**） |
 | 版本对应 | `chromium-1243` ↔ `playwright-core@1.62.1`（见 `ms-playwright\.links`） |
 
@@ -426,7 +426,7 @@ const svgs = [...document.querySelectorAll('svg')]
 
 ### 提取器：把线稿变成机器可读的设计快照
 
-`extract-panels.ps1`（仓库外 `D:\Workspace\_refs\penpot-e2e\`）读取 `W1–W8` 板，输出
+`extract-panels.ps1`（仓库外 `<penpot-e2e checkout>`）读取 `W1–W8` 板，输出
 `out/panel-snapshot.json`：每个面板的 `dpCanvas` / `pxPerDp` / `framePx`，以及每个元素的
 **真实 dp 矩形**与互动数。
 

@@ -7,7 +7,7 @@ is performed by this script. The generated geometric artwork and video fixtures 
 The encoder's own license is separate; do not package its executable into the Android app.
 
 Example (from the repository root):
-    python scripts/generate-platform-fixture.py --ffmpeg C:/tools/ffmpeg.exe
+    python scripts/generate-platform-fixture.py --ffmpeg <ffmpeg-executable>
 
 Two silent 12-second 320x180/12fps AVC Constrained Baseline, yuv420p MP4 videos are generated.
 Each has a 1-second keyframe interval and fast-start indexing. Twelve seconds intentionally

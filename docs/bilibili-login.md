@@ -4,14 +4,9 @@
 
 ## Current implementation
 
-The account icon in GlobalNavigation and the Account button in the 2D host open
-AccountScreen in the existing center workspace. SMS (+86 mainland numbers) and
-phone/email password login use AppInputField and the existing in-app keyboard.
-Next focuses the second field; Done submits the form. Each field offers the
-explicit system-keyboard action. Passwords remain masked and never use prediction.
+The account icon opens the profile in both hosts. The anonymous-mode toggle is next to History, and the profile stays available in guest mode. An explicit sign-in action opens `AccountScreen`. SMS (+86 mainland numbers) and phone/email password login use `AppInputField` and the in-app keyboard. Next focuses the second field. Done submits the form. Each field offers a system-keyboard action. Password fields stay masked and disable prediction.
 
-The App protocol is referenced against local PiliPlus commit
-`b2d6a5befb6dd292b9f7ad98794f3620f6dfb818` at `D:/Workspace/_refs/PiliPlus`:
+The App protocol references the [PiliPlus source at the reviewed revision](https://github.com/bggRGjQaUbCoE/PiliPlus/tree/b2d6a5befb6dd292b9f7ad98794f3620f6dfb818).
 
 | Reference file | Contract applied here |
 | --- | --- |
