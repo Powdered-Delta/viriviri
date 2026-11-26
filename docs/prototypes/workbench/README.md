@@ -22,7 +22,7 @@ with the prototype:
 
 1. [`AGENTS.md`](../../../AGENTS.md): project-wide Quest, ECS, scene authoring,
    and one-surface constraints.
-2. [`08-14-08-14-rebuild-immersive-workbench/prd.md`](../../../.trellis/tasks/08-14-08-14-rebuild-immersive-workbench/prd.md): active product model,
+2. [`08-14-08-14-rebuild-immersive-workbench/prd.md`](../../../.trellis/tasks/archive/2026-09/08-14-08-14-rebuild-immersive-workbench/prd.md): archived product model,
    Workbench module ownership, Quiet Watch behavior, and deferred input-method
    work.
 3. [`Youtube-VR-UX.md`](../../Youtube-VR-UX.md): navigation composition, canvas

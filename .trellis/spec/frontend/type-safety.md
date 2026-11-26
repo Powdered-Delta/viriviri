@@ -2,6 +2,9 @@
 
 > Type safety patterns in this project.
 
+
+**Status.** Template. Current Kotlin module boundaries and model ownership are documented in [Directory Structure](directory-structure.md).
+
 ---
 
 ## Overview

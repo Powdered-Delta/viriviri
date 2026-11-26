@@ -1,0 +1,26 @@
+# Private browsing with explicit account interactions
+
+## Acceptance
+
+- In both hosts, My shows the approved rose-pink Akarin bun without an asset
+  background while private browsing is on. The regular avatar or fallback
+  person icon returns when it is off.
+- Private browsing sends no account cookies for ordinary requests, including
+  search, video details, playback, profiles and public comment reading. It
+  records no search or watch history. Previously saved history is preserved.
+- If Bilibili explicitly requires sign-in to read comments, offer a labeled
+  account retry. Do not retry automatically or change the browsing mode.
+  Subsequent account-backed pages also require an explicit click.
+- User-initiated like, coin, favorite, follow and comment actions use the saved
+  account without changing the browsing mode. Authenticated preflight reads
+  are admitted only for their explicit action. Preserve existing write guards,
+  recovery and normal confirmations; add no mode-specific confirmation.
+- Reuse the existing transient message host once on entry. Use one short
+  shared notice per interaction area, without adding icons to each action.
+  Localize new text in Simplified Chinese and English.
+
+## Verification
+
+- Check anonymous reads and signed action admission across mode/account/host
+  changes using fake sessions and transport. Build and run tests on Windows;
+  do not use a live account or install or launch on a headset.

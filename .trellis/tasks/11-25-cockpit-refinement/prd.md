@@ -1,4 +1,4 @@
-# V11 cockpit headset feedback
+# Cockpit headset feedback
 
 - Integrate the current application checkpoint while preserving scene, theme and playback behavior.
 - Render the authored star panorama and align the 70% cockpit hull, console controls and forward seat.

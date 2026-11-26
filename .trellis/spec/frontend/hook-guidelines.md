@@ -2,6 +2,9 @@
 
 > How hooks are used in this project.
 
+
+**Status.** Template. App-specific Compose lifecycle and callback rules are documented in [Component Guidelines](component-guidelines.md).
+
 ---
 
 ## Overview

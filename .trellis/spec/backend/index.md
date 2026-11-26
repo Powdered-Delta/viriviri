@@ -6,7 +6,10 @@
 
 ## Overview
 
-This directory contains guidelines for backend development. Fill in each file with your project's specific conventions.
+The current Gradle project contains the Android app and four local libraries.
+There is no separately deployed backend module. Directory Structure records
+the repository layout. The four other entries are Trellis templates awaiting
+project-specific conventions.
 
 ---
 

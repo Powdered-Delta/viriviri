@@ -1,6 +1,6 @@
 # App language and independent scene and theme preferences
 
-Follow-up from the i18n handoff on `codex/cockpit-v11`. The earlier resource audit is already committed.
+Follow-up from the i18n handoff on `codex/cockpit-scene`. The earlier resource audit is already committed.
 
 ## Acceptance
 

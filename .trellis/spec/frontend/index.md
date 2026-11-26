@@ -6,7 +6,7 @@
 
 ## Overview
 
-This directory contains guidelines for frontend development. Fill in each file with your project's specific conventions.
+This directory describes frontend conventions and implementation boundaries. Template rows denote unfinished guides. Historical implementation notes retain their original verification scope.
 
 ---
 
@@ -18,10 +18,10 @@ This directory contains guidelines for frontend development. Fill in each file w
 | [Component Guidelines](./component-guidelines.md) | Component patterns, props, composition | Filled |
 | [Component Catalogue](../../../docs/components/README.md) | Source-backed module/descriptor inventory and UI, core, app usage handbooks | Filled |
 | [Component Change Pitfalls](./component-change-pitfalls.md) | Source-backed failure modes, ownership checks, stale callbacks, unknown writes and verification cadence | Filled |
-| [Hook Guidelines](./hook-guidelines.md) | Custom hooks, data fetching patterns | To fill |
-| [State Management](./state-management.md) | Local state, global state, server state | To fill |
-| [Quality Guidelines](./quality-guidelines.md) | Code standards, forbidden patterns | To fill |
-| [Type Safety](./type-safety.md) | Type patterns, validation | To fill |
+| [Hook Guidelines](./hook-guidelines.md) | Compose effects and lifecycle conventions | Template |
+| [State Management](./state-management.md) | Local, app, and remote state ownership | Template |
+| [Quality Guidelines](./quality-guidelines.md) | APK naming; broader quality guide unfinished | Partial |
+| [Type Safety](./type-safety.md) | Type patterns and validation | Template |
 | [Media3 Surface Handoff](./media3-surface-handoff.md) | Platform-owned ExoPlayer Surface lifecycle and shared UI contract | Filled |
 | [Playback Stage Geometry](./playback-stage-geometry.md) | Single geometry owner, complete-panel commit and coordinate contract | Filled |
 | [Playback Stage Core](../../../playback-stage-core/README.md) | SDK-independent contracts; production renderer lives in the app | Filled |

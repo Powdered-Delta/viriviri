@@ -1,8 +1,8 @@
-# V11 cockpit environment integration
+# Cockpit environment integration
 
 ## Acceptance
-- Switch among passthrough, media room, and the V11 cockpit during playback without recreating the player or changing playback position. Effective geometry changes reuse the existing video-surface reattachment.
-- Use the V11 hull and starfield, fixed cockpit header, five Dock entries and paired world-space depth danmaku. Video list, left Details and playback controls open independently. Playlist and Comments share the right pane.
+- Switch among passthrough, media room, and the cockpit during playback without recreating the player or changing playback position. Effective geometry changes reuse the existing video-surface reattachment.
+- Use the cockpit hull and starfield, fixed cockpit header, five Dock entries and paired world-space depth danmaku. Video list, left Details and playback controls open independently. Playlist and Comments share the right pane.
 - Keep size and curvature adjustable with cockpit-only bounds. Limit grab motion in cockpit and restore the existing layout when leaving it.
 - Lights off is independent of appearance and works in both virtual environments. Cockpit low-light controls remain findable.
 - Render cockpit visor marks relative to the tracked head, without an input collider.

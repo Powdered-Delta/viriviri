@@ -24,7 +24,7 @@ $env:JAVA_HOME = 'D:\Program Files\Java\jdk-17'
 ```
 
 - job `pwsh-fcee27a4766d48c3`：exit 0，`BUILD SUCCESSFUL in 57s`。
-- [最终 app JVM 日志](<tmp/jvm-final.log>)；实际 app XML 为 51 suites、337 tests、0 failures、0 errors、0 skipped。
+- 当时的审查日志保存于本机 `tmp/jvm-final.log`。app XML 汇总为 51 suites、337 tests、0 failures、0 errors、0 skipped。
 - 前一次 app run 的唯一失败为协程 await 后要求同一异常引用；协程 stack-trace recovery 可复制异常。已将该测试改为验证同类型／消息／公开错误语义，成功返回值 identity 保留；blocking／timeout／cancel／不可中断 worker／late-result 断言未放宽。独立 reviewer 复核了[修正测试](<../../../app/src/test/java/com/m0e_n00b/viriviri/PlaybackResolutionOutcomeTest.kt#L95-L109>)。
 
 ### 最终全模块测试 + Debug APK
@@ -34,7 +34,7 @@ $env:JAVA_HOME = 'D:\Program Files\Java\jdk-17'
 ```
 
 - job `pwsh-ad7437e8eb8f4e6e`：exit 0，`BUILD SUCCESSFUL in 54s`。
-- [完整构建日志](<tmp/windows-build-final.log>)明确列出五模块测试和 `:app:assembleDebug`，未使用 `-SkipTests`；最终构建多数测试 task 为 `UP-TO-DATE`，不是声称本次重新执行全部测试。app 的最终修正版本已由上一独立 run 实际重跑。
+- 本机当时的 `tmp/windows-build-final.log`列出五模块测试和 `:app:assembleDebug`，未使用 `-SkipTests`；最终构建多数测试 task 为 `UP-TO-DATE`，不是声称本次重新执行全部测试。app 的最终修正版本已由上一独立 run 实际重跑。
 
 | 模块 | Suites | Tests | Failures | Errors | Skipped |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -55,7 +55,7 @@ $env:JAVA_HOME = 'D:\Program Files\Java\jdk-17'
 
 ## 3. 最终 APK 核验
 
-[app-debug.apk](<../../../app/build/outputs/apk/debug/app-debug.apk>)：236,143,819 bytes；SHA-256：
+该次构建生成的 `app/build/outputs/apk/debug/app-debug.apk` 为 236,143,819 bytes，SHA-256 如下。后续构建会覆盖该路径。
 
 ```text
 31F2DE3484147318A7A1566CF72DC0C381CAD0C6468462DDF7DA16556C7B6B7C
@@ -73,9 +73,9 @@ $env:JAVA_HOME = 'D:\Program Files\Java\jdk-17'
 
 - provider／stream／app／configuration 初始实现进行了交叉只读 review；真实发现继续修复，不用后续成功构建掩盖初次问题。
 - `platform-final-check` 对分页、blocking deadline、已应用弹幕代次、严格协议、作者恢复及测试语义修正给出 no actionable findings；其结果仅为静态证据，测试／APK 执行属于 Lead。
-- 最终三份混合 Kotlin 对照指定 dirty baseline 完成：初始 [patch:882–1243](<baseline.patch#L882-L1243>)、[1295–1347](<baseline.patch#L1295-L1347>)与 task-local backups，而非干净 HEAD。原 inputRequestId／单次 claim／完整 editor/controller、RESUMED input effect、统一 empty dismiss、scene-authored input anchors／操控／工具窗／输出生命周期保留。未恢复旧 runtime input panel 或已删除 grab persistence system；该检查不覆盖其他用户 dirty 文件或实际设备输入。
-- 两份混合文档对照保存在[组件文档比较](<tmp/baseline-app-doc-final.diff>)及[UI 文档比较](<tmp/baseline-ui-doc-final.diff>)；这些是收尾部分前的审查 snapshot，最终仅追加专项证据／creator恢复／deadline／平台签名，不重写空间或输入台章节。Lead已完整读取对照；最终 `platform-doc-check` 独立核对限定文档／直接接口及日志/XML，最后两项文档发现（任务目录根链接、重复游标矩阵措辞）已修复并复读关闭。
-- 文档行尾均为 LF／无 BOM；[验收记录](<verification.md>)和[提交计划](<commit-plan.md>)全部本地链接实际存在，任务 JSON 语法核验通过。该检查只覆盖新增任务文档，不把全仓旧文档一并宣称为无错链。
+- 最终三份混合 Kotlin 对照指定 dirty baseline 完成：本机初始 `baseline.patch` 的 882–1243、1295–1347 行与 task-local backups，而非干净 HEAD。原 inputRequestId／单次 claim／完整 editor/controller、RESUMED input effect、统一 empty dismiss、scene-authored input anchors／操控／工具窗／输出生命周期保留。未恢复旧 runtime input panel 或已删除 grab persistence system；该检查不覆盖其他用户 dirty 文件或实际设备输入。
+- 两份混合文档对照保存在本机 `tmp/baseline-app-doc-final.diff` 和 `tmp/baseline-ui-doc-final.diff`；这些是收尾部分前的审查 snapshot，最终仅追加专项证据／creator恢复／deadline／平台签名，不重写空间或输入台章节。Lead已完整读取对照；最终 `platform-doc-check` 独立核对限定文档／直接接口及日志/XML，最后两项文档发现（任务目录根链接、重复游标矩阵措辞）已修复并复读关闭。
+- 文档行尾均为 LF／无 BOM；[验收记录](<verification.md>)和[提交计划](<commit-plan.md>)的本地链接在当时审查中解析成功，本机临时快照未入库，任务 JSON 语法核验通过。该检查只覆盖新增任务文档，不把全仓旧文档一并宣称为无错链。
 - 初始大量无关 dirty／untracked 保留，未 reset／checkout／clean、未 stage-all，未提交／amend／push。逻辑提交计划须单次征得用户确认；混合文件须从初始 dirty baseline 隔离本任务 hunks，不能将输入台或空间 WIP 静默装入平台 commit。
 
 ## 5. 明确未验证／未实现

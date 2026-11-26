@@ -1,0 +1,109 @@
+# Cockpit seated position, compositing and environment controls
+
+- Adjust the seated reference forward and slightly down relative to the hull. Move the default screen 20 cm closer with matching grab range.
+- Restore the wordmark home action at the left and add concise clock and headset battery status to the header.
+- Add continuous environment brightness and make passthrough independent of both virtual scenes and their UI.
+- Restore the reset lid with hover-led animation and preserve the current confirmation/reset action.
+- Fix curved cockpit danmaku aperture/texture registration and verify CPU geometry, packaged GLXF and Windows build.
+
+## Verification
+
+- Windows export, all five unit test tasks and debug assembly passed (567 tests, zero failures or skips).
+- APK contains the exported backdrop, adjusted hull and separate reset lid. Mesh counts match the original by material when recombined.
+- Headset visual confirmation remains for the seated view, passthrough stability, lid motion and glyph edges.
+
+## Second headset feedback
+
+- Lower the minimum brightness for both virtual scenes.
+- Bring the Dock and transport toward the viewer, with transport above the Dock. Bring the browsing and side panels closer while keeping them deeper than the Dock. Raise and bring the Header closer.
+- Restore native ray and cursor feedback on the fitted cockpit video surface. Preserve the geometric stage click, grab bar, passthrough and 2D paths.
+- Remove the separate cockpit stage-text aperture, including outside narrow video, while retaining the full stage viewport and shared curvature.
+- Show the currently selected danmaku mode on the Dock button.
+- Assess the whole-screen grab versus a retained grab bar with grip-session Z input. Implement no grab gesture change in this revision.
+
+### Second feedback verification
+
+- Windows debug build and all 567 unit tests passed. The APK contains the six revised anchors and prior reset-cover asset.
+- Existing playback geometry tests cover the full stage viewport and narrow video fitting. A direct PanelConfigOptions JVM test was removed because SDK 0.13.2 initializes Android Build.BOARD even without a headset.
+- Headset confirmation is pending for the native stage ray, curved edge compositing and layout at user-adjusted sizes.
+
+## Accepted cockpit workbench and grab controls
+
+- Screen click and controller A share the same grouped-workbench toggle. The initial group is playback, details and playlist. Dock actions adjust an open group and can still open panels independently.
+- With no selected video, the same workbench action opens the list. An accepted choice hides the list.
+- Keep the grab bar. While holding it, the owning controller moves the stage depth with the vertical thumbstick under the current world-Z limits. Thumbstick input returns to the stage after recentering.
+
+### Workbench and grab verification
+
+- Windows Debug build and 575 unit tests passed, including the grouped-workbench and grab-depth regressions.
+- APK contains the scene, SDK panel input mask adapter and workbench classes without duplicate DEX class definitions.
+- Headset verification remains for the physical A key, stage click, and grabbed-stick feel.
+
+## Personal page, texture stability and viewing refinements
+
+- Put the guest-mode switch next to History on the personal page, and keep guests on the personal page on entry.
+- Trim the shared transport surface. Lower the cockpit transport and move the wider side panels close to the transport depth. Bring the cockpit header near the nominal media-room header depth.
+- Advance danmaku flight by real playing time while using media time for event admission. Reduce the headset-only text size.
+- Keep authored environment meshes attached and bind the cockpit panorama through the app's stock skybox. Preserve the separate passthrough state.
+- Give cockpit helmet markings a soft glow and a scene-specific toggle, independent of helmet danmaku.
+
+### Viewing refinements verification
+
+- Windows debug build and 577 unit tests passed. The APK contains the exact cockpit panorama drawable, three packaged MediaRoom textures and four updated cockpit anchor positions.
+- Read-only Quest logs of the running instance contained no matching texture-load or GPU failure entries. The stock skybox replacement and the elimination of GLXF mesh reattachment are built; headset confirmation of the sky and intermittent white rendering remains pending.
+
+## Local history, skybox poles and playback recovery
+
+- Store one local Bilibili history row per upload, including the latest watched part and its progress. Compact legacy duplicate rows without changing cloud or part-specific resume matching.
+- Reduce radial distortion at the cockpit panorama poles and retain the horizon composition.
+- Lift the native cockpit stage cursor clear of video and text layers. Keep the same ray and input targets.
+- Recover the current shared danmaku window from bounded transient failures and started-load stalls without switching video. Leave successful empty windows, pause and disabled danmaku alone.
+
+## Curvature alignment and lighting isolation
+
+- Align cockpit stage text and native cursor with the committed curved video geometry. Keep request-level source recovery separate from rendering.
+- Keep texture binds on scene selection. Slider updates only lighting parameters, with a lower minimum ambient intensity.
+- Match cockpit header depth to the media-room default, lower cockpit transport further, and add mild curvature to the Dock and helmet overlay.
+
+### Geometry and lighting verification
+
+- Windows debug build and all 586 unit tests passed, including legacy history compaction, bounded danmaku recovery and surface-origin mesh alignment.
+- APK inspection confirmed the pole-corrected panorama and final cockpit header, transport and Dock anchors.
+- Headset confirmation remains for curved cursor placement, scene brightness changes and curved HUD/Dock appearance.
+
+## Documentation freshness review (2026-11-26)
+
+- Reconciled the current implementation manuals, component references, build and device workflows, and Trellis specifications with the cockpit worktree.
+- Recorded recurring geometry, cursor, material, danmaku recovery and local history failures in the component pitfalls guide. Added repeatable headset cases to the device acceptance matrix.
+- Scanned 447 repository Markdown files and resolved 816 repository-relative link or heading references. Older requirements, research and device reports retain their original evidence. Local temporary paths in earlier evidence identify the original run.
+- Windows build, 586 JVM tests and APK inspection were from the previous implementation pass. This documentation pass did not rebuild, install or run the app.
+
+## Headset feedback on cockpit text and lighting
+
+- The previous hand-authored text mesh lost curvature alignment on the headset. Switch its geometry to the existing SDK cylinder generator and axis origin. Keep its viewport-sized premultiplied-alpha output.
+- Show the onboard HUD toggle with the theme accent as its selected background. Put video brightness directly below scene brightness in the existing navigation panel. Apply the video setting to the compositor RGB scale on adjustment and after video panel replacement.
+- Use the plant texture as lit base color and retain the sky mesh, material and texture bindings during brightness adjustments.
+- Windows debug build passed with 584 JVM tests. APK inspection confirmed both panoramas and the masked plant base-color texture with zero emissive strength. APK SHA-256 `54A67A0A6BD70FF5B411D1528C307252A4B4065A22B06AC09CEE978AA70BCB69`.
+- The updated package still needs headset checks for text curvature and clipping, matching plant/sky dimming, and the video brightness slider after video shape changes.
+
+## Projection, control overlap and zoom follow-up
+
+- The user accepted the previous cockpit text, vegetation/sky lighting and HUD style changes. They reported that the media-room centre panel covered the lower brightness slider, the pointer was displaced or invisible at minimum size and maximum distance, and zoom advanced the video frame.
+- The media-room navigation moves above and nearer than the centre-panel lip. Immersive picture brightness scales video, UI, captions and danmaku RGB, with separate scene light and retained UI opacity.
+- Both scenes use a geometric ray projection onto the committed fitted video surface. The ray and dot render as transient visuals and yield to closer native scene hits. No stage click is dispatched by the cursor system.
+- Equal-ratio zoom scales the existing video panel and keeps its decoder Surface. Changes in aspect or relative curvature still replace the video output.
+- Windows build passed, all 586 JVM tests passed, and the APK includes the pointer feedback and SDK cursor suppression hook. APK SHA-256 `529E5DC28D8A827A31E95AF417B28E189FB6EB93B6D322776FB39AC3DB463865`. No device deployment. Visual acceptance is pending for this package.
+
+## Shared hand-pinch target ownership
+
+- A pinch locks a panel, the stage, the grab bar or empty space per hand at acquisition. The stage requests the existing workbench action once. The grab bar starts the existing constrained transform session. The native panel dispatcher retains Android press, drag and release handling.
+- SDK 0.13.2 forwards raw squeeze without synthesizing a trigger when raw bits exist. The panel bridge normalizes a routed hand pinch to the registered click mask, including masks that originally excluded grip. The application keeps physical controller grip and A behavior separate.
+- Windows debug build and 592 JVM tests passed, including six target lock, cancellation and SDK fallback cases. APK SHA-256 is `4EA098B2790F8FF0880704507BB1CAB71966332D9800DF198522237A138EAC66`. Headset gestures remain pending under the device acceptance checklist.
+
+## Headset feedback on retained zoom and pinch
+
+- The user confirmed that zoom preserves the paused frame, and reported cylinder texture Z drift during zoom, missing stage pointer visuals, and global pinch failure.
+- Retained zoom now updates the compositor shape with the final effective radius or width and height. The video aperture scales independently and the carrier uses the same effective radius for Z compensation.
+- Stage pointer rendering uses the resolved world-space input pose, ignores noninteractive hits for occlusion, and renders after the video aperture. The native cursor override is applied only for an app-rendered pointer.
+- Ordinary panels keep the SDK event stream and click focus. Accept the hand squeeze bits in the interactive panel masks, use pinch as the stage confirmation edge, and restore the SDK's scoped grab-bar handling.
+- The Windows debug build and 588 JVM tests passed. The APK has a valid ZIP CRC and no longer includes the previous panel event rewriter. APK SHA-256 `F940B2AAF870ED9F5882104DF6DD577EF90BAAA8093DA72054012B21486AF65E`. The new build has not been installed on the headset.

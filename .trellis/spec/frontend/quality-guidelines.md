@@ -2,6 +2,9 @@
 
 > Code quality standards for frontend development.
 
+
+**Status.** Partial guide. The APK naming section is current. Follow AGENTS.md for verification scope and cadence.
+
 ---
 
 ## Overview

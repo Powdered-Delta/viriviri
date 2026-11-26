@@ -2,6 +2,9 @@
 
 > How state is managed in this project.
 
+
+**Status.** Template. Current owners and state flows are documented in the [application component handbook](../../../docs/components/app.md).
+
 ---
 
 ## Overview

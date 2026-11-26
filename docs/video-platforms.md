@@ -37,7 +37,7 @@ ViriViriApplication
 .\scripts\build-windows-debug.ps1
 ```
 
-配置打包进 APK，变更后需重新构建并在下一次进程启动时读取；**没有运行时热切换、远程下载配置或应用内平台编辑器**。本次工作不安装／启动 APK。恢复默认时删除自行创建的 debug 覆盖文件，再重新构建。
+配置打包进 APK，变更后需重新构建并在下一次进程启动时读取；**没有运行时热切换、远程下载配置或应用内平台编辑器**。安装或启动 APK 需要当前回合的明确授权。恢复默认时删除自行创建的 debug 覆盖文件，再重新构建。
 
 [配置加载器](../app/src/main/java/com/m0e_n00b/viriviri/PlatformConfiguration.kt) 最多读 4 KiB、严格 UTF-8，只接受 `schemaVersion` 整数 1 和 `platform` 字符串。重复／未知字段、错误类型、坏编码、额外内容、未知平台、缺失文件及工厂初始化失败均进入明确的不可用状态；**不会回退 B 站**。配置不接受 endpoint、Cookie、请求头、类名或反射入口。
 
