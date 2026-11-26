@@ -259,7 +259,7 @@ val attached = MediaStageReducer.reduce(
 | transform 插件接口 | 提供弹幕／字幕纯转换扩展，宿主负责实际调用次序与生命周期 |
 
 `DanmakuAllocator` 不保存车道占用、不推进时间、不绘制文本、不执行翻译或副本扩展。
-当前应用实际 Canvas 弹幕使用自己的 runtime／车道调度；不能把本节契约视为已接入的多层空间弹幕功能。
+当前应用使用独立的 Canvas runtime 和车道调度。驾驶舱的幕布、纵深和头盔输出由 app 层的 `CockpitDanmakuFrames` 连接，详见 [app 弹幕路径](app.md#72-实际弹幕路径与遗留辅助逻辑)。
 
 ## 10. 短时消息与内容标记
 

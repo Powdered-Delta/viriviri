@@ -281,25 +281,26 @@ The output buffer stays fixed while the physical panel shape follows content:
   scopes this setting to SurfaceView-owned outputs; this app attaches the SDK
   Surface directly. MediaCodec documents SCALE_TO_FIT as scaling to Surface
   dimensions. Final physical shape must supply the intended display aspect.
-- `videoShapeOptions(width, height, curvature)` owns compositor dimensions and
-  radius. Every aspect/scale/curvature change uses `PanelSceneObject.reshape`;
-  never restore the old mesh-only PLAN_1 debug path. Target/Apply uses the shared
-  display-ratio state. One `applyPlaybackStageParameters` call commits ratio,
-  scale and curvature from an app-state emission before rebuilding anything.
+- Final contained video dimensions and effective radius go into the same SDK
+  video shape. Supported uniform zoom retains the video panel and Surface:
+  update the absolute compositor geometry and scale the aperture mesh relative
+  to its original shape. Other shape changes replace the video panel and
+  Surface after identity-safe detachment. Keep the player and media session.
+  Do not reshape video; that candidate failed headset scale and curvature checks.
+  Stage UI overlays still reshape while retaining their Display and Surface.
 - `PlaybackStageGeometry` distinguishes full-stage viewport and visible video
-  content. `videoShape` equals videoContent; `videoTextureCrop` is the actual SDK
-  `Crop.NONE`. The renderer submits it through setCrop, which restores unit
-  footprint and full [0,1] texture coordinates. Do not compute a source/output
-  UV crop from 1920x1080: 4:3 yields width .75, magnifying actual frame contents
-  by 4/3. The fixed pixel budget does not establish black bars in the producer.
-  Do not pre-divide shape or separately scale the aperture. Keep player/Surface.
+  content. `videoShape` equals `videoContent`; `videoTextureCrop` documents the
+  full-frame `Crop.NONE` policy. The live video path leaves its UVs intact.
+  Do not compute a source/output UV crop from 1920x1080: 4:3 yields width .75,
+  magnifying actual frame contents by 4/3. The fixed pixel budget does not
+  establish black bars in the producer.
 - Danmaku uses option A: full 16:9 viewport with a fixed matching 1280x720 dp
   raster, independent of source/target video ratios. Backdrop uses the same full
   viewport. SDK 0.13.2 reshape only replaces PanelShape; changing DpDisplayOptions
   there does not resize PanelDisplay/PanelSurface. Narrowing physical UI geometry
   while retaining the old raster distorts glyphs. Proportional whole-stage scale
   is allowed; anisotropic source-ratio scaling of danmaku is not.
-- Leave `sceneMeshCreator` unset at video creation AND reshape. SDK 0.13.2
+- Leave `sceneMeshCreator` unset for the SDK video aperture and compositor layer. SDK 0.13.2
   `PanelShapeConfig.generateSceneMeshCreator()` returns an explicit creator
   BEFORE preparing hole-punch alpha mode and shader. A shadow-only override
   removes the video aperture; remaining UI glyph apertures can reveal only
@@ -309,22 +310,25 @@ The output buffer stays fixed while the physical panel shape follows content:
   `PlaybackStageGeometrySystem` flushes pending work. The controller waits for the
   complete panel set and acknowledges only a successful group commit. Replacement
   panel identity triggers replay without requiring another state emission.
-- `PlaybackStagePanelRenderer` is the only live stage geometry writer. It restores
-  unit scale, applies UV-only video clip and writes fresh absolute local poses
-  (identity child rotation), then native poses composed from ONE stage-world pose.
-  Update the stage/bar offset before sampling that parent. Never add a creation,
-  debug/reset, overlay-only or aspect-diagnostic-gated geometry writer.
+- `PlaybackStagePanelRenderer` coordinates live stage geometry. It clears crop
+  and restores unit scale on the retained UI panels, calls the video update
+  path and writes fresh local poses with identity child rotation. ECS parent
+  transforms propagate to the panels. Use this same writer for geometry,
+  reset and render-policy changes.
 - See [Playback stage geometry](./playback-stage-geometry.md) for scheduling,
-  readiness, lifecycle and test contracts. Keep player/Surface ownership unchanged.
+  readiness, lifecycle and test contracts.
 - Coordinates must be verified against the pinned SDK, not a generic convention:
   actual Pose().forward() is API +Z; native mesh/pose upload reflects Z to the
   rendering/OpenXR space. API cylinder central point is +radius, so existing
   entityLocalZForSurface(base)=base-radius is correct. Aperture and layer share
-  the same native PanelSceneObject and both receive this method. Never flip
-  SURFACE_ANCHOR_OFFSET_SIGN to investigate visual drift. Read
-  docs/spatial-coordinates.md and distinguish API, stage-local and native spaces.
+  the same native PanelSceneObject and axis-origin carrier. Cockpit stage text uses
+  the SDK cylinder mesh with the same axis and effective radius, and keeps its
+  own scaled depth offset.
+  See [spatial coordinates](../../../docs/spatial-coordinates.md) for the transform.
 - Explicitly use OPAQUE for the video's full content rectangle and ALPHA_BLEND
-  for transparent UI layers. The default UI Layer is MASKED (binary alpha with
+  for transparent UI compositor layers. Cockpit stage text uses premultiplied
+  alpha in a single scene mesh and has no compositor aperture.
+  The default UI Layer is MASKED (binary alpha with
   depth writes), inappropriate for smooth dimming and transparent overlapping UI.
 - `LayerConfig.zIndex` orders compositor layers (video 1, backdrop 2, other UI 3);
   it does not replace the aperture needed to integrate with the main scene eye
@@ -333,11 +337,9 @@ The output buffer stays fixed while the physical panel shape follows content:
   group or flatten their child textures. Hole punching changes the buffer alpha,
   not the environment model. Do not assume a video layer needs no aperture merely
   because its zIndex is positive.
-- Debug builds log source aspect and applied panel shape. A successful reshape
-  or unit test is not evidence of visual correctness on a headset.
-- Preserve the panel instance, player and Surface when dimensions change.
-  Invalid video dimensions retain the full stage rectangle; deferred panel
-  availability is handled by the controller, without independent replay flags.
+- Debug builds log source aspect and applied panel shape. Invalid video dimensions
+  retain the full stage rectangle. The controller handles deferred panel availability.
+  A completed geometry commit still requires visual headset checks.
 - Regression coverage must retain pending/apply aspect behavior, contained
   aspect dimensions and absolute carrier correction across radii and back to flat.
   Device acceptance covers flat/curved transitions, ratio changes, layer order,
@@ -351,6 +353,14 @@ The output buffer stays fixed while the physical panel shape follows content:
   first confirm this monoscopic 16:9 buffer contract and `StereoMode.None`, then
   compare another source. Do not compensate by changing the scene transform or
   adding a second video output.
+
+### Diagnose cockpit text and ray regressions
+
+1. Reproduce with active danmaku from one video. Move your head side to side with a narrow video and switch between flat and multiple radii. If letters crop or drift with head position and radius, inspect the committed geometry, single cockpit text mesh, full viewport UVs and compositor apertures.
+2. If a ray or its dot is missing or displaced, compare the cockpit, media room and grab bar. Verify the native `MeshCollision.LineTest` hit on the video aperture at the committed dimensions, effective radius and carrier Z. The SDK draws the short ray and dot; the app handles stage actions separately, using the full viewport. See [ray-hit troubleshooting](../../../docs/immersive-ray-hit-troubleshooting.md).
+3. If stage, side, helmet and 2D modes all stay blank for one video, inspect `ViriViriDanmaku` window and attempt logs. A playing, enabled overlay can recover failed or stalled loads on that request. Successful empty windows are valid and do not retry. Adjust geometry if already-rendering glyphs crop or drift.
+
+The [production renderer notes](../../../docs/production-stage-rendering.md) distinguish historical build evidence from headset coverage still needed for the current path. A headset check confirmed the native short ray and dot; it did not cover every geometry combination.
 
 ### 3.8 Wrist Debug Panel
 
@@ -500,6 +510,10 @@ MediaPanelSettings(
 This waits for the VR-ready panel lifecycle, makes compositing intent explicit,
 and preserves full-frame sampling without rebuilding the player.
 
+
+### Historical independent geometry experiment (October 2026)
+
+These sections describe the experiment branch used to diagnose earlier aperture and alignment bugs. For current production ownership and follow-up tests see the [production renderer](../../../docs/production-stage-rendering.md).
 
 ### 3.12 Scene geometry used for clipping observations
 

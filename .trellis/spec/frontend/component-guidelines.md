@@ -197,16 +197,17 @@ neutral state and callbacks into shared composables.
 
 ### Danmaku pixel typography and subtitle reservation
 
-The retained overlay raster is 1280x720 dp at 160 dpi. Raw Paint sizes are pixels,
-not dp: default base 38px/outline4px is shared by rendering and measured metrics
-in prepareDanmaku/DanmakuStreamSource. Changing only drawn text breaks collision
-width and centered placement. Reuse Paint.FontMetrics rather than allocate it
-per item per frame. Provider fontScale applies to both measurement and drawing.
+The retained stage overlay raster is 1280 × 720 dp at 160 dpi. Raw Paint sizes
+are pixels. The default 38 px text and 4 px outline feed both stage rendering and
+`DanmakuStreamSource` measurements. Provider font scale applies to measurement
+and drawing. Side and helmet canvases scale glyphs to their own viewport and
+remeasure the displayed width. Helmet glyphs use the additional 0.78 multiplier.
+Reuse Paint.FontMetrics across items.
 
 DanmakuRenderConfig.showArea defaults to .85 and bounds all families, including
 BOTTOM_FIXED. danmakuBaseline uses the usable height plus font top/bottom and
 half outline; clip the Canvas to the same usable height for oversized text.
-The remaining bottom15% stays transparent for future subtitles. Do not shrink,
+The remaining bottom 15% reserves room for captions drawn on the same surface. Do not shrink,
 translate or crop the spatial panel to reserve pixels, and do not create a new
 subtitle panel or media output as part of this typography change.
 

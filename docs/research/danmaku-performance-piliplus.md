@@ -1,5 +1,7 @@
 # 弹幕渲染性能：PiliPlus (canvas_danmaku) 调研与可借鉴方向
 
+本文保留 PiliPlus 性能调研时的本项目基线。当前本项目使用统一弹幕运行时管理片段窗口、独立飞行时钟及有界重试，渲染入口见 [正式舞台渲染](../production-stage-rendering.md)。
+
 > 对照对象：PiliPlus（Flutter）弹幕用自研 git 包 `canvas_danmaku` v0.2.6（单 Canvas / CustomPainter 绘制）。
 > 我方实现：`DanmakuOverlay.kt`（单 Compose `Canvas` + `nativeCanvas.drawText`）、`DanmakuLaneScheduler.kt`、
 > `DanmakuMerge.kt`、`DanmakuRenderMetrics.kt`、`BilibiliDanmaku.kt`。

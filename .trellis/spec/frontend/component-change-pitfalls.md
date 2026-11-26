@@ -182,6 +182,38 @@ This rule is a static contract review target, not permission to send real writes
   in RGB without changing their opacity. Cockpit stage text and world-depth UI
   dim in the Compose draw pass. Reapply the current factor after layer replacement.
   [Current environment and navigation](../../../docs/ui-structure-and-terminology.md)
+- **Clipped letters or a visible ray with an invisible dot.** Read the
+  committed stage geometry from `PlaybackStageController`. SDK curved panels
+  and cockpit stage text use the same SDK cylinder generator, axis origin
+  and effective radius. A hand-authored surface-centered text mesh passed JVM
+  math tests but drifted in the headset. Keep the text Surface across shape
+  changes and leave depth writes disabled. The SDK draws the ray and dot
+  from its native hit on the `MeshCollision.LineTest` video aperture in both
+  scenes. Application trigger and stick handling uses the full stage and
+  respects closer interactive panels. Check the native hit before changing any
+  visual offset. Verify both scenes at minimum size and their far test
+  positions, flat and curved, including the centre and edges with a portrait source.
+  [Rendering and geometry](../../../docs/production-stage-rendering.md) ·
+  [Ray troubleshooting](../../../docs/immersive-ray-hit-troubleshooting.md)
+- **Danmaku stops across modes for the same video.** First check whether
+  `DanmakuStreamSource` has a failed or started-but-stalled current window.
+  While playing with danmaku visible, the source can retry within its bounded
+  per-window budget. Queued requests and successful empty windows remain
+  valid. Preserve request and attempt identity so late responses cannot
+  overwrite a replacement. When only curved screen text is wrong, reproduce
+  the geometry issue above. Keep event admission and seek on media time,
+  with flight and fixed-text duration driven by `DanmakuFlightClock`.
+  Check 0.5×, 1×, 2×, pause, seek, and mode changes on the same video.
+  [Ray troubleshooting and shared-window recovery](../../../docs/immersive-ray-hit-troubleshooting.md)
+- **Paused video advances while zooming.** Media3 can render a new frame on a
+  changed decoder output even while paused. For uniform zoom, scale the
+  aperture from its native dimensions and update the compositor layer's
+  absolute width, height and cylinder radius. The ECS carrier uses the same
+  effective radius. `PanelSceneObject.setScale` alone preserved the paused
+  frame in a headset test but caused the retained cylinder texture to drift in Z.
+  Check width, height, radius and the paused frame together on the current path.
+  Changes that require a new Surface have a separate paused-frame risk.
+  [Playback issues](../../../docs/playback-known-issues.md)
 
 ## 4. Validation and error matrix
 

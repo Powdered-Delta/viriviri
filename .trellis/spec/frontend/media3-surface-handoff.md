@@ -1,6 +1,22 @@
 # Media3 Surface Handoff
 
-## Scenario: Activity Surface Handoff
+## Current implementation
+
+`PlayerSession` in [ViriViriAppState.kt](../../../app/src/main/java/com/m0e_n00b/viriviri/ViriViriAppState.kt) owns the process-wide player and output route. `PancakeActivity` and `SpatialVideoSampleActivity` provide the 2D and immersive surfaces. The output APIs are:
+
+```kotlin
+fun beginOutputHandoff(to2d: Boolean)
+fun attach2dSurface(newSurface: Surface)
+fun attachImmersiveSurface(newSurface: Surface)
+fun reattachImmersiveSurface(newSurface: Surface)
+fun detachSurface(oldSurface: Surface)
+```
+
+A route change clears the current binding and admits only the target route's attach calls. Regular attaches skip an already bound surface. Explicit immersive reattach can force the binding. Detach compares the surface by object identity, so a stale callback cannot detach the newer surface. Each host owns the lifecycle of its render target. The handoff carries the existing player, media, and seek position. See [the app component guide](../../../docs/components/app.md#3-会话状态与宿主适配) for the live ownership boundary.
+
+## Historical reference: Activity Surface Handoff prototype
+
+This section records the reference implementation and verification notes from the prototype. `PlayerManager`, `HandoffTarget`, `SurfaceHandoffMetrics`, and `loadTestMedia` are prototype names. Use the current APIs above for application changes.
 
 ### 1. Scope / Trigger
 

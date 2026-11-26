@@ -97,19 +97,19 @@ ViriViriApplication -> BuiltInPlatforms.load
 | `ImmersiveWorkbenchHost`／`ImmersiveWorkbenchReducer` | `dispatch(WorkbenchEvent)`／可见模块集合 | 模块不变时不重复应用；`applyCanvasSlots` 会折叠为一个产品事件，不是完整槽位直通 |
 | `ImmersiveBrowseSessionReducer` | 打开、取消、目的地变化；是否返回播放 | 在浏览上方进入搜索不等于选择视频；真实目的地转换才触发相应返回 |
 | `ImmersivePlaybackControlState`／`SeekDragPlaybackPolicy` | 播放意图与实际播放分开；保存拖动前意图 | 暂停图标按 `playWhenReady`，不是用缓冲时的 `isPlaying` 反推；拖动结束只恢复保存的意图 |
-| 时间轴、覆盖策略、媒体状态、重试策略 | `ImmersiveTransportTimeline`、`ImmersiveTransportOverlayPolicy`、`immersiveMediaStatus`、`canRetryImmersiveMedia` | 重试仅在观看目的地、有选择、有错误且未解析时可用 |
+| 时间轴、覆盖策略、媒体状态、重试策略 | `ImmersiveTransportTimeline`、`syncTransportSpatialVisibility`、`immersiveMediaStatus`、`canRetryImmersiveMedia` | 重试仅在观看目的地、有选择、有错误且未解析时可用 |
 
 Surface 交接的实际入口示意，参数须来自当前宿主拥有的资源：
 
 ```kotlin
 // 同一应用级 PlayerSession；宿主退出该输出时使用原对象 detach。
-appState.playerSession.beginOutputHandoff()
+appState.playerSession.beginOutputHandoff(to2d = true)
 appState.playerSession.attach2dSurface(surface)
 // ...该 surface 的宿主被销毁...
 appState.playerSession.detachSurface(surface)
 ```
 
-`beginOutputHandoff()` 清理活动绑定，不主动 seek；`reattachImmersiveSurface()` 用于明确的路由交接。窗口生命周期不拥有播放器销毁权限。详见 [Media3 交接规范](../../.trellis/spec/frontend/media3-surface-handoff.md)。
+`beginOutputHandoff(to2d)` 在输出路由变化时清理活动绑定，不主动 seek；`reattachImmersiveSurface()` 用于明确的路由交接。窗口生命周期不拥有播放器销毁权限。详见 [Media3 交接规范](../../.trellis/spec/frontend/media3-surface-handoff.md)。
 
 ## 4. 推荐、搜索、筛选与业务 UI
 
@@ -223,9 +223,9 @@ AppInputField(
 
 [实现，app] 当前路径为：`PlatformContentSession` 按当前 `ContentPlaybackRequest` 创建绑定完整媒体身份的 `DanmakuDataSource` → AppState 为该请求重用一个 `DanmakuStreamSource` → 各 `DanmakuOverlay` 的 `DanmakuCanvasRuntime` 独立管理活跃项、车道与播放时钟。视频／分集、同媒体重试或清晰度代次变化时关闭旧 stream；旧回调不能重新取得或发布到新 stream。`appliedDanmakuRequest()` 只接受已交给唯一播放器、仍匹配当前意图的完整媒体身份与代次；`DanmakuOverlayProps.playbackRequest` 是 runtime 与帧时钟重建键。解析尚未完成或失败时没有新请求的弹幕覆盖，不能用旧视频时钟加载新视频弹幕。
 
-通用层只使用 `windowDurationMs` 和 `loadWindow(startMs, endExclusiveMs)` 的毫秒半开窗口，时长范围 100 ms–1 小时。`ensureWindowLoaded(progressMs)` 去重在途窗口，并在边界前预取；后台 executor 不在绘制线程执行网络。B 站 6 分钟 protobuf 分片与 CID 换算留在 `BilibiliVideoPlatform`，Fake 用 10 秒离线窗口。失败不是成功空窗：每窗最多 3 次总尝试（初次加 2 次重试），失败后按单调时钟分别等待 1 秒、2 秒，后续 ensure／tick 到期才非阻塞提交；没有定时器或 sleep，也不随 seek／播放时钟改变期限。耗尽后保留失败，`reset()` 清理缓存、度量与重试预算并更新 generation，旧 I/O 即使完成也不能发布；`close()` 终结 stream，但不关闭共享 executor。异步发布补接最近事件，seek 重建当前 Canvas 的活跃集合，不清空共享数据或另一个 Canvas 的车道。
+通用层只使用 `windowDurationMs` 和 `loadWindow(startMs, endExclusiveMs)` 的毫秒半开窗口，时长范围 100 ms–1 小时。`ensureWindowLoaded(progressMs)` 去重在途窗口，并在边界前预取；后台 executor 不在绘制线程执行网络。B 站 6 分钟 protobuf 分片与 CID 换算留在 `BilibiliVideoPlatform`，Fake 用 10 秒离线窗口。普通加载最多三次，失败后按单调时钟等待 1、2 秒。播放中的可见弹幕覆盖层定期检查当前窗口，可在退避到期后重试已失败窗口，或接替已开始且超过 45 秒的加载；含恢复在内，一个窗口最多五次尝试。成功空窗和仍在排队的加载不触发恢复。只有当前代次、当前尝试可发布数据。`reset()` 更新代次并清理缓存与重试预算，`close()` 终结 stream。异步发布补接最近事件，seek 重建当前 runtime 的活跃集合，不清空共享数据。
 
-`DanmakuRenderConfig`、`DanmakuRenderMetrics` 和 `danmakuBaseline` 共享字号、轮廓及基线几何，不能只改绘制字号不改测量。当前压暗与弹幕是非视频覆盖层，不拥有额外视频 Surface。多 surface 的 core 分配契约存在，不等于当前主题能动态增减弹幕实体。
+视频进度决定发射时刻，`DanmakuFlightClock` 按独立单调时钟推进已发射弹幕，倍速不会改变飞行速度，暂停和缓冲期间停止推进。驾驶舱的幕布、纵深与头盔弹幕由同一舞台生产者驱动，`CockpitDanmakuFrames` 把帧交给侧轨或头盔输出。`DanmakuRenderConfig`、`DanmakuRenderMetrics` 和 `danmakuBaseline` 共享实际字号、轮廓及基线几何。压暗和弹幕覆盖层均无额外的视频 Surface。
 
 [DanmakuLaneScheduler](../../app/src/main/java/com/m0e_n00b/viriviri/DanmakuLaneScheduler.kt) 的 `prepareDanmaku` → `mergeDanmakuEvents`／`scheduleDanmakuLanes` 仍有源码及测试，但不是生产 streaming 入口。AppState 已移除旧的无人调用预加载路径；实际车道占用由 `DanmakuCanvasRuntime` 按 Canvas 管理，不能按旧调度器推断。
 
@@ -294,6 +294,7 @@ AppInputField(
 | [BilibiliVideoPlatform.kt](../../app/src/main/java/com/m0e_n00b/viriviri/BilibiliVideoPlatform.kt) | B 站中立接口适配、opaque cursor、清晰度与弹幕窗口协议映射 |
 | [BuiltInPlatforms.kt](../../app/src/main/java/com/m0e_n00b/viriviri/BuiltInPlatforms.kt) | Application 与离线测试共用的惰性平台组合入口 |
 | [CommentVotes.kt](../../app/src/main/java/com/m0e_n00b/viriviri/CommentVotes.kt) | 见本文对应职责章节；源码为准确签名与默认值来源 |
+| [CockpitDanmaku.kt](../../app/src/main/java/com/m0e_n00b/viriviri/CockpitDanmaku.kt) | 驾驶舱弹幕模式、舞台帧及侧轨和头盔输出 |
 | [CockpitResetCoverSystem.kt](../../app/src/main/java/com/m0e_n00b/viriviri/CockpitResetCoverSystem.kt) | 物理复位保护盖 |
 | [CockpitUi.kt](../../app/src/main/java/com/m0e_n00b/viriviri/CockpitUi.kt) | 驾驶舱 Dock、两侧面板与物理按钮 UI |
 | [CockpitWorkbenchState.kt](../../app/src/main/java/com/m0e_n00b/viriviri/CockpitWorkbenchState.kt) | 驾驶舱工作台模块组合 |
@@ -331,7 +332,6 @@ AppInputField(
 | [ImmersivePlaybackCanvasHost.kt](../../app/src/main/java/com/m0e_n00b/viriviri/ImmersivePlaybackCanvasHost.kt) | 见本文对应职责章节；源码为准确签名与默认值来源 |
 | [ImmersivePlaybackControlState.kt](../../app/src/main/java/com/m0e_n00b/viriviri/ImmersivePlaybackControlState.kt) | 见本文对应职责章节；源码为准确签名与默认值来源 |
 | [ImmersiveRightPanel.kt](../../app/src/main/java/com/m0e_n00b/viriviri/ImmersiveRightPanel.kt) | 见本文对应职责章节；源码为准确签名与默认值来源 |
-| [ImmersiveTransportOverlayPolicy.kt](../../app/src/main/java/com/m0e_n00b/viriviri/ImmersiveTransportOverlayPolicy.kt) | 见本文对应职责章节；源码为准确签名与默认值来源 |
 | [ImmersiveTransportTimeline.kt](../../app/src/main/java/com/m0e_n00b/viriviri/ImmersiveTransportTimeline.kt) | 见本文对应职责章节；源码为准确签名与默认值来源 |
 | [ImmersiveVideoOutputConfig.kt](../../app/src/main/java/com/m0e_n00b/viriviri/ImmersiveVideoOutputConfig.kt) | 见本文对应职责章节；源码为准确签名与默认值来源 |
 | [ImmersiveWorkbenchHost.kt](../../app/src/main/java/com/m0e_n00b/viriviri/ImmersiveWorkbenchHost.kt) | 见本文对应职责章节；源码为准确签名与默认值来源 |

@@ -91,8 +91,15 @@ with a different window duration and nonnumeric part IDs without runtime edits.
 
 Retain a shared data/measurement source and a separate scheduler per canvas.
 Seeking must request the containing window, prefetch near a boundary, and rebuild
-only that canvas's active lanes. Closing a source invalidates late loads; failed
-loads need bounded retry rather than submitting on every render frame.
+only that canvas's active lanes. Closing a source invalidates late loads. Only a
+visible playing canvas can trigger recovery of the current window. Recover a
+failed load after backoff or supersede an overdue started load, with at most
+five attempts for a window. Preserve successful empty windows and queued work.
+Only the current attempt may publish its result. Use the media playhead to
+schedule events and a separate monotonic flight clock to move visible text.
+Playback speed changes emission timing in real time, while the flight speed of
+already emitted text stays the same. Stop the flight clock while paused or
+buffering.
 
 ## Startup Configuration
 
