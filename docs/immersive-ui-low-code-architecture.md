@@ -524,7 +524,7 @@ CinemaInputConsole
 输入控制台属于场景内独立 `InputMethodAnchor`，由 `ImmersiveInputPanelHost` 管理请求与
 显隐，不是 Browse 滚动列表的一部分。它与视频舞台之间没有本文旧设计图所暗示的固定前后链。
 空间布局、交互会话与形变分别按[当前 UI 结构](ui-structure-and-terminology.md)、
-[空间交互组件](spatial-interaction-components.md)及[空间坐标](spatial-coordinates.md)约束：
+[空间交互组件](components/app.md)及[空间坐标](spatial-coordinates.md)约束：
 
 ```text
 AppInputField -> AppInputController -> AppInputConsole

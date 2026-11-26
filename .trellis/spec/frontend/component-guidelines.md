@@ -264,8 +264,8 @@ never substitute the current BV cover for another episode with missing art.
 5. Good/base/bad: collapse/reopen retains draft and selection in the current window;
    an empty draft shows its target/hint; stale keyboard callbacks after host handoff
    cannot edit/send. Account/window replacement follows the existing draft boundary.
-6. Verification: static trace field -> controller -> shared console -> both hosts,
-   git diff --check and Windows -SkipTests build. User forbids automated tests/devices
-   and live account writes; manual caret/IME/host acceptance remains pending.
+6. Historical verification scope for this change: static trace from both hosts through the
+   shared console, `git diff --check` and Windows `-SkipTests` build. Manual caret, IME, and host
+   acceptance was pending in that record. Use AGENTS.md for verification of new changes.
 7. Wrong/correct: do not mount a second editable text field in the keyboard or copy
    its text back to the document. Render a bounded opt-in read-only projection instead.

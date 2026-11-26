@@ -209,7 +209,7 @@ AppInputField(
 
 密码不进入 readout、历史或预测；`readoutLabel` 仅使 TEXT 字段产生只读投影，最长 1000 个 UTF-16 单元且保持代理对边界，label 最长 80。隐藏、断开、释放和系统输入切换清理投影；它不是第二个可编辑字段。
 
-引擎 SQLite／JNI 操作在单一工作线程，编辑回到 UI 线程，`close()` 在控制器生命周期结束时清理。空间呼出、拖动、复位、代次、距离曲线及隐身后的命中撤销见[空间操作组件说明书](../spatial-interaction-components.md)；2D 宿主继续内联同一控制台。语音槽保持禁用，没有 ASR 接入。
+引擎 SQLite／JNI 操作在单一工作线程，编辑回到 UI 线程，`close()` 在控制器生命周期结束时清理。空间呼出、拖动、复位、代次、距离曲线及隐身后的命中撤销见[当前空间操作与面板归属](../ui-structure-and-terminology.md#56-input_method_panel--近场输入台)；2D 宿主继续内联同一控制台。语音槽保持禁用，没有 ASR 接入。
 
 ## 7. 舞台与弹幕
 

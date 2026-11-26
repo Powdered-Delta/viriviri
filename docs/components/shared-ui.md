@@ -1,6 +1,6 @@
 # 共享 UI 组件使用手册
 
-核对日期：2026-10-29。范围是 `spatial-workbench-compose` 的全部 18 个受控组件及其样式、数据对象。组件实现均存在；其进入受控目录不代表自动主题渲染已经接线。
+核对日期：2026-11-26。范围是 `spatial-workbench-compose` 的全部 18 个受控组件及其样式、数据对象。组件实现均存在；其进入受控目录不代表自动主题渲染已经接线。
 
 [统一目录](README.md) · [核心契约](core.md) · [应用与宿主](app.md) · [模块入口](../../spatial-workbench-compose/README.md)
 

@@ -14,7 +14,7 @@ The app layer owns `AppInputController`, `AppInputField` and the existing
 InputConnection is never stored in application UI state. Instantiate one
 controller per app UI session and host the console once per active host.
 
-For a future credential form, keep values in its temporary owner and expose the
+For a credential form, keep values in its temporary owner and expose the
 explicit system-IME action alongside each field:
 
 ```kotlin
