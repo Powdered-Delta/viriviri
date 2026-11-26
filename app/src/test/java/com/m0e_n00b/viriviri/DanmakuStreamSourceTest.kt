@@ -242,6 +242,95 @@ class DanmakuStreamSourceTest {
   }
 
   @Test
+  fun playbackWatchdogRecoversAnExhaustedCurrentWindowWithoutReloadingEmptyNeighbors() {
+    var nowMs = 0L
+    val attempts = mutableMapOf<Long, Int>()
+    val stream = stream(dataSource { start, _ ->
+      val attempt = (attempts[start] ?: 0) + 1
+      attempts[start] = attempt
+      when {
+        start != 0L -> emptyList()
+        attempt < 4 -> throw IOException("temporary outage")
+        else -> listOf(event("recovered", 100L))
+      }
+    }, clock = { nowMs })
+
+    stream.ensureWindowLoaded(0L)
+    nowMs = 1_000L
+    stream.ensureWindowLoaded(0L)
+    nowMs = 3_000L
+    stream.ensureWindowLoaded(0L)
+    stream.ensureWindowLoaded(10_000L)
+
+    nowMs = 17_999L
+    stream.recoverCurrentWindow(100L)
+    assertEquals(mapOf(0L to 3, 10_000L to 1), attempts)
+    nowMs = 18_000L
+    stream.ensureWindowLoaded(0L)
+    stream.recoverCurrentWindow(10_000L)
+    assertEquals(mapOf(0L to 3, 10_000L to 1), attempts)
+
+    stream.recoverCurrentWindow(100L)
+    assertEquals(listOf("recovered"), stream.eventsInBucket(1L).map { it.id })
+    assertEquals(mapOf(0L to 4, 10_000L to 1), attempts)
+  }
+
+  @Test
+  fun playbackWatchdogWaitsForRunningLoadAndDiscardsItsLateResultAfterRecovery() {
+    var nowMs = 0L
+    var calls = 0
+    val queued = QueuedExecutor()
+    lateinit var stream: DanmakuStreamSource
+    stream = stream(dataSource { _, _ ->
+      when (++calls) {
+        1 -> {
+          nowMs += 44_999L
+          stream.recoverCurrentWindow(0L)
+          assertEquals(0, queued.pendingCount)
+          nowMs++
+          stream.recoverCurrentWindow(0L)
+          assertEquals(1, queued.pendingCount)
+          queued.runNext()
+          listOf(event("stale", 0L))
+        }
+        else -> listOf(event("recovered", 0L))
+      }
+    }, queued, clock = { nowMs })
+
+    stream.ensureWindowLoaded(0L)
+    nowMs = 90_000L
+    stream.recoverCurrentWindow(0L)
+    assertEquals(1, queued.pendingCount)
+    queued.runNext()
+    assertEquals(2, calls)
+    assertEquals(listOf("recovered"), stream.eventsInBucket(0L).map { it.id })
+    assertEquals(0, queued.pendingCount)
+  }
+
+  @Test
+  fun playbackWatchdogStopsAfterTwoRecoveryRetries() {
+    var nowMs = 0L
+    var calls = 0
+    val stream = stream(dataSource { _, _ -> calls++; throw IOException("persistent outage") }, clock = { nowMs })
+    stream.ensureWindowLoaded(0L)
+    nowMs = 1_000L
+    stream.ensureWindowLoaded(0L)
+    nowMs = 3_000L
+    stream.ensureWindowLoaded(0L)
+    nowMs = 18_000L
+    stream.recoverCurrentWindow(0L)
+    nowMs = 47_999L
+    stream.recoverCurrentWindow(0L)
+    assertEquals(4, calls)
+    nowMs = 48_000L
+    stream.recoverCurrentWindow(0L)
+    nowMs = 100_000L
+    repeat(100) { stream.recoverCurrentWindow(0L) }
+    assertEquals(5, calls)
+    assertTrue(stream.debugSummary().contains("recovery waiting 0"))
+  }
+
+  @Test
   fun executorRejectionUsesTheSameBackoffAndBoundedAttemptBudget() {
     var nowMs = 0L
     var submissions = 0

@@ -8,6 +8,7 @@ import com.meta.spatial.core.SystemDependencyConfig
 import com.meta.spatial.core.Vector3
 import com.meta.spatial.runtime.ButtonBits
 import com.meta.spatial.toolkit.Controller
+import com.meta.spatial.toolkit.ControllerType
 import com.meta.spatial.toolkit.Panel
 
 /**
@@ -104,10 +105,12 @@ internal class AnalogMediaStageTuningSystem(
     private val onCurvatureDelta: (Float) -> Unit,
     /** Toggle the workbench; RISING EDGE of a trigger press, resolved by [stageTapOutcome]. */
     private val onStageAction: () -> Unit,
+    private val handTargetsStage: (Entity) -> Boolean,
     /** The ray pointed at no object at all; RISING EDGE only. Closes the workbench. */
     private val onStageVoidTap: () -> Unit,
     private val onInteractionFinished: () -> Unit,
     private val controllerInputConsumed: (Entity) -> Boolean = { false },
+    private val depthStickInputConsumed: (Entity) -> Boolean = { false },
     private val onSeekStick: (Int, Int) -> Unit = { _, _ -> },
     private val scaleSpeed: Float = 0.42f,
     private val curvatureSpeed: Float = 4f,
@@ -165,7 +168,8 @@ internal class AnalogMediaStageTuningSystem(
     )
 
     fun triggerHeld(entity: Entity?): Boolean = entity?.getComponent<Controller>()?.let {
-      it.isDown(ButtonBits.ButtonTriggerR) || it.isDown(ButtonBits.ButtonTriggerL)
+      val bits = if (it.type == ControllerType.HAND) handPinchClickBits else triggerClickBits
+      it.buttonState and bits != 0
     } ?: false
     val left = pointerInfo.leftPointer
     val right = pointerInfo.rightPointer
@@ -176,14 +180,20 @@ internal class AnalogMediaStageTuningSystem(
       val controller = entity.getComponent<Controller>()
       val isRight = entity == right
       val risingEdge = if (isRight) edges.right else edges.left
+      val stickConsumed = depthStickInputConsumed(entity)
 
-      if (isRight) onSeekStick(
-          (if (controller.isDown(ButtonBits.ButtonThumbRR)) 1 else 0) - (if (controller.isDown(ButtonBits.ButtonThumbRL)) 1 else 0),
-          (if (controller.isDown(ButtonBits.ButtonThumbRU)) 1 else 0) - (if (controller.isDown(ButtonBits.ButtonThumbRD)) 1 else 0),
-      )
+      if (isRight) {
+        if (stickConsumed) onSeekStick(0, 0)
+        else onSeekStick(
+            (if (controller.isDown(ButtonBits.ButtonThumbRR)) 1 else 0) - (if (controller.isDown(ButtonBits.ButtonThumbRL)) 1 else 0),
+            (if (controller.isDown(ButtonBits.ButtonThumbRU)) 1 else 0) - (if (controller.isDown(ButtonBits.ButtonThumbRD)) 1 else 0),
+        )
+      }
 
       val targetsStage = if (isRight) rightTargets else leftTargets
-      if (risingEdge && actionEnabled && !controllerInputConsumed(entity)) {
+      if (risingEdge && actionEnabled && !controllerInputConsumed(entity) && controller.type == ControllerType.HAND) {
+        if (handTargetsStage(entity)) onStageAction()
+      } else if (risingEdge && actionEnabled && !controllerInputConsumed(entity)) {
         val hitEntityPresent =
             (if (isRight) pointerInfo.rightEntity else pointerInfo.leftEntity) != null
         val occluded = occludedByInteractiveEntity(isRight)
@@ -211,7 +221,7 @@ internal class AnalogMediaStageTuningSystem(
       if (!targetsStage) return@forEach
       // The thumbstick stays on the right controller; the left one only contributes taps. It is also the
       // half that stays OFF while the workbench is visible.
-      if (!isRight || !analogEnabled) return@forEach
+      if (!isRight || !analogEnabled || stickConsumed) return@forEach
       // Positive = away from the user: up grows the stage, right tightens the curve.
       val scaleDelta =
           when {

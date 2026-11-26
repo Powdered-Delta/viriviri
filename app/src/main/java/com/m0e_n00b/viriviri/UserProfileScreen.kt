@@ -50,6 +50,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -247,14 +248,21 @@ internal fun UserProfileScreen(appState: ViriViriAppState, palette: CinemaPalett
     }
     WorkbenchPage(style = style) {
       WorkbenchPageHeader(
-          title = if (nativeActions == null) "用户主页" else if (ownerAccount != null) "我的主页" else "UP 主资料",
+          title = when {
+            ownerAccount != null -> stringResource(R.string.guest_profile_title)
+            nativeActions == null -> "用户主页"
+            else -> "UP 主资料"
+          },
           style = style,
           leading = { PanelIconButton(Icons.AutoMirrored.Filled.ArrowBack, "返回", style, onClick = close) },
       ) {
         if (ownerAccount != null && onOpenHistory != null) {
           PanelIconButton(Icons.Default.History, "观看历史", style, onClick = onOpenHistory)
         }
-        if (ownerAccount != null) PanelIconButton(Icons.Default.Settings, "设置", style, onClick = appState::openPlaybackSettings)
+        if (ownerAccount != null) {
+          GuestModeProfileButton(appState, account, style)
+          PanelIconButton(Icons.Default.Settings, "设置", style, onClick = appState::openPlaybackSettings)
+        }
         nativeActions?.invoke()
       }
       if (appState.userProfiles.supportsUploadSearch) {

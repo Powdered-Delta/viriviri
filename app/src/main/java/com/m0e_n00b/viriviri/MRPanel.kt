@@ -1,10 +1,15 @@
 package com.m0e_n00b.viriviri
 
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.BatteryManager
 import android.os.Bundle
 import android.text.format.DateFormat
 import androidx.activity.ComponentActivity
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -13,20 +18,32 @@ import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.Icon
+import androidx.compose.material.IconButton
+import androidx.compose.material.Slider
+import androidx.compose.material.SliderDefaults
 import androidx.compose.material.Text
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DesktopWindows
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.outlined.BatteryStd
+import androidx.compose.material.icons.outlined.CenterFocusWeak
+import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -39,9 +56,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.m0e_n00b.spatialworkbench.compose.LocalWorkbenchTheme
@@ -61,7 +86,6 @@ internal fun GlobalNavigation() {
   val environment by immersiveEnvironmentUi.collectAsState()
   val clockVisible by ViriViriApplication.appearance.clockVisible.collectAsState()
   val cockpit = environment.environment == ImmersiveEnvironment.COCKPIT
-  val virtual = environment.environment != ImmersiveEnvironment.PASSTHROUGH
   var page by remember(environment.environment) { mutableStateOf<NavigationMorePage?>(null) }
   val shape = RoundedCornerShape(theme.controlRadius)
   val searchAvailable = app.supports(PlatformFeature.SEARCH)
@@ -80,31 +104,46 @@ internal fun GlobalNavigation() {
       horizontalAlignment = Alignment.CenterHorizontally,
       verticalArrangement = Arrangement.spacedBy(2.dp),
   ) {
-    Row(
-        modifier = Modifier.clip(shape)
+    Box(
+        modifier = Modifier.fillMaxWidth().height(48.dp).clip(shape)
             .background(style.surface.copy(alpha = opacity))
             .then(if (cockpit) Modifier.border(1.dp, Color(0xFF7BEDEB).copy(alpha = opacity * .48f), shape) else Modifier)
             .hoverable(interactionSource).onFocusChanged { focused = it.hasFocus }.focusGroup()
             .padding(horizontal = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(18.dp),
-        verticalAlignment = Alignment.CenterVertically,
     ) {
-      PanelIconButton(Icons.Default.Search, stringResource(R.string.nav_search), style, enabled = searchAvailable) {
-        page = null
-        SpatialActivityManager.executeOnVrActivity<SpatialVideoSampleActivity> { it.openSearchCanvas() }
+      IconButton(
+          onClick = {
+            page = null
+            SpatialActivityManager.executeOnVrActivity<SpatialVideoSampleActivity> { it.openHomeCanvas() }
+          },
+          modifier = Modifier.align(Alignment.CenterStart).width(90.dp).fillMaxHeight(),
+      ) {
+        Image(
+            painter = painterResource(R.drawable.viriviri_wordmark),
+            contentDescription = stringResource(R.string.nav_home),
+            colorFilter = ColorFilter.tint(style.text),
+            modifier = Modifier.width(76.dp).height(18.dp),
+        )
       }
-      if (app.supports(PlatformFeature.LEGACY_ACCOUNT) && app.accountController != null) {
-        AccountAvatarButton(app, style.text) {
+      NavigationDeviceStatus(clockVisible, Modifier.align(Alignment.Center))
+      Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically) {
+        PanelIconButton(Icons.Default.Search, stringResource(R.string.nav_search), style, enabled = searchAvailable) {
           page = null
-          SpatialActivityManager.executeOnVrActivity<SpatialVideoSampleActivity> { it.openOwnProfileCanvas() }
+          SpatialActivityManager.executeOnVrActivity<SpatialVideoSampleActivity> { it.openSearchCanvas() }
         }
-      }
-      PanelIconButton(Icons.Default.MoreHoriz, stringResource(R.string.nav_more), style) {
-        page = if (page == null) NavigationMorePage.ACTIONS else null
-      }
-      PanelIconButton(Icons.Default.DesktopWindows, stringResource(R.string.open_2d), style) {
-        page = null
-        SpatialActivityManager.executeOnVrActivity<SpatialVideoSampleActivity> { it.launchPanelModeInHome() }
+        if (app.supports(PlatformFeature.LEGACY_ACCOUNT) && app.accountController != null) {
+          AccountAvatarButton(app, style.text) {
+            page = null
+            SpatialActivityManager.executeOnVrActivity<SpatialVideoSampleActivity> { it.openOwnProfileCanvas() }
+          }
+        }
+        PanelIconButton(Icons.Default.MoreHoriz, stringResource(R.string.nav_more), style) {
+          page = if (page == null) NavigationMorePage.ACTIONS else null
+        }
+        PanelIconButton(Icons.Default.DesktopWindows, stringResource(R.string.open_2d), style) {
+          page = null
+          SpatialActivityManager.executeOnVrActivity<SpatialVideoSampleActivity> { it.launchPanelModeInHome() }
+        }
       }
     }
     if (page != null) {
@@ -114,29 +153,11 @@ internal fun GlobalNavigation() {
           horizontalAlignment = Alignment.CenterHorizontally,
       ) {
         when (page) {
-          NavigationMorePage.ACTIONS -> Row(
-              modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.SpaceEvenly,
-              verticalAlignment = Alignment.CenterVertically,
-          ) {
-            NavigationAction(stringResource(R.string.nav_home)) {
-              page = null
-              SpatialActivityManager.executeOnVrActivity<SpatialVideoSampleActivity> { it.openHomeCanvas() }
-            }
-            NavigationAction(stringResource(R.string.nav_scene)) { page = NavigationMorePage.SCENE }
-            if (virtual) {
-              NavigationAction(stringResource(if (environment.lightsOff) R.string.scene_lights_on else R.string.scene_lights_off)) {
-                SpatialActivityManager.executeOnVrActivity<SpatialVideoSampleActivity> { it.toggleImmersiveLights() }
-              }
-            }
-            NavigationAction(stringResource(if (theme.dark) R.string.nav_switch_light else R.string.nav_switch_dark)) {
-              ViriViriApplication.appearance.setDark(!theme.dark)
-            }
-            if (cockpit) {
-              NavigationAction(stringResource(R.string.cockpit_stage_settings)) { page = NavigationMorePage.STAGE }
-            }
-            if (clockVisible) NavigationClock()
-          }
+          NavigationMorePage.ACTIONS -> NavigationMoreActions(
+              ui = environment,
+              onScene = { page = NavigationMorePage.SCENE },
+              onStage = if (cockpit) ({ page = NavigationMorePage.STAGE }) else null,
+          )
           NavigationMorePage.SCENE -> EnvironmentSelector(
               ui = environment,
               onBack = { page = NavigationMorePage.ACTIONS },
@@ -152,6 +173,87 @@ internal fun GlobalNavigation() {
         }
       }
     }
+  }
+}
+
+@Composable
+private fun NavigationMoreActions(
+    ui: ImmersiveEnvironmentUi,
+    onScene: () -> Unit,
+    onStage: (() -> Unit)?,
+) {
+  val theme = LocalWorkbenchTheme.current
+  Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.SpaceEvenly,
+      verticalAlignment = Alignment.CenterVertically,
+  ) {
+    NavigationAction(stringResource(R.string.nav_scene), onClick = onScene)
+    NavigationToggle(ui.passthrough, Icons.Outlined.Visibility, stringResource(R.string.scene_passthrough)) {
+      SpatialActivityManager.executeOnVrActivity<SpatialVideoSampleActivity> { it.toggleImmersivePassthrough() }
+    }
+    NavigationAction(stringResource(if (theme.dark) R.string.nav_switch_light else R.string.nav_switch_dark)) {
+      ViriViriApplication.appearance.setDark(!theme.dark)
+    }
+    if (onStage != null) {
+      NavigationAction(stringResource(R.string.cockpit_stage_settings), onClick = onStage)
+      val appearance = ViriViriApplication.appearance
+      val helmetLinesVisible by appearance.cockpitHelmetLinesVisible.collectAsState()
+      NavigationToggle(helmetLinesVisible, Icons.Outlined.CenterFocusWeak, stringResource(R.string.cockpit_helmet_lines)) {
+        appearance.setCockpitHelmetLinesVisible(!helmetLinesVisible)
+      }
+    }
+  }
+  NavigationBrightnessSlider(R.string.nav_scene_brightness, ui.brightness, 0f) { level ->
+    SpatialActivityManager.executeOnVrActivity<SpatialVideoSampleActivity> { it.setImmersiveBrightness(level) }
+  }
+  NavigationBrightnessSlider(R.string.nav_video_brightness, ui.videoBrightness, MIN_IMMERSIVE_VIDEO_BRIGHTNESS) { level ->
+    SpatialActivityManager.executeOnVrActivity<SpatialVideoSampleActivity> { it.setImmersiveVideoBrightness(level) }
+  }
+}
+
+@Composable
+private fun NavigationBrightnessSlider(labelId: Int, value: Float, minimum: Float, onValueChange: (Float) -> Unit) {
+  val style = LocalWorkbenchTheme.current.panel
+  val label = stringResource(labelId)
+  Row(
+      modifier = Modifier.fillMaxWidth().height(36.dp).padding(horizontal = 10.dp),
+      horizontalArrangement = Arrangement.spacedBy(12.dp),
+      verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Text(label, color = style.text, fontSize = 13.sp, maxLines = 1)
+    Slider(
+        value = value,
+        onValueChange = onValueChange,
+        valueRange = minimum..1f,
+        modifier = Modifier.weight(1f).semantics { contentDescription = label },
+        colors = SliderDefaults.colors(thumbColor = style.accent, activeTrackColor = style.accent),
+    )
+    Text(
+        stringResource(R.string.nav_percentage, (value * 100f).roundToInt()),
+        color = style.text,
+        fontSize = 13.sp,
+        maxLines = 1,
+        modifier = Modifier.width(48.dp),
+        textAlign = TextAlign.End,
+    )
+  }
+}
+
+@Composable
+private fun NavigationToggle(enabled: Boolean, icon: ImageVector, label: String, onToggle: () -> Unit) {
+  val theme = LocalWorkbenchTheme.current
+  val color = if (enabled) theme.onMainColor else theme.panel.text
+  Row(
+      modifier = Modifier.height(34.dp).clip(RoundedCornerShape(6.dp))
+          .background(if (enabled) theme.mainColor else Color.Transparent)
+          .toggleable(enabled, role = Role.Switch) { onToggle() }
+          .padding(horizontal = 7.dp),
+      horizontalArrangement = Arrangement.spacedBy(5.dp),
+      verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(16.dp))
+    Text(label, color = color, fontSize = 13.sp, maxLines = 1)
   }
 }
 
@@ -175,7 +277,6 @@ private fun EnvironmentSelector(
       ImmersiveEnvironment.entries.forEach { environment ->
         NavigationChoice(
             label = stringResource(when (environment) {
-              ImmersiveEnvironment.PASSTHROUGH -> R.string.scene_passthrough
               ImmersiveEnvironment.MEDIA_ROOM -> R.string.scene_media_room
               ImmersiveEnvironment.COCKPIT -> R.string.scene_cockpit
             }),
@@ -269,18 +370,54 @@ private fun NavigationChoice(label: String, selected: Boolean, enabled: Boolean 
   }
 }
 
+private data class NavigationStatus(val localTime: String, val batteryPercent: Int?)
+
 @Composable
-private fun NavigationClock() {
+private fun NavigationDeviceStatus(clockVisible: Boolean, modifier: Modifier = Modifier) {
   val context = LocalContext.current
-  fun readTime(now: Long) = DateFormat.getTimeFormat(context).format(Date(now))
-  val time by produceState(readTime(System.currentTimeMillis()), context) {
+  val style = LocalWorkbenchTheme.current.panel
+  fun readStatus(now: Long) = NavigationStatus(
+      if (clockVisible) DateFormat.getTimeFormat(context).format(Date(now)) else "",
+      currentHeadsetBatteryPercent(context),
+  )
+  val status by produceState(NavigationStatus("", null), context, clockVisible) {
     while (true) {
       val now = System.currentTimeMillis()
-      value = readTime(now)
+      value = readStatus(now)
       delay(60_000L - Math.floorMod(now, 60_000L))
     }
   }
-  Text(time, color = LocalWorkbenchTheme.current.panel.secondaryText, maxLines = 1, fontSize = 12.sp)
+  val battery = status.batteryPercent
+  val batteryDescription = if (battery != null) stringResource(R.string.nav_headset_battery_percent, battery)
+      else stringResource(R.string.nav_headset_battery_unavailable)
+  Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+    if (clockVisible) {
+      Text(status.localTime, color = style.text, maxLines = 1, fontSize = 17.sp, fontWeight = FontWeight.Medium)
+    }
+    Row(
+        modifier = Modifier.clearAndSetSemantics { contentDescription = batteryDescription },
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Icon(Icons.Outlined.BatteryStd, contentDescription = null, tint = style.secondaryText, modifier = Modifier.size(12.dp))
+      Text(
+          battery?.let { stringResource(R.string.nav_percentage, it) } ?: "—",
+          color = style.secondaryText,
+          maxLines = 1,
+          fontSize = 11.sp,
+      )
+    }
+  }
+}
+
+private fun currentHeadsetBatteryPercent(context: Context): Int? {
+  // Reading the sticky status with a null receiver does not keep a receiver registered.
+  val battery = runCatching {
+    context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+  }.getOrNull() ?: return null
+  val level = battery.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+  val scale = battery.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
+  return if (scale > 0 && level in 0..scale) (100f * level / scale).roundToInt() else null
 }
 
 class MRPanel : ComponentActivity() {

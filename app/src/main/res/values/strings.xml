@@ -15,6 +15,12 @@
   <string name="nav_2d">进入 2D</string>
   <string name="nav_danmaku">弹幕</string>
   <string name="nav_battery">电量</string>
+  <string name="nav_headset_battery_percent">头显电量 %1$d%%</string>
+  <string name="nav_headset_battery_unavailable">头显电量不可用</string>
+  <string name="nav_percentage">%1$d%%</string>
+  <string name="cockpit_helmet_lines">头盔刻线</string>
+  <string name="nav_scene_brightness">场景亮度</string>
+  <string name="nav_video_brightness">画面亮度</string>
   <string name="scene_passthrough">透视</string>
   <string name="scene_media_room">观影室</string>
   <string name="scene_cockpit">驾驶舱</string>
@@ -42,6 +48,7 @@
   <string name="cockpit_danmaku_side">舱侧纵深</string>
   <string name="cockpit_danmaku_stage">幕布弹幕</string>
   <string name="cockpit_danmaku_headset">头盔弹幕</string>
+  <string name="cockpit_danmaku_choose_mode">选择弹幕模式</string>
 
   <string name="detail_no_video">未选择视频</string>
   <string name="detail_browse_choose">浏览以选择视频</string>

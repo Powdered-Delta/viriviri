@@ -2,6 +2,7 @@ package com.m0e_n00b.viriviri
 
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -39,6 +40,43 @@ class WatchHistoryTest {
     assertEquals(cloud, results.first().cloud)
     assertEquals(local, results.first().local)
     assertNull(results.last().local)
+  }
+
+  @Test fun legacyLocalHistoryKeepsTheNewestPartAndItsResumePosition() {
+    val first = Recommendation("BVtest", "Multipart", "Author", null, 60, null, null, "",
+        partId = "10", partNumber = 1)
+    val older = WatchRecord(first, 58_000L, 400, true)
+    val latest = WatchRecord(first.copy(partId = "20", partNumber = 2, partTitle = "Second"), 7_000L, 900, false)
+    val unrelated = WatchRecord(first.copy(videoId = "BVother"), 25_000L, 600, false)
+
+    val records = compactLocalWatchHistory(listOf(older, unrelated, latest))
+
+    assertEquals(listOf(latest, unrelated), records)
+    assertEquals(MediaIdentity("bilibili", "BVtest", "20"), records.first().video.identity)
+    assertEquals(7_000L, records.first().resumeMs)
+    assertFalse(sameWatchPart(records.first().video, older.video))
+  }
+
+  @Test fun newlyWatchedPartReplacesThePreviousPartEvenWithTheSamePlaybackPosition() {
+    val first = Recommendation("BVtest", "Multipart", "Author", null, 60, null, null, "",
+        partId = "10", partNumber = 1)
+    val older = WatchRecord(first, 1_000L, 900, false)
+    val latest = WatchRecord(first.copy(partId = "20", partNumber = 2), 1_000L, 900, false)
+    val otherPlatform = older.copy(video = first.copy(platformId = "fake"))
+
+    assertEquals(listOf(latest, otherPlatform), upsertLocalWatchRecord(latest, listOf(older, otherPlatform)))
+  }
+
+  @Test fun localHistoryKeepsOtherPlatformsPartSpecific() {
+    val first = Recommendation("BVtest", "Video", "Author", null, 60, null, null,
+        "asset:///demo.mp4", platformId = "fake", partId = "episode-1", partNumber = 1)
+    val partOne = WatchRecord(first, 21_000L, 600, false)
+    val partTwo = WatchRecord(first.copy(partId = "episode-2", partNumber = 2), 30_000L, 900, false)
+    val otherPlatform = partOne.copy(video = first.copy(platformId = "bilibili"))
+
+    val expected = listOf(partTwo, partOne, otherPlatform)
+    assertEquals(expected, compactLocalWatchHistory(listOf(partOne, otherPlatform, partTwo)))
+    assertEquals(expected, upsertLocalWatchRecord(partTwo, listOf(partOne, otherPlatform)))
   }
 
   @Test fun localRoundTripRetainsVideoIdentityAndProgress() {

@@ -52,7 +52,7 @@ internal fun ImmersiveTransportOptions(
   Box(Modifier.fillMaxSize().clickable(onClickLabel = "关闭播放选项", onClick = onClose), contentAlignment = Alignment.BottomCenter) {
     Surface(
         Modifier.padding(bottom = 8.dp)
-            .width(if (menu == null) 116.dp else if (menu.readOnly) 240.dp else 174.dp)
+            .width(if (menu == null) 104.dp else if (menu.readOnly) 216.dp else 158.dp)
             .clickable {},
         color = surface, contentColor = tokens.text, shape = MaterialTheme.shapes.medium,
     ) {
@@ -73,7 +73,7 @@ internal fun ImmersiveTransportOptions(
             val target = menu.selected.takeIf { it >= 0 }
             if (target != null && list.layoutInfo.visibleItemsInfo.none { it.index == target }) list.scrollToItem(target)
           }
-          LazyColumn(state = list, modifier = Modifier.heightIn(max = 200.dp), contentPadding = PaddingValues(4.dp)) {
+          LazyColumn(state = list, modifier = Modifier.heightIn(max = 176.dp), contentPadding = PaddingValues(4.dp)) {
             itemsIndexed(menu.labels) { index, label ->
               val selected = index == menu.selected
               val disabled = index in menu.disabledIndices
@@ -102,7 +102,7 @@ internal fun ImmersiveTransportOptions(
 private fun VerticalVolumeSlider(volume: Float, accent: Color, track: Color, onVolume: (Float) -> Unit) {
   val value = volume.coerceIn(0f, 1f)
   val update by rememberUpdatedState(onVolume)
-  Canvas(Modifier.size(width = 56.dp, height = 152.dp)
+  Canvas(Modifier.size(width = 56.dp, height = 132.dp)
       .semantics {
         contentDescription = "播放器音量"
         progressBarRangeInfo = ProgressBarRangeInfo(value, 0f..1f)

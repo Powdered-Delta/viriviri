@@ -37,6 +37,26 @@ internal fun mergeWatchHistory(local: List<WatchRecord>, cloud: List<WatchRecord
 internal data class WatchCursor(val max: Long, val viewAt: Long)
 internal data class WatchPage(val records: List<WatchRecord>, val next: WatchCursor?)
 
+private const val LOCAL_WATCH_HISTORY_LIMIT = 200
+
+private fun sameLocalWatchEntry(first: Recommendation, second: Recommendation): Boolean =
+    if (first.platformId == BILIBILI_PLATFORM_ID && second.platformId == BILIBILI_PLATFORM_ID) {
+      first.identity.videoIdentity() == second.identity.videoIdentity()
+    } else {
+      sameWatchPart(first, second)
+    }
+
+internal fun upsertLocalWatchRecord(record: WatchRecord, records: List<WatchRecord>): List<WatchRecord> =
+    (listOf(record) + records.filterNot { sameLocalWatchEntry(it.video, record.video) })
+        .take(LOCAL_WATCH_HISTORY_LIMIT)
+
+internal fun compactLocalWatchHistory(records: List<WatchRecord>): List<WatchRecord> {
+  val seenUploads = mutableSetOf<MediaIdentity>()
+  return records.sortedByDescending { it.watchedAt }.filter { record ->
+    record.video.platformId != BILIBILI_PLATFORM_ID || seenUploads.add(record.video.identity.videoIdentity())
+  }
+}
+
 internal class LocalWatchHistory(
     context: Context,
     scope: CoroutineScope,
@@ -91,24 +111,24 @@ internal class LocalWatchHistory(
     val duration = player.duration.takeIf { it > 0 }?.div(1_000)?.coerceAtMost(Int.MAX_VALUE.toLong())?.toInt()
     val position = player.currentPosition.coerceAtLeast(0L)
     val existing = mutableRecords.value.firstOrNull()
-    if (existing != null && sameWatchPart(existing.video, current) && existing.positionMs == position && existing.completed == completed) return
+    if (existing != null && existing.video.identity == current.identity && existing.video.partNumber == current.partNumber &&
+        existing.positionMs == position && existing.completed == completed) return
     val record = WatchRecord(current.copy(durationSeconds = duration ?: current.durationSeconds), position,
         System.currentTimeMillis(), completed)
-    val updated = (listOf(record) + mutableRecords.value.filterNot { sameWatchPart(it.video, current) }).take(200)
-    persist(updated)
+    persist(upsertLocalWatchRecord(record, records.value))
   }
 
   fun flush() {
     save()
-    prefs.edit().putString("records", JSONArray(records.value.map(::encodeWatchRecord)).toString()).commit()
+    editRecords(records.value).commit()
   }
 
   fun delete(record: WatchRecord) {
-    if (video?.let { sameWatchPart(it, record.video) } == true) {
+    if (video?.let { sameLocalWatchEntry(it, record.video) } == true) {
       watched = false
       suppressCurrentRecording = true
     }
-    persist(records.value.filterNot { sameWatchPart(it.video, record.video) })
+    persist(records.value.filterNot { sameLocalWatchEntry(it.video, record.video) })
   }
 
   fun clear(platformId: String) {
@@ -121,14 +141,20 @@ internal class LocalWatchHistory(
 
   private fun persist(updated: List<WatchRecord>) {
     mutableRecords.value = updated
-    prefs.edit().putString("records", JSONArray(updated.map(::encodeWatchRecord)).toString()).apply()
+    editRecords(updated).apply()
   }
+
+  private fun editRecords(records: List<WatchRecord>) =
+      prefs.edit().putString("records", JSONArray(records.map(::encodeWatchRecord)).toString())
 
   private fun read(): List<WatchRecord> {
     val array = runCatching { JSONArray(prefs.getString("records", "[]").orEmpty()) }.getOrNull() ?: return emptyList()
-    return (0 until array.length()).mapNotNull { index ->
+    val decoded = (0 until array.length()).mapNotNull { index ->
       runCatching { decodeWatchRecord(array.getJSONObject(index)) }.getOrNull()
     }
+    val compacted = compactLocalWatchHistory(decoded)
+    if (decoded.size == array.length() && compacted.size < decoded.size) editRecords(compacted).apply()
+    return compacted
   }
 }
 

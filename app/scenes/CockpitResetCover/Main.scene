@@ -1,0 +1,34 @@
+entities:
+  com.meta.models.Scene:
+  - components:
+      com.meta.components.Name:
+        name: ViriViri / cockpit v11 - cinema layout
+      com.meta.components.Scene:
+        nodes:
+        - ref:CockpitResetCover1
+    tag: ViriViri  cockpit v11 - cinema layout
+  com.meta.models.SceneNode:
+  - components:
+      com.meta.components.Animatable: {}
+      com.meta.components.Name:
+        name: CockpitResetCover
+      com.meta.components.PointerNodeInverseComponent: {}
+      com.meta.components.SceneNode:
+        rotation.data:
+        - 1
+        - 0
+        - 0
+        - 0
+        rotation.format: Quaternion
+        scale:
+        - 1
+        - 1
+        - 1
+        componentVersion: 1
+      com.meta.components.SceneNodeMesh:
+        mesh: ref:CockpitResetCover
+      com.meta.components.Visibility:
+        visible: true
+    tag: CockpitResetCover1
+metadata:
+  version: 1.35

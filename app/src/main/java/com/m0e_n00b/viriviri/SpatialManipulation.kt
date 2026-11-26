@@ -51,8 +51,26 @@ internal data class ManipulationConfig(
     val axes: ManipulationAxes = ManipulationAxes.ALL,
     val limits: ManipulationLimits = ManipulationLimits(),
     val referenceFrame: ManipulationReferenceFrame = ManipulationReferenceFrame.WORLD,
+    val depthFromThumbstick: Boolean = false,
 ) {
-  init { require(inputs.isNotEmpty()) { "A manipulation binding needs at least one input" } }
+  init {
+    require(inputs.isNotEmpty()) { "A manipulation binding needs at least one input" }
+    require(!depthFromThumbstick || referenceFrame == ManipulationReferenceFrame.WORLD && axes.z && limits.z != null) {
+      "Grab depth input requires a bounded world Z axis"
+    }
+  }
+}
+
+/** A held stick starts from the visible bound, so reversing direction never pays back overshoot. */
+internal fun nudgeGrabDepthOffset(
+    handDepth: Float,
+    currentOffset: Float,
+    delta: Float,
+    bounds: ClosedFloatingPointRange<Float>,
+): Float {
+  if (delta == 0f) return currentOffset
+  val visibleDepth = (handDepth + currentOffset).coerceIn(bounds)
+  return (visibleDepth + delta).coerceIn(bounds) - handDepth
 }
 
 /** Pure calculations; no entity writes, input polling or keyboard-specific behaviour. */

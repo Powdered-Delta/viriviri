@@ -1,6 +1,9 @@
 package com.m0e_n00b.viriviri
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -117,6 +120,22 @@ class StageRayTargetingTest {
             StageRayTargeting.Vec3(2f, 1.5f, 0f),
         )
     )
+  }
+
+  @Test
+  fun minimumSizeAtFarDepthProjectsOntoTheScreenInBothShapes() {
+    val moved = flatStage.copy(centre = StageRayTargeting.Vec3(0f, 1.5f, 3.4f), halfWidth = .6f, halfHeight = .33f)
+    for (radius in listOf(null, 1.15f, 4.2f)) {
+      val frame = moved.copy(radius = radius)
+      val x = .46f
+      val origin = StageRayTargeting.Vec3(x, 1.5f, .20f)
+      val end = origin.copy(z = 5.20f)
+      val hit = StageRayTargeting.intersection(frame, origin, end)
+      assertNotNull(hit)
+      val expectedZ = 3.4f + if (radius == null) 0f else kotlin.math.sqrt(radius * radius - x * x) - radius
+      assertEquals(expectedZ, checkNotNull(hit).z, .0001f)
+      assertNull(StageRayTargeting.intersection(frame, origin.copy(x = .7f), end.copy(x = .7f)))
+    }
   }
 
   @Test

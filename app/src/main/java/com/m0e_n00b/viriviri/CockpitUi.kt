@@ -59,6 +59,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -75,6 +76,14 @@ internal enum class CockpitDockAction(@StringRes val label: Int, val icon: Image
   PLAYLIST(R.string.cockpit_context_sequence, Icons.AutoMirrored.Outlined.PlaylistPlay),
   COMMENTS(R.string.detail_comments, Icons.AutoMirrored.Outlined.Comment),
 }
+
+@get:StringRes
+private val CockpitDanmakuMode.labelResource: Int
+  get() = when (this) {
+    CockpitDanmakuMode.SIDE -> R.string.cockpit_danmaku_side
+    CockpitDanmakuMode.STAGE -> R.string.cockpit_danmaku_stage
+    CockpitDanmakuMode.HEADSET -> R.string.cockpit_danmaku_headset
+  }
 
 private val dockCyan = Color(0xFF7BEDEB)
 private val dockText = Color(0xFFE1F8F8)
@@ -126,9 +135,11 @@ internal fun CockpitDock(
         if (index > 0) {
           Box(Modifier.width(1.dp).fillMaxHeight(.45f).background(dockCyan.copy(alpha = edgeAlpha * .5f)))
         }
-        val selected = if (action == CockpitDockAction.DANMAKU_MODE) modeMenu else action in actions
-        CockpitDockButton(action, selected, revealed, Modifier.weight(1f)) {
-          if (action == CockpitDockAction.DANMAKU_MODE) modeMenu = !modeMenu
+        val opensModeMenu = action == CockpitDockAction.DANMAKU_MODE
+        val label = stringResource(if (opensModeMenu) mode.labelResource else action.label)
+        val selected = if (opensModeMenu) modeMenu else action in actions
+        CockpitDockButton(action, label, selected, revealed, Modifier.weight(1f)) {
+          if (opensModeMenu) modeMenu = !modeMenu
           else {
             modeMenu = false
             onAction(action)
@@ -155,11 +166,7 @@ private fun CockpitDanmakuChoices(
   ) {
     CockpitDanmakuMode.entries.forEach { mode ->
       val selected = selectedMode == mode
-      val label = stringResource(when (mode) {
-        CockpitDanmakuMode.SIDE -> R.string.cockpit_danmaku_side
-        CockpitDanmakuMode.STAGE -> R.string.cockpit_danmaku_stage
-        CockpitDanmakuMode.HEADSET -> R.string.cockpit_danmaku_headset
-      })
+      val label = stringResource(mode.labelResource)
       Row(
           modifier = Modifier.fillMaxHeight().clip(RoundedCornerShape(5.dp))
               .background(if (selected) dockCyan.copy(alpha = .19f) else Color.Transparent)
@@ -176,6 +183,7 @@ private fun CockpitDanmakuChoices(
 @Composable
 private fun CockpitDockButton(
     action: CockpitDockAction,
+    label: String,
     open: Boolean,
     revealed: Boolean,
     modifier: Modifier,
@@ -214,9 +222,17 @@ private fun CockpitDockButton(
       animationSpec = tween(160),
       label = "Cockpit dock active mark",
   )
+  val target = modifier.fillMaxHeight().clip(shape).background(background).hoverable(source)
+  val interaction = if (action == CockpitDockAction.DANMAKU_MODE) {
+    target.clickable(
+        interactionSource = source, indication = null, role = Role.Button,
+        onClickLabel = stringResource(R.string.cockpit_danmaku_choose_mode), onClick = onClick,
+    )
+  } else {
+    target.toggleable(value = open, interactionSource = source, indication = null, role = Role.Button) { onClick() }
+  }
   Box(
-      modifier.fillMaxHeight().clip(shape).background(background).hoverable(source)
-          .toggleable(value = open, interactionSource = source, indication = null, role = Role.Button) { onClick() },
+      modifier = interaction,
       contentAlignment = Alignment.Center,
   ) {
     Row(
@@ -224,7 +240,8 @@ private fun CockpitDockButton(
         verticalAlignment = Alignment.CenterVertically,
     ) {
       Icon(action.icon, contentDescription = null, tint = tint, modifier = Modifier.offset(y = iconLift).size(20.dp))
-      Text(stringResource(action.label), color = tint, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+      Text(label, color = tint, fontSize = 13.sp, fontWeight = FontWeight.Medium,
+          maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
     }
     Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 3.dp).width(underline).height(1.dp).background(tint))
   }

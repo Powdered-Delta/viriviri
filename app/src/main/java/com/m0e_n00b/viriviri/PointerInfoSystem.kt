@@ -1,6 +1,7 @@
 package com.m0e_n00b.viriviri
 
 import com.meta.spatial.core.Entity
+import com.meta.spatial.core.Pose
 import com.meta.spatial.core.Query
 import com.meta.spatial.core.SystemBase
 import com.meta.spatial.core.SystemDependencies
@@ -13,7 +14,7 @@ import com.meta.spatial.toolkit.Transform
 import kotlin.math.sqrt
 
 /** Tracks the local left/right controller ray hit without owning panel visibility or routing. */
-internal class PointerInfoSystem : SystemBase() {
+internal class PointerInfoSystem(private val worldPoseOf: (Entity) -> Pose?) : SystemBase() {
   var leftPointer: Entity? = null
     private set
   var rightPointer: Entity? = null
@@ -22,6 +23,8 @@ internal class PointerInfoSystem : SystemBase() {
     private set
   var rightEntity: Entity? = null
     private set
+
+
 
   /** Controller ray origins/targets (world), exposed so systems can do proximity checks. */
   var leftRayOrigin: Vector3? = null
@@ -60,7 +63,7 @@ internal class PointerInfoSystem : SystemBase() {
     rightRayOrigin = null
     rightRayTarget = null
     for (controller in listOfNotNull(leftPointer, rightPointer)) {
-      val transform = controller.getComponent<Transform>().transform
+      val transform = worldPoseOf(controller) ?: continue
       val origin = transform.t
       val target = transform * Vector3(0f, 0f, POINTER_DISTANCE_METERS)
       val isRight = isRightControllerOrRightHand(controller)

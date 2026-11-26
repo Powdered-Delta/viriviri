@@ -46,9 +46,9 @@ data class WorkbenchLayoutConfig(
 
     // ---- Top global navigation bar (mr_panel, local frame) ----
     /** Nav bar vertical offset (local Y); positive = up. */
-    val navLocalY: Float = 0.72f,
+    val navLocalY: Float = 0.90f,
     /** Nav bar forward offset (local Z); negative = toward the user. */
-    val navLocalZ: Float = -0.52f,
+    val navLocalZ: Float = -0.58f,
     /**
      * Nav bar pitch in degrees, applied as `Quaternion(pitch, 0f, 0f)` on the panel's LOCAL pose.
      *
@@ -66,7 +66,7 @@ data class WorkbenchLayoutConfig(
      *
      * The value is fixed, and the panel is rigidly parented, so the optimal angle depends on where the
      * user raised the stage to. At the default authored stage height this is "aim the normal at the
-     * eyes": panel world ≈ (0, 2.86, 1.48), eyes ≈ (0, 1.6, 0) → atan(1.26 / 1.48) ≈ 40° down.
+     * eyes": the fixed pitch keeps the controls aimed down while leaving clearance above the centre workspace.
      * Raising the stage makes the ideal steeper (≈ -55° at stage Y 3.0); that is a known limitation, not
      * something a constant can solve.
      */

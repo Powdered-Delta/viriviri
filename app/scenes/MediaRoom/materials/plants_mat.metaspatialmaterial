@@ -7,21 +7,15 @@ entities:
       alphaMode: Mask
       baseColorFactor.colorspace: RGB
       baseColorFactor.data:
-        - 0
-        - 0
-        - 0
+        - 1
+        - 1
+        - 1
         - 1
       baseColorFactor.type: color4
+      baseColorTexture.texture: ref:texture2
       clearcoatNormalTexture.scale: 1
-      emissiveFactor.colorspace: RGB
-      emissiveFactor.data:
-        - 1
-        - 1
-        - 1
-        - 0
-      emissiveFactor.type: color4
-      emissiveStrength: 1
       ior: 1.5
+      metallicFactor: 0
       normalTexture.scale: 1
       occlusionTexture.textureStrength: 1
       roughnessFactor: 0.5
@@ -41,7 +35,6 @@ entities:
         - 1
       volumeAttenuationColor.type: color3
       volumeAttenuationDistance: 3.40282347e+38
-      emissiveTexture.texture: ref:texture2
     com.meta.components.StandardMaterial:
       isDoubleSided: true
 metadata:

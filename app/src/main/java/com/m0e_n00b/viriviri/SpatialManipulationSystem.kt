@@ -67,6 +67,7 @@ internal class SpatialManipulationSystem(
       val binding: SpatialManipulationBinding,
       val start: Pose,
       val relative: Pose,
+      var depthOffset: Float = 0f,
   )
   private data class NativeCapture(val binding: SpatialManipulationBinding, val start: Pose)
   private data class PlacementKey(val generation: Long, val id: Long)
@@ -76,6 +77,7 @@ internal class SpatialManipulationSystem(
   private val nativeCaptures = mutableMapOf<Entity, NativeCapture>()
   private val heldPreviously = mutableMapOf<Entity, Int>()
   private val quarantinedControllers = mutableSetOf<Entity>()
+  private val depthStickNeedsCenter = mutableSetOf<Entity>()
   private val appliedPlacements = mutableMapOf<Entity, PlacementKey>()
   private val idlePoses = mutableMapOf<Entity, IdlePose>()
   private val acceptedPoses = mutableMapOf<Entity, IdlePose>()
@@ -83,12 +85,15 @@ internal class SpatialManipulationSystem(
   private val loggedRejections = mutableSetOf<Entity>()
   private val cancelRequested = AtomicBoolean(false)
   private var controllerMode: Boolean? = null
+  private var lastFrameNanos = System.nanoTime()
+  @Volatile private var depthStickConsumers: Set<Entity> = emptySet()
   @Volatile private var grabbedRoots: Set<Entity> = emptySet()
   @Volatile private var consumedControllers: Set<Entity> = emptySet()
 
   val isDragging: Boolean get() = grabbedRoots.isNotEmpty()
   fun isGrabbed(root: Entity): Boolean = root in grabbedRoots
   fun isConsumed(controller: Entity): Boolean = controller in consumedControllers
+  fun isDepthStickConsumed(controller: Entity): Boolean = controller in depthStickConsumers
   fun hasActiveControllers(): Boolean = activeInputs(ControllerType.CONTROLLER).isNotEmpty()
 
   /** Safe to call while holding a host lifecycle lock; frame callbacks do not take this lock. */
@@ -104,6 +109,9 @@ internal class SpatialManipulationSystem(
   )
 
   @Synchronized override fun execute() {
+    val now = System.nanoTime()
+    val elapsedSeconds = (now - lastFrameNanos).coerceIn(0L, 50_000_000L) / 1_000_000_000f
+    lastFrameNanos = now
     if (cancelRequested.getAndSet(false)) {
       quarantinedControllers.addAll(captures.keys)
       quarantinedControllers.addAll(heldPreviously.filterValues { it != 0 }.keys)
@@ -135,6 +143,8 @@ internal class SpatialManipulationSystem(
     acceptedPoses.keys.retainAll(byRoot.keys)
     nativeArmed.retainAll(byRoot.keys)
     heldPreviously.keys.retainAll(controllerEntities)
+    depthStickNeedsCenter.retainAll(controllerEntities)
+    depthStickNeedsCenter.removeAll { it.getComponent<Controller>().buttonState and STICK_DIRECTION_MASK == 0 }
     quarantinedControllers.retainAll(Query.where { has(Controller.id, Transform.id) }.eval()
         .filter { it.isLocal() }.toSet())
 
@@ -206,7 +216,14 @@ internal class SpatialManipulationSystem(
         }
         val released = buttons and mask(binding.config) == 0
         val phase = if (released) ManipulationPhase.RELEASE else ManipulationPhase.UPDATE
-        val applied = commit(binding, pose * capture.relative, capture.start, phase, committed)
+        var proposed = pose * capture.relative
+        if (binding.config.depthFromThumbstick) {
+          val position = proposed.t
+          val delta = if (released) 0f else depthStickDirection(data.buttonState) * elapsedSeconds * DEPTH_METERS_PER_SECOND
+          capture.depthOffset = nudgeGrabDepthOffset(position.z, capture.depthOffset, delta, checkNotNull(binding.config.limits.z))
+          proposed = Pose(Vector3(position.x, position.y, position.z + capture.depthOffset), proposed.q)
+        }
+        val applied = commit(binding, proposed, capture.start, phase, committed)
         if (released || !applied) {
           captures.remove(controller)
           if (!applied) quarantinedControllers.add(controller)
@@ -223,7 +240,7 @@ internal class SpatialManipulationSystem(
         configured and previous.inv() != 0 && candidate.root !in committed &&
             captures.values.none { it.binding.root == candidate.root } &&
             (hit == candidate.handle || hit == candidate.root) &&
-            intersectsCollider(candidate.root, origin, end)
+            grabBarHitFraction(candidate.root, origin, end) != null
       } ?: continue
       val rootPose = worldPoseOf(binding.root)?.takeIf(ManipulationTransform::finite) ?: continue
       // Native grabState is deliberately irrelevant: this mode already owns the scoped transform.
@@ -294,6 +311,12 @@ internal class SpatialManipulationSystem(
         }
       }
     }
+    if (captures.values.any { it.binding.config.depthFromThumbstick }) {
+      // The owning controller alone moves depth. Hold both stage sticks out of tuning/seek until
+      // centered, so releasing the grab with a deflected stick cannot resize or seek the video.
+      depthStickNeedsCenter.addAll(controllerEntities)
+    }
+    depthStickConsumers = depthStickNeedsCenter.toSet()
     if (cancelRequested.get()) {
       grabbedRoots = emptySet()
       consumedControllers = emptySet()
@@ -399,6 +422,16 @@ internal class SpatialManipulationSystem(
     return result
   }
 
+  private fun depthStickDirection(buttons: Int): Int {
+    val up = buttons and (ButtonBits.ButtonThumbLU or ButtonBits.ButtonThumbRU) != 0
+    val down = buttons and (ButtonBits.ButtonThumbLD or ButtonBits.ButtonThumbRD) != 0
+    return when {
+      up == down -> 0
+      up -> 1
+      else -> -1
+    }
+  }
+
   private fun nativeGrabbed(root: Entity) = root.tryGetComponent<IsdkGrabbable>()?.grabState == IsdkGrabState.Grabbed
 
   private fun unitScaleChain(root: Entity): Boolean {
@@ -425,13 +458,13 @@ internal class SpatialManipulationSystem(
   }
 
   /** Root-local bounds exclude reset/click-only regions of the same visual panel. */
-  private fun intersectsCollider(root: Entity, origin: Vector3, end: Vector3): Boolean {
-    val collider = root.tryGetComponent<IsdkBoxCollider>() ?: return false
-    val inverse = (worldPoseOf(root)?.takeIf(ManipulationTransform::finite) ?: return false).inverse()
+  fun grabBarHitFraction(root: Entity, origin: Vector3, end: Vector3): Float? {
+    val collider = root.tryGetComponent<IsdkBoxCollider>() ?: return null
+    val inverse = (worldPoseOf(root)?.takeIf(ManipulationTransform::finite) ?: return null).inverse()
     val localOrigin = inverse * origin - collider.offset
     val direction = inverse * end - collider.offset - localOrigin
     val half = collider.size * 0.5f
-    if (!finite(localOrigin) || !finite(direction) || !finite(half) || half.x <= 0f || half.y <= 0f || half.z <= 0f) return false
+    if (!finite(localOrigin) || !finite(direction) || !finite(half) || half.x <= 0f || half.y <= 0f || half.z <= 0f) return null
     var near = 0f
     var far = 1f
     for ((start, delta, radius) in listOf(
@@ -440,16 +473,16 @@ internal class SpatialManipulationSystem(
         Triple(localOrigin.z, direction.z, half.z),
     )) {
       if (abs(delta) < 0.000001f) {
-        if (abs(start) > radius) return false
+        if (abs(start) > radius) return null
       } else {
         val first = (-radius - start) / delta
         val second = (radius - start) / delta
         near = max(near, min(first, second))
         far = min(far, max(first, second))
-        if (near > far) return false
+        if (near > far) return null
       }
     }
-    return true
+    return near
   }
 
   private fun finite(value: Vector3) = value.x.isFinite() && value.y.isFinite() && value.z.isFinite()
@@ -457,6 +490,10 @@ internal class SpatialManipulationSystem(
   companion object {
     private const val TAG = "ViriManipulation"
     private const val POINTER_DISTANCE_METERS = 5f
+    private const val DEPTH_METERS_PER_SECOND = .55f
+    private val STICK_DIRECTION_MASK = ButtonBits.ButtonThumbLL or ButtonBits.ButtonThumbLR or
+        ButtonBits.ButtonThumbLU or ButtonBits.ButtonThumbLD or ButtonBits.ButtonThumbRL or
+        ButtonBits.ButtonThumbRR or ButtonBits.ButtonThumbRU or ButtonBits.ButtonThumbRD
     private val ALL_GRAB_BUTTONS = ButtonBits.ButtonTriggerL or ButtonBits.ButtonTriggerR or
         ButtonBits.ButtonSqueezeL or ButtonBits.ButtonSqueezeR
   }

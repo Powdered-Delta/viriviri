@@ -1,19 +1,6 @@
 package com.m0e_n00b.viriviri
 
-/**
- * Ray-vs-stage-rectangle targeting for the stage input.
- *
- * Stage input must NOT be driven by `PointerInfoSystem.rightEntity`. The entity that carries the video
- * panel is the same entity that receives the curvature surface offset, so its hit geometry leaves the
- * authored plane the moment a layer is curved — which is why one curvature nudge used to kill the
- * thumbstick after a single tick and swallow the stage tap (see
- * `docs/research/stage-video-mesh-curvature.md`, Stage 3f). The controller ray itself is rebuilt every
- * frame as a fixed-length segment and does not depend on hit-testing, so intersecting that segment with
- * the stage rectangle keeps working wherever the render carrier has moved.
- *
- * Deliberately plain float math with its own value types: no Spatial types, so it is covered by
- * ordinary JVM tests.
- */
+/** Intersects controller segments with the committed planar or curved stage. */
 internal object StageRayTargeting {
   /** Minimal 3-component vector, kept local so the math stays free of Spatial types. */
   data class Vec3(val x: Float, val y: Float, val z: Float)
@@ -29,43 +16,56 @@ internal object StageRayTargeting {
       val up: Vec3,
       val halfWidth: Float,
       val halfHeight: Float,
+      val radius: Float? = null,
   )
 
-  /**
-   * True when the segment [origin] -> [target] crosses the stage rectangle.
-   *
-   * The SEGMENT is tested, not an infinite ray: a controller points about [PointerInfoSystem]'s fixed
-   * reach, and a stage beyond that (or behind the user) must not react.
-   */
-  fun hits(frame: Frame, origin: Vec3, target: Vec3): Boolean {
-    val normal = normalized(frame.normal) ?: return false
-    val right = normalized(frame.right) ?: return false
-    val up = normalized(frame.up) ?: return false
+  fun hits(frame: Frame, origin: Vec3, target: Vec3): Boolean =
+      intersection(frame, origin, target) != null
 
-    val dx = target.x - origin.x
-    val dy = target.y - origin.y
-    val dz = target.z - origin.z
-    val denominator = normal.x * dx + normal.y * dy + normal.z * dz
-    // Parallel to the stage plane: never a crossing.
-    if (kotlin.math.abs(denominator) < 1e-6f) return false
-
-    val toCentreX = frame.centre.x - origin.x
-    val toCentreY = frame.centre.y - origin.y
-    val toCentreZ = frame.centre.z - origin.z
-    val s = (normal.x * toCentreX + normal.y * toCentreY + normal.z * toCentreZ) / denominator
-    if (s < 0f || s > 1f) return false
-
-    val hitX = origin.x + dx * s - frame.centre.x
-    val hitY = origin.y + dy * s - frame.centre.y
-    val hitZ = origin.z + dz * s - frame.centre.z
-    if (kotlin.math.abs(hitX * right.x + hitY * right.y + hitZ * right.z) > frame.halfWidth) {
-      return false
-    }
-    if (kotlin.math.abs(hitX * up.x + hitY * up.y + hitZ * up.z) > frame.halfHeight) {
-      return false
-    }
-    return true
+  /** Returns the nearest point on the finite surface and within the controller's reach. */
+  fun intersection(frame: Frame, origin: Vec3, target: Vec3): Vec3? {
+    val normal = normalized(frame.normal) ?: return null
+    val right = normalized(frame.right) ?: return null
+    val up = normalized(frame.up) ?: return null
+    val start = Vec3(origin.x - frame.centre.x, origin.y - frame.centre.y, origin.z - frame.centre.z)
+    val delta = Vec3(target.x - origin.x, target.y - origin.y, target.z - origin.z)
+    val x = start.dot(right)
+    val y = start.dot(up)
+    val z = start.dot(normal)
+    val dx = delta.dot(right)
+    val dy = delta.dot(up)
+    val dz = delta.dot(normal)
+    val radius = frame.radius
+    val t = if (radius == null) {
+      if (kotlin.math.abs(dz) < 1e-6f) return null
+      (-z / dz).takeIf {
+        it in 0f..1f && kotlin.math.abs(x + dx * it) <= frame.halfWidth &&
+            kotlin.math.abs(y + dy * it) <= frame.halfHeight
+      }
+    } else {
+      // The rendered cylinder has its axis one radius toward the viewer from the screen centre.
+      val axisZ = z.toDouble() + radius
+      val a = dx.toDouble() * dx + dz.toDouble() * dz
+      if (a < 1e-12) return null
+      val halfB = x.toDouble() * dx + axisZ * dz
+      val c = x.toDouble() * x + axisZ * axisZ - radius.toDouble() * radius
+      val discriminant = halfB * halfB - a * c
+      if (discriminant < 0) return null
+      val root = kotlin.math.sqrt(discriminant)
+      fun withinArc(solution: Double): Float? {
+        if (solution !in 0.0..1.0) return null
+        val angle = kotlin.math.atan2(x + dx * solution, axisZ + dz * solution)
+        return solution.toFloat().takeIf {
+          kotlin.math.abs(angle) * radius <= frame.halfWidth &&
+              kotlin.math.abs(y + dy * it) <= frame.halfHeight
+        }
+      }
+      withinArc((-halfB - root) / a) ?: withinArc((-halfB + root) / a)
+    } ?: return null
+    return Vec3(origin.x + delta.x * t, origin.y + delta.y * t, origin.z + delta.z * t)
   }
+
+  private fun Vec3.dot(other: Vec3): Float = x * other.x + y * other.y + z * other.z
 
   private fun normalized(vector: Vec3): Vec3? {
     val length = kotlin.math.sqrt(vector.x * vector.x + vector.y * vector.y + vector.z * vector.z)

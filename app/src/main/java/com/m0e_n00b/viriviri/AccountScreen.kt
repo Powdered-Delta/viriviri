@@ -11,6 +11,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
@@ -117,9 +118,9 @@ internal fun AccountScreen(appState: ViriViriAppState, palette: CinemaPalette, o
           verticalArrangement = Arrangement.spacedBy(10.dp)) {
         val account = state.account
         if (state.guestMode) {
-          Text("游客模式", color = style.text, style = MaterialTheme.typography.h5)
-          Text("使用匿名请求，暂停保存本机搜索和观看记录。", color = style.secondaryText)
-          Button(onClick = { appState.setGuestMode(false) }) { Text("返回账号模式") }
+          Text(stringResource(R.string.guest_profile_mode), color = style.text, style = MaterialTheme.typography.h5)
+          Text(stringResource(R.string.guest_profile_description), color = style.secondaryText)
+          Button(onClick = appState::openOwnProfile) { Text(stringResource(R.string.guest_profile_return)) }
         } else if (account != null || state.hasSession || state.restoring) {
           Text(account?.name ?: "已保存的登录会话", color = style.text, style = MaterialTheme.typography.h5)
           account?.let { Text("UID ${it.uid}" + if (it.vip) " · 大会员" else "", color = style.secondaryText) }
@@ -127,7 +128,6 @@ internal fun AccountScreen(appState: ViriViriAppState, palette: CinemaPalette, o
             Text(if (state.restoring) "正在恢复登录状态…" else "刷新登录状态", color = style.text)
           }
           if (state.hasSession) {
-            Button(onClick = { appState.setGuestMode(true) }, enabled = !state.busy) { Text("切换到游客模式") }
             TextButton(onClick = controller::logout, enabled = !state.busy) { Text("退出登录", color = style.text) }
           }
         } else if (state.riskPhone != null) {

@@ -20,10 +20,23 @@ internal data class PlaybackStageLayerGeometry(
     /** Surface separation after stage scaling; curvature already contains the effective radius. */
     val baseLocalZ: Float,
 ) {
-  // All render carriers are aligned to the stage. The axis-origin offset is local, before rotation.
-  fun localPose(): Pose = Pose(Vector3(0f, 0f, curvature.entityLocalZForSurface(baseLocalZ)))
+  fun localPose(): Pose =
+      Pose(Vector3(0f, 0f, curvature.entityLocalZForSurface(baseLocalZ)))
 
   fun worldPose(stageWorld: Pose): Pose = stageWorld * localPose()
+
+  /** Scale from the original native video geometry, including the cylinder radius. */
+  fun uniformScaleTo(next: PlaybackStageLayerGeometry): Float? {
+    val scale = next.content.widthMeters / content.widthMeters
+    if (!scale.isFinite() || scale <= 0f) return null
+    fun matches(base: Float, value: Float): Boolean =
+        kotlin.math.abs(value - base * scale) <= 0.00001f
+    if (!matches(content.heightMeters, next.content.heightMeters)) return null
+    val radius = curvature.radiusOrNull()
+    val nextRadius = next.curvature.radiusOrNull()
+    if (radius == null || nextRadius == null) return scale.takeIf { radius == nextRadius }
+    return scale.takeIf { matches(radius, nextRadius) }
+  }
 }
 
 internal data class PlaybackStageLayout(

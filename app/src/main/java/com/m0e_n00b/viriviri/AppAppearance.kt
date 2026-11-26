@@ -35,6 +35,14 @@ internal class AppAppearance(context: Context, auditTheme: Boolean) {
   val theme = mutableTheme.asStateFlow()
   private val mutableClockVisible = MutableStateFlow(preferences.getBoolean("immersive-clock-visible", true))
   val clockVisible = mutableClockVisible.asStateFlow()
+  private val mutableCockpitHelmetLinesVisible =
+      MutableStateFlow(preferences.getBoolean("cockpit-helmet-lines-visible", true))
+  val cockpitHelmetLinesVisible = mutableCockpitHelmetLinesVisible.asStateFlow()
+
+  fun setCockpitHelmetLinesVisible(visible: Boolean) {
+    preferences.edit().putBoolean("cockpit-helmet-lines-visible", visible).apply()
+    mutableCockpitHelmetLinesVisible.value = visible
+  }
 
   fun setClockVisible(visible: Boolean) {
     preferences.edit().putBoolean("immersive-clock-visible", visible).apply()

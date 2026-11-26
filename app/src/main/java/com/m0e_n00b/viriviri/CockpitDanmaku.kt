@@ -25,12 +25,12 @@ internal data class DanmakuFrameItem(
 )
 
 internal data class DanmakuFrame(
-    val positionMs: Long,
+    val flightTimeMs: Long,
     val config: DanmakuRenderConfig,
     val items: List<DanmakuFrameItem>,
 )
 
-/** The stage panel is the only producer. Every output reads the same playback snapshot. */
+/** The stage panel is the only producer. Every output reads the same flight-clock snapshot. */
 internal class CockpitDanmakuFrames {
   private var producer: Any? by mutableStateOf(null)
   private var frame: DanmakuFrame? by mutableStateOf(null)

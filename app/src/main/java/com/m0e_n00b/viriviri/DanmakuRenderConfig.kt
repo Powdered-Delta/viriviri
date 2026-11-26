@@ -14,9 +14,9 @@ data class DanmakuRenderConfig(
     val scrollingLaneCount: Int = 12,
     /** Top/bottom fixed (pinned) lane counts for one canvas. */
     val fixedLaneCount: Int = 3,
-    /** Scroll crossing duration at 1x speed (ms). */
+    /** Scroll crossing duration in real playing time (ms). */
     val scrollingDurationMs: Long = 6_000L,
-    /** Pinned comment dwell duration (ms). */
+    /** Pinned comment dwell duration in real playing time (ms). */
     val fixedDurationMs: Long = 4_000L,
     /**
      * Drop provider events whose weight is below this threshold. Events with no weight signal

@@ -1,0 +1,11 @@
+<resources>
+  <string name="guest_profile_title">我的</string>
+  <string name="guest_profile_mode">游客模式</string>
+  <string name="guest_profile_description">使用匿名请求，暂停保存本机搜索和观看记录。</string>
+  <string name="guest_profile_enable">开启游客模式</string>
+  <string name="guest_profile_disable">退出游客模式</string>
+  <string name="guest_profile_signed_out">未登录</string>
+  <string name="guest_profile_restoring">正在恢复登录状态…</string>
+  <string name="guest_profile_sign_in">登录</string>
+  <string name="guest_profile_return">返回我的页面</string>
+</resources>

@@ -5,7 +5,15 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -39,6 +47,23 @@ internal fun resolveAppTheme(auditTheme: Boolean): WorkbenchThemeTokens =
           mediaAccent = Color(0xFFE2ADEE),
       )
     } else resolveAppearanceTheme(dark = true, AppearanceColors.defaults(dark = true))
+
+/** Mesh-only UI keeps its original alpha so dimming cannot fill its transparent regions. */
+internal fun Modifier.immersiveMeshBrightness(level: Float): Modifier {
+  if (level == 1f) return this
+  return drawWithCache {
+    val matrix = ColorMatrix().apply { setToScale(level, level, level, 1f) }
+    val paint = Paint().apply { colorFilter = ColorFilter.colorMatrix(matrix) }
+    val bounds = Rect(Offset.Zero, size)
+    onDrawWithContent {
+      drawIntoCanvas { canvas ->
+        canvas.saveLayer(bounds, paint)
+        drawContent()
+        canvas.restore()
+      }
+    }
+  }
+}
 
 private val tooltipProperties = PopupProperties(
     flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,

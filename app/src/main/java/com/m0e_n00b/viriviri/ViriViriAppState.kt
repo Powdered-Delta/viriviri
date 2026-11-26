@@ -413,10 +413,16 @@ class ViriViriAppState internal constructor(
   internal val accountController get() = legacyServices?.account
   private val guestMode get() = accountController?.state?.value?.guestMode == true
 
-  internal fun setGuestMode(enabled: Boolean) {
+  internal fun toggleGuestModeFromOwnProfile(expectedGuestMode: Boolean) {
     val account = accountController ?: return
-    if (account.state.value.guestMode == enabled || account.state.value.busy) return
+    val accountUi = account.state.value
+    if (accountUi.guestMode != expectedGuestMode || accountUi.busy) return
     val current = state.value
+    if (current.accountOpen || current.settingsOpen) return
+    val ownerUid = userProfiles.state.value.creator?.let(::legacyCreatorUid)
+    val ownAccountProfile = current.profileOpen && ownerUid != null && ownerUid == accountUi.account?.uid
+    if (!current.guestProfileOpen && !ownAccountProfile) return
+    val enabled = !expectedGuestMode
     val player = playerSession.player
     val hasActiveMedia = current.selected != null && current.appliedPlaybackIdentity == current.selected.identity
     val position = if (hasActiveMedia) player.currentPosition else 0L
@@ -441,6 +447,7 @@ class ViriViriAppState internal constructor(
       loadVideoContext(selected.identity, force = true)
       startPlaybackResolution(selected, current.playbackQuality, position, play, newSelection = false)
     }
+    openOwnProfile()
     showMessage(if (enabled) "已切换到游客模式" else "已退出游客模式")
   }
   internal val follows get() = legacyServices?.follows?.takeIf { supports(PlatformFeature.LEGACY_INTERACTIONS) }
@@ -933,13 +940,18 @@ class ViriViriAppState internal constructor(
   internal fun openOwnProfile() {
     if (!admit(PlatformFeature.LEGACY_ACCOUNT)) return
     val legacy = legacyServices ?: return
-    val account = legacy.account.state.value.account
-    if (account == null) {
+    val accountUi = legacy.account.state.value
+    val account = accountUi.account.takeUnless { accountUi.guestMode }
+    val identity = account?.let { legacy.creatorIdentity(it.uid) }
+    if (account != null && identity != null) {
+      openUserProfile(identity, CreatorProfile(identity, account.name, account.avatarUrl))
+    } else {
       hideEngagement()
+      closeAccountWorkspace()
       inputController.hide()
+      userProfiles.clearView()
       mutableState.value = mutableState.value.copy(guestProfileOpen = true, profileOpen = false, settingsPage = null)
     }
-    else legacy.creatorIdentity(account.uid)?.let { openUserProfile(it, CreatorProfile(it, account.name, account.avatarUrl)) }
   }
 
   internal fun openSelectedCreator() {

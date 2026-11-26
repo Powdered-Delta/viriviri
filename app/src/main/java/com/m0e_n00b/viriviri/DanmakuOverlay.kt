@@ -2,6 +2,7 @@ package com.m0e_n00b.viriviri
 
 import android.graphics.Paint
 import android.graphics.Rect
+import android.os.SystemClock
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -20,6 +21,7 @@ import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
 private const val DANMAKU_FRAME_INTERVAL_MS = 33L
+private const val DANMAKU_HEALTH_INTERVAL_MS = 1_000L
 
 @Composable
 internal fun StageBackdrop(alpha: Float = WorkbenchLayoutConfig.DEFAULT.stageBackdropAlpha) {
@@ -53,20 +55,41 @@ internal fun DanmakuOverlay(
     onDispose { frames.detach(owner) }
   }
   LaunchedEffect(frames, owner) {
-    val source = request?.let(currentProps.streamSourceFor) ?: return@LaunchedEffect
-    val runtime = DanmakuCanvasRuntime(source)
+    if (request == null) return@LaunchedEffect
+    var stream: DanmakuStreamSource? = null
+    var runtime: DanmakuCanvasRuntime? = null
+    var lastHealthCheckMs = Long.MIN_VALUE
+    val flightClock = DanmakuFlightClock()
     while (frames.owns(owner)) {
+      val playing = currentProps.isPlaying()
+      val nowMs = SystemClock.elapsedRealtime()
+      val flightTime = flightClock.sample(nowMs, playing)
       if (currentVisible) {
+        val source = stream?.takeUnless { it.isClosed } ?: currentProps.streamSourceFor(request)?.takeUnless { it.isClosed }
+        if (source == null) {
+          frames.publish(owner, null)
+          delay(DANMAKU_HEALTH_INTERVAL_MS)
+          continue
+        }
+        if (source !== stream) {
+          stream = source
+          runtime = DanmakuCanvasRuntime(source)
+        }
+        val activeRuntime = checkNotNull(runtime)
         val position = currentProps.playerPositionMs().coerceAtLeast(0L)
-        runtime.advance(position, distributeScrollingLanes = frames.mode == CockpitDanmakuMode.SIDE)
+        activeRuntime.advance(position, flightTime, distributeScrollingLanes = frames.mode == CockpitDanmakuMode.SIDE)
+        if (playing && lastHealthCheckMs <= nowMs - DANMAKU_HEALTH_INTERVAL_MS) {
+          source.recoverCurrentWindow(position)
+          lastHealthCheckMs = nowMs
+        }
         // The runtime recycles active entries after retirement; readers need a stable frame.
-        frames.publish(owner, DanmakuFrame(position, runtime.config, runtime.active.map { item ->
+        frames.publish(owner, DanmakuFrame(flightTime, activeRuntime.config, activeRuntime.active.map { item ->
           DanmakuFrameItem(item.event.text, item.metrics, item.lane, item.family, item.startTickMs)
         }))
       } else {
         frames.publish(owner, null)
       }
-      delay(if (currentProps.isPlaying()) DANMAKU_FRAME_INTERVAL_MS else 100L)
+      delay(if (playing) DANMAKU_FRAME_INTERVAL_MS else 100L)
     }
   }
   DanmakuFrameCanvas(
@@ -101,8 +124,10 @@ internal fun DanmakuFrameCanvas(
     val drawableHeight = trackHeight * renderConfig.showArea
     if (trackWidth <= 0f || drawableHeight <= 0f) return@Canvas
     val activeMode = mode()
-    val glyphScale = if (side == null && !headset) 1f else {
-      minOf(trackWidth / 960f, trackHeight / 540f)
+    val glyphScale = when {
+      headset -> minOf(trackWidth / 960f, trackHeight / 540f) * .78f
+      side != null -> minOf(trackWidth / 960f, trackHeight / 540f)
+      else -> 1f
     }
     clipRect(left = paddingX, top = paddingY, right = paddingX + trackWidth, bottom = paddingY + drawableHeight) {
       drawIntoCanvas { canvas ->
@@ -110,7 +135,7 @@ internal fun DanmakuFrameCanvas(
           if (danmakuOutput(item.family, item.lane, activeMode) != output) continue
           val scrolling = item.family == DanmakuLaneFamily.SCROLLING
           val duration = if (scrolling) config.scrollingDurationMs else config.fixedDurationMs
-          val progress = (currentFrame.positionMs - item.startTickMs).coerceIn(0L, duration).toFloat() / duration
+          val progress = (currentFrame.flightTimeMs - item.startTickMs).coerceIn(0L, duration).toFloat() / duration
           val metrics = item.metrics
           val opacity = if (side == null) 1f else sideDanmakuOpacity(progress)
           if (opacity <= 0f) continue

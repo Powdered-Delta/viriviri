@@ -1,0 +1,79 @@
+scene: docref:Main.scene
+entities:
+  com.meta.models.AssetFolder:
+  - components:
+      com.meta.components.AssetFolder:
+        assets:
+        - ref:V9  caution yellow
+        - ref:V9  engraved label
+        - ref:V9  safety cover vermilion
+        - ref:CockpitResetCover
+      com.meta.components.Name:
+        name: CockpitResetCover
+    tag: CockpitResetCover2
+  com.meta.models.AssetRoot:
+  - components:
+      com.meta.components.AssetMetadata: {}
+      com.meta.components.AssetRoot:
+        defaultScene: ref:ViriViri  cockpit v11 - cinema layout
+        scenes:
+        - ref:ViriViri  cockpit v11 - cinema layout
+  com.meta.models.AssetsUI:
+  - components:
+      com.meta.components.AssetFolder:
+        assets:
+        - ref:CockpitResetCover2
+  com.meta.models.Geometry:
+  - components:
+      com.meta.components.Geometry:
+        data: binary/Geometry.bin
+        mode: Triangles
+    tag: Geometry
+  - components:
+      com.meta.components.Geometry:
+        data: binary/Geometry1.bin
+        mode: Triangles
+    tag: Geometry1
+  - components:
+      com.meta.components.Geometry:
+        data: binary/Geometry2.bin
+        mode: Triangles
+    tag: Geometry2
+  com.meta.models.Material:
+  - uri: docref:materials/V9  engraved label.metaspatialmaterial
+    tag: V9  engraved label
+  - uri: docref:materials/V9  safety cover vermilion.metaspatialmaterial
+    tag: V9  safety cover vermilion
+  - uri: docref:materials/V9  caution yellow.metaspatialmaterial
+    tag: V9  caution yellow
+  com.meta.models.Mesh:
+  - components:
+      com.meta.components.Mesh:
+        morphTargetNames: []
+        morphTargetWeights: []
+        primitives:
+        - ref:Primitive
+        - ref:Primitive1
+        - ref:Primitive2
+      com.meta.components.Name:
+        name: CockpitResetCover
+      com.meta.components.PointerNodeInverseComponent: {}
+    tag: CockpitResetCover
+  com.meta.models.Primitive:
+  - components:
+      com.meta.components.Primitive:
+        geometry: ref:Geometry2
+        material: ref:V9  engraved label
+    tag: Primitive
+  - components:
+      com.meta.components.Primitive:
+        geometry: ref:Geometry1
+        material: ref:V9  safety cover vermilion
+    tag: Primitive1
+  - components:
+      com.meta.components.Primitive:
+        geometry: ref:Geometry
+        material: ref:V9  caution yellow
+    tag: Primitive2
+metadata:
+  version: 1.35

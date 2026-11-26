@@ -21,7 +21,6 @@ entities:
         - ref:V9  recess
         - ref:V9  recess shadow
         - ref:V9  reset cap
-        - ref:V9  safety cover vermilion
         - ref:V9  seat and grips
         - ref:V9  seat ochre textile
         - ref:V9  soft cyan indicators
@@ -51,11 +50,6 @@ entities:
         data: binary/Geometry.bin
         mode: Triangles
     tag: Geometry
-  - components:
-      com.meta.components.Geometry:
-        data: binary/Geometry1.bin
-        mode: Triangles
-    tag: Geometry1
   - components:
       com.meta.components.Geometry:
         data: binary/Geometry2.bin
@@ -184,8 +178,6 @@ entities:
     tag: V9  green function key
   - uri: docref:materials/V9  military olive shell.metaspatialmaterial
     tag: V9  military olive shell
-  - uri: docref:materials/V9  safety cover vermilion.metaspatialmaterial
-    tag: V9  safety cover vermilion
   - uri: docref:materials/V9  seat ochre textile.metaspatialmaterial
     tag: V9  seat ochre textile
   - uri: docref:materials/V9  seat and grips.metaspatialmaterial
@@ -248,7 +240,6 @@ entities:
         - ref:Primitive17
         - ref:Primitive19
         - ref:Primitive18
-        - ref:Primitive20
         - ref:Primitive21
         - ref:Primitive22
         - ref:Primitive23
@@ -358,11 +349,6 @@ entities:
         geometry: ref:Geometry22
         material: ref:V9  reset cap
     tag: Primitive19
-  - components:
-      com.meta.components.Primitive:
-        geometry: ref:Geometry1
-        material: ref:V9  safety cover vermilion
-    tag: Primitive20
   - components:
       com.meta.components.Primitive:
         geometry: ref:Geometry5

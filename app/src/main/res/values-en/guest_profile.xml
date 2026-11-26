@@ -1,0 +1,11 @@
+<resources>
+  <string name="guest_profile_title">My profile</string>
+  <string name="guest_profile_mode">Guest mode</string>
+  <string name="guest_profile_description">Requests are anonymous. New searches and views are not saved to local history.</string>
+  <string name="guest_profile_enable">Turn on guest mode</string>
+  <string name="guest_profile_disable">Turn off guest mode</string>
+  <string name="guest_profile_signed_out">Signed out</string>
+  <string name="guest_profile_restoring">Restoring your session…</string>
+  <string name="guest_profile_sign_in">Sign in</string>
+  <string name="guest_profile_return">Return to my profile</string>
+</resources>

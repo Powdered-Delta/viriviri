@@ -29,30 +29,63 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import com.m0e_n00b.spatialworkbench.compose.LocalWorkbenchTheme
+import com.m0e_n00b.spatialworkbench.compose.WorkbenchIconButton
 import com.m0e_n00b.spatialworkbench.compose.WorkbenchPage
 import com.m0e_n00b.spatialworkbench.compose.WorkbenchPageHeader
+import com.m0e_n00b.spatialworkbench.compose.WorkbenchPanelStyle
 
 @Composable
 internal fun GuestProfileScreen(app: ViriViriAppState, onOpenHistory: (() -> Unit)?) {
   val style = LocalWorkbenchTheme.current.panel
+  val account = app.accountController?.state?.collectAsState()?.value ?: return
+  val restoredUid = account.account?.uid.takeUnless { account.guestMode }
+  LaunchedEffect(restoredUid) {
+    val route = app.state.value
+    if (restoredUid != null && route.guestProfileOpen && !route.accountOpen && !route.settingsOpen) {
+      app.openOwnProfile()
+    }
+  }
   HostBackHandler(onBack = app::closeUserProfile)
   WorkbenchPage {
-    WorkbenchPageHeader("我的", leading = {
+    WorkbenchPageHeader(stringResource(R.string.guest_profile_title), leading = {
       PanelIconButton(Icons.AutoMirrored.Filled.ArrowBack, "返回", style, onClick = app::closeUserProfile)
     }) {
       onOpenHistory?.let { PanelIconButton(Icons.Default.History, "观看历史", style, onClick = it) }
+      GuestModeProfileButton(app, account, style)
       PanelIconButton(Icons.Default.Settings, "设置", style, onClick = app::openPlaybackSettings)
     }
-    val account = app.accountController?.state?.collectAsState()?.value?.account
-    Text(account?.name ?: "游客", color = style.text)
-    TextButton(onClick = if (account == null) app::openAccountWorkspace else app::openOwnProfile) {
-      Text(if (account == null) "登录" else "打开个人资料")
+    if (account.guestMode) {
+      Text(stringResource(R.string.guest_profile_mode), color = style.text)
+      Text(stringResource(R.string.guest_profile_description), color = style.secondaryText)
+    } else if (restoredUid != null) {
+      Text(account.account?.name.orEmpty(), color = style.text)
+    } else {
+      Text(stringResource(if (account.restoring) R.string.guest_profile_restoring else R.string.guest_profile_signed_out),
+          color = style.text)
+      if (!account.restoring) TextButton(onClick = app::openAccountWorkspace) {
+        Text(stringResource(R.string.guest_profile_sign_in))
+      }
     }
   }
+}
+
+@Composable
+internal fun GuestModeProfileButton(app: ViriViriAppState, account: AccountUiState, style: WorkbenchPanelStyle) {
+  WorkbenchIconButton(
+      icon = ImageVector.vectorResource(R.drawable.ic_guest_mode),
+      label = stringResource(if (account.guestMode) R.string.guest_profile_disable else R.string.guest_profile_enable),
+      onClick = { app.toggleGuestModeFromOwnProfile(account.guestMode) },
+      style = style,
+      selected = account.guestMode,
+      enabled = !account.busy,
+      focusable = false,
+  )
 }
 
 enum class SettingsPage(val title: String) {

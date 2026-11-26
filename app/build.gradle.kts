@@ -22,9 +22,8 @@ plugins {
   alias(libs.plugins.jetbrains.kotlin.plugin.compose)
 }
 
-// Spatial SDK 0.13.2 exposes one cursor offset for the entire scene. Decorate
-// the two visual lookups inside execute(), where each ray still has its own HitInfo.
-abstract class KeyboardCursorVisitor : AsmClassVisitorFactory<InstrumentationParameters.None> {
+// Keep the keyboard's per-hit draw offset in the SDK cursor renderer.
+abstract class SpatialCursorOffsetVisitor : AsmClassVisitorFactory<InstrumentationParameters.None> {
   override fun isInstrumentable(classData: ClassData) =
       classData.className == "com.meta.spatial.isdk.IsdkDefaultCursorSystem"
 
@@ -58,7 +57,7 @@ abstract class KeyboardCursorVisitor : AsmClassVisitorFactory<InstrumentationPar
                   name != "cursorConfigZOffset" || descriptor != "F") return
               check(hitLocal >= 0) { "Spatial SDK cursor offset read has no HitInfo" }
               super.visitVarInsn(Opcodes.ALOAD, hitLocal)
-              super.visitMethodInsn(Opcodes.INVOKESTATIC, "com/m0e_n00b/viriviri/KeyboardCursorOffset",
+              super.visitMethodInsn(Opcodes.INVOKESTATIC, "com/m0e_n00b/viriviri/SpatialCursorOffset",
                   "forHit", "(FLcom/meta/spatial/runtime/HitInfo;)F", false)
               hitLocal = -1
               patchedReads++
@@ -77,12 +76,49 @@ abstract class KeyboardCursorVisitor : AsmClassVisitorFactory<InstrumentationPar
       }
 }
 
+// Adapt only the per-source click mask. The SDK keeps its input state, target locking and MotionEvents.
+abstract class CockpitPanelInputVisitor : AsmClassVisitorFactory<InstrumentationParameters.None> {
+  override fun isInstrumentable(classData: ClassData) =
+      classData.className == "com.meta.spatial.runtime.PanelInputListener"
+
+  override fun createClassVisitor(classContext: ClassContext, nextClassVisitor: ClassVisitor): ClassVisitor =
+      object : ClassVisitor(Opcodes.ASM9, nextClassVisitor) {
+        private var patchedReads = 0
+
+        override fun visitMethod(access: Int, name: String, descriptor: String,
+            signature: String?, exceptions: Array<out String>?): MethodVisitor {
+          val downstream = super.visitMethod(access, name, descriptor, signature, exceptions)
+          if (name != "onInput" || descriptor !=
+              "(Lcom/meta/spatial/runtime/SceneObject;Lcom/meta/spatial/runtime/HitInfo;Lcom/meta/spatial/core/Entity;IIJ)Z") return downstream
+          return object : MethodVisitor(Opcodes.ASM9, downstream) {
+            override fun visitFieldInsn(opcode: Int, owner: String, name: String, descriptor: String) {
+              super.visitFieldInsn(opcode, owner, name, descriptor)
+              if (opcode != Opcodes.GETFIELD || owner != "com/meta/spatial/runtime/PanelInputListener" ||
+                  name != "clickButtons" || descriptor != "I") return
+              super.visitVarInsn(Opcodes.ALOAD, 3)
+              super.visitMethodInsn(Opcodes.INVOKESTATIC,
+                  "com/m0e_n00b/viriviri/AnalogWorkbenchSummonSystemKt", "immersivePanelClickButtons",
+                  "(ILcom/meta/spatial/core/Entity;)I", false)
+              patchedReads++
+            }
+          }
+        }
+
+        override fun visitEnd() {
+          check(patchedReads == 2) { "Expected two Spatial SDK panel click-mask reads, found $patchedReads" }
+          super.visitEnd()
+        }
+      }
+}
+
 check(libs.versions.spatialsdk.get() == "0.13.2") {
-  "Review the per-hit keyboard cursor instrumentation when upgrading Meta Spatial SDK."
+  "Review the spatial cursor and cockpit button instrumentation when upgrading Meta Spatial SDK."
 }
 androidComponents.onVariants { variant ->
   variant.instrumentation.transformClassesWith(
-      KeyboardCursorVisitor::class.java, InstrumentationScope.ALL) {}
+      SpatialCursorOffsetVisitor::class.java, InstrumentationScope.ALL) {}
+  variant.instrumentation.transformClassesWith(
+      CockpitPanelInputVisitor::class.java, InstrumentationScope.ALL) {}
 }
 
 /*

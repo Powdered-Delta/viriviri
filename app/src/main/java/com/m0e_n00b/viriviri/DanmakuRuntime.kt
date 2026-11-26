@@ -6,23 +6,45 @@ import com.m0e_n00b.spatialworkbench.core.DanmakuEvent
 import com.m0e_n00b.spatialworkbench.core.DanmakuLaneFamily
 import java.lang.ref.WeakReference
 import java.util.Collections
+import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.Executor
-import java.util.concurrent.Executors
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 
 /** Maximum lead time before a window boundary at which to prefetch the next window. */
 private const val PREFETCH_LEAD_MS = 60_000L
 private const val MAX_WINDOW_ATTEMPTS = 3
+private const val MAX_ATTEMPTS_WITH_RECOVERY = 5
 private const val RETRY_BASE_DELAY_MS = 1_000L
+private const val RECOVERY_BASE_DELAY_MS = 15_000L
+private const val STALLED_WINDOW_LOAD_MS = 45_000L
 
-/** Background daemon for window loads (shared; the draw loop only submits tasks). */
-private val DEFAULT_EXECUTOR: Executor =
-    Executors.newSingleThreadExecutor { runnable ->
-      Thread(runnable, "DanmakuWindow").apply { isDaemon = true }
-    }
+/** Keep one overdue load from blocking all windows, with a bounded shared network queue. */
+private val DEFAULT_EXECUTOR: Executor = ThreadPoolExecutor(
+    2, 2, 0L, TimeUnit.MILLISECONDS, ArrayBlockingQueue(16),
+    { runnable -> Thread(runnable, "DanmakuWindow").apply { isDaemon = true } },
+)
 /** Position jumps larger than this are treated as seeks (active set is rebuilt). */
 private const val SEEK_RESET_THRESHOLD_MS = 2_000L
 /** On the first frame after a seek, admit events starting this far back (nearby visible comments). */
 private const val LOOKBACK_MS = 1_500L
+
+/** Counts monotonic time between playing samples. Paused and buffering intervals never catch up. */
+internal class DanmakuFlightClock {
+  private var lastSampleMs: Long? = null
+  private var wasPlaying = false
+  private var flightTimeMs = 0L
+
+  fun sample(monotonicTimeMs: Long, isPlaying: Boolean): Long {
+    val previous = lastSampleMs
+    if (isPlaying && wasPlaying && previous != null) {
+      flightTimeMs += (monotonicTimeMs - previous).coerceAtLeast(0L)
+    }
+    lastSampleMs = monotonicTimeMs
+    wasPlaying = isPlaying
+    return flightTimeMs
+  }
+}
 
 /**
  * One scrolling/pinned danmaku currently on a canvas. Pooled: instances are recycled via
@@ -33,9 +55,9 @@ internal class ActiveDanmaku {
   var metrics: DanmakuRenderMetrics = DanmakuRenderMetrics(0f, 1f, 0, 0f)
   var lane: Int = 0
   var family: DanmakuLaneFamily = DanmakuLaneFamily.SCROLLING
-  /** Absolute tick after which the item is fully off-canvas and retires. */
+  /** Flight-clock tick after which the item is fully off-canvas and retires. */
   var expiresAtMs: Long = 0L
-  /** Absolute tick at which the item entered the canvas (drives scroll progress). */
+  /** Flight-clock tick at which the item entered the canvas (drives scroll progress). */
   var startTickMs: Long = 0L
 }
 
@@ -61,6 +83,7 @@ internal class DanmakuStreamSource(
   /** One attempt identity; mutable fields are accessed only under [stateLock]. */
   private class WindowLoad(val generation: Long, val attempt: Int) {
     var state = WindowState.LOADING
+    var startedAtMs: Long? = null
     var retryAtMs: Long? = null
   }
 
@@ -94,7 +117,12 @@ internal class DanmakuStreamSource(
         "|last " + (lastWindowStartMs ?: "-") +
         " | loading " + windows.values.count { it.state == WindowState.LOADING } +
         " | failed " + windows.values.count { it.state == WindowState.FAILED } +
-        " | retryable " + windows.values.count { it.state == WindowState.FAILED && it.retryAtMs != null } +
+        " | retryable " + windows.values.count {
+          it.state == WindowState.FAILED && it.attempt < MAX_WINDOW_ATTEMPTS && it.retryAtMs != null
+        } +
+        " | recovery waiting " + windows.values.count {
+          it.state == WindowState.FAILED && it.attempt >= MAX_WINDOW_ATTEMPTS && it.retryAtMs != null
+        } +
         " | danmaku " + eventIds.size +
         " | canvas " + canvases.count { it.get() != null } +
         if (isClosed) " | closed" else ""
@@ -121,6 +149,11 @@ internal class DanmakuStreamSource(
         startMs <= Long.MAX_VALUE - windowDurationMs) {
       loadWindow(startMs + windowDurationMs)
     }
+  }
+
+  /** Called by a visible playing canvas. Never reopen a successful empty window or retry a prefetch. */
+  fun recoverCurrentWindow(positionMs: Long) {
+    loadWindow(windowStartFor(positionMs.coerceAtLeast(0L)), recover = true)
   }
 
   /** Compatibility name only: window indexing and duration remain provider-neutral. */
@@ -173,23 +206,23 @@ internal class DanmakuStreamSource(
 
   private fun windowStartFor(positionMs: Long): Long = positionMs - positionMs % windowDurationMs
 
-  private fun loadWindow(startMs: Long) {
+  private fun loadWindow(startMs: Long, recover: Boolean = false) {
     // A full half-open window must have a representable end; never wrap into negative timestamps.
     if (startMs > Long.MAX_VALUE - windowDurationMs) return
     val request = synchronized(stateLock) {
       if (isClosed) return
       val previous = windows[startMs]
-      if (previous != null) {
-        val retryAtMs = previous.retryAtMs
-        if (previous.state != WindowState.FAILED || previous.attempt >= MAX_WINDOW_ATTEMPTS ||
-            retryAtMs == null || monotonicTimeMs() < retryAtMs) return
-      }
+      if (!canLoad(previous, recover)) return
       WindowLoad(generation, (previous?.attempt ?: 0) + 1).also { windows[startMs] = it }
     }
+    if (recover) danmakuLog("recover window start=$startMs attempt=${request.attempt}")
     val endExclusiveMs = startMs + windowDurationMs
     try {
       executor.execute {
-        if (!isCurrentLoad(startMs, request)) return@execute
+        synchronized(stateLock) {
+          if (!isCurrentLoad(startMs, request)) return@execute
+          request.startedAtMs = monotonicTimeMs()
+        }
         try {
           // Prepare a copy off the draw thread. Ignore out-of-window rows before deduplicating so
           // an overbroad provider response cannot steal an ID from its actual owning window.
@@ -220,6 +253,23 @@ internal class DanmakuStreamSource(
     }
   }
 
+  private fun canLoad(previous: WindowLoad?, recover: Boolean): Boolean {
+    if (previous == null) return !recover
+    val attemptLimit = if (recover) MAX_ATTEMPTS_WITH_RECOVERY else MAX_WINDOW_ATTEMPTS
+    if (previous.attempt >= attemptLimit) return false
+    return when (previous.state) {
+      WindowState.LOADED -> false
+      WindowState.FAILED -> {
+        if (recover && previous.attempt < MAX_WINDOW_ATTEMPTS) return false
+        previous.retryAtMs?.let { monotonicTimeMs() >= it } == true
+      }
+      WindowState.LOADING -> recover && previous.startedAtMs?.let { started ->
+        started <= Long.MAX_VALUE - STALLED_WINDOW_LOAD_MS &&
+            monotonicTimeMs() >= started + STALLED_WINDOW_LOAD_MS
+      } == true
+    }
+  }
+
   private fun isCurrentLoad(startMs: Long, request: WindowLoad): Boolean = synchronized(stateLock) {
     !isClosed && generation == request.generation && windows[startMs] === request &&
         request.state == WindowState.LOADING
@@ -229,14 +279,15 @@ internal class DanmakuStreamSource(
     if (error is InterruptedException) Thread.currentThread().interrupt()
     synchronized(stateLock) {
       if (!isCurrentLoad(startMs, request)) return
-      // At most two retries, 1s then 2s after the preceding failure. No timer, sleeping worker or
-      // frame-driven immediate loop: a later ensure call may admit just one due attempt.
-      if (request.attempt < MAX_WINDOW_ATTEMPTS) {
-        val delayMs = RETRY_BASE_DELAY_MS * (1L shl (request.attempt - 1))
-        val nowMs = monotonicTimeMs()
-        // An exhausted injected clock cannot represent a future deadline; don't wrap and flood.
-        request.retryAtMs = if (nowMs <= Long.MAX_VALUE - delayMs) nowMs + delayMs else null
+      // Ordinary demand retries at 1s/2s. The visible playback watchdog may retry at 15s/30s.
+      // Later lookups admit only a due attempt. No retry timer or sleeping network worker.
+      val delayMs = when {
+        request.attempt < MAX_WINDOW_ATTEMPTS -> RETRY_BASE_DELAY_MS shl (request.attempt - 1)
+        request.attempt < MAX_ATTEMPTS_WITH_RECOVERY -> RECOVERY_BASE_DELAY_MS shl (request.attempt - MAX_WINDOW_ATTEMPTS)
+        else -> null
       }
+      val nowMs = monotonicTimeMs()
+      request.retryAtMs = delayMs?.takeIf { nowMs <= Long.MAX_VALUE - it }?.let { nowMs + it }
       request.state = WindowState.FAILED
     }
     danmakuLog("window start=" + startMs + " attempt=" + request.attempt +
@@ -263,7 +314,7 @@ internal class DanmakuStreamSource(
 
 /**
  * Per-canvas active-set scheduler. Each canvas maintains its own lanes and a recycled object pool,
- * advancing [active] per playback tick and pulling new events from the shared [DanmakuStreamSource].
+ * advancing [active] on the flight clock and pulling new events from the shared [DanmakuStreamSource].
  * Lane admission bounds on-screen count and prevents overlap (drops surplus/hot barrage).
  */
 internal class DanmakuCanvasRuntime(
@@ -288,7 +339,8 @@ internal class DanmakuCanvasRuntime(
 
   private var nextSideParity = 0
 
-  fun advance(positionMs: Long, distributeScrollingLanes: Boolean = false) {
+  /** Media position controls admission and seeks. Flight time controls position and lifetime. */
+  fun advance(positionMs: Long, flightTimeMs: Long, distributeScrollingLanes: Boolean = false) {
     val sourceGeneration = source.generation
     if (source.isClosed) {
       resetActive()
@@ -323,7 +375,7 @@ internal class DanmakuCanvasRuntime(
     if (windowStart < admissionStart) source.ensureWindowsLoaded(windowStart, nowMs)
     lastPositionMs = nowMs
     lastPublicationRevision = publicationRevision
-    retireExpired(nowMs)
+    retireExpired(flightTimeMs)
     val oldestSeenMs = minOf(windowStart, lookbackStart)
     seenIds.entries.removeAll { it.value < oldestSeenMs }
 
@@ -333,7 +385,7 @@ internal class DanmakuCanvasRuntime(
     while (bucket <= lastBucketIndex) {
       for (event in source.eventsInBucket(bucket)) {
         if (event.startMs in windowStart..nowMs && seenIds.putIfAbsent(event.id, event.startMs) == null) {
-          admit(event, nowMs, distributeScrollingLanes)
+          admit(event, flightTimeMs, distributeScrollingLanes)
         }
       }
       bucket++
@@ -420,11 +472,11 @@ internal class DanmakuCanvasRuntime(
 
   private fun leastBusy(freeAt: LongArray): Int = freeAt.indices.minByOrNull { freeAt[it] } ?: -1
 
-  private fun retireExpired(positionMs: Long) {
+  private fun retireExpired(flightTimeMs: Long) {
     var write = 0
     for (read in active.indices) {
       val item = active[read]
-      if (positionMs <= item.expiresAtMs) {
+      if (flightTimeMs <= item.expiresAtMs) {
         if (write != read) active[write] = item
         write++
       } else {
