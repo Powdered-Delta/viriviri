@@ -18,7 +18,17 @@ import kotlinx.coroutines.flow.MutableStateFlow
 
 internal const val MIN_IMMERSIVE_VIDEO_BRIGHTNESS = .05f
 
-internal enum class ImmersiveEnvironment { MEDIA_ROOM, COCKPIT }
+internal enum class ImmersiveEnvironment(val id: String) {
+  MEDIA_ROOM("media-room"),
+  COCKPIT("cockpit");
+
+  fun isAvailable(cockpitAvailable: Boolean): Boolean = this != COCKPIT || cockpitAvailable
+
+  companion object {
+    fun restore(id: String?, cockpitAvailable: Boolean): ImmersiveEnvironment =
+        entries.firstOrNull { it.id == id && it.isAvailable(cockpitAvailable) } ?: MEDIA_ROOM
+  }
+}
 
 internal data class ImmersiveEnvironmentUi(
     val environment: ImmersiveEnvironment = ImmersiveEnvironment.MEDIA_ROOM,

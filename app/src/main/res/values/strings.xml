@@ -223,6 +223,9 @@
   <string name="common_seconds">%1$d 秒</string>
   <string name="history_title">观看历史</string>
   <string name="settings_appearance">外观</string>
+  <string name="settings_language">语言</string>
+  <string name="settings_language_zh_cn">简体中文</string>
+  <string name="settings_language_en">English</string>
   <string name="settings_playback">音视频</string>
   <string name="settings_about">关于</string>
   <string name="settings_appearance_summary">亮暗模式与自定义配色</string>
@@ -240,6 +243,13 @@
   <string name="settings_immersive_clock">沉浸顶栏时钟</string>
   <string name="settings_local_time">显示系统本地时间</string>
   <string name="settings_color_presets">预设配色</string>
+  <string name="settings_theme_light_default">灰绿薄雾</string>
+  <string name="settings_theme_light_warm">米黄草绿</string>
+  <string name="settings_theme_light_sky">晨雾蓝</string>
+  <string name="settings_theme_light_rose">杏粉莓红</string>
+  <string name="settings_theme_dark_default">炭灰琥珀</string>
+  <string name="settings_theme_dark_ocean">深海青</string>
+  <string name="settings_theme_dark_violet">暮色紫</string>
   <string name="settings_custom_themes">自定义主题</string>
   <string name="settings_current_scheme">当前方案</string>
   <string name="settings_edit_theme">编辑主题</string>

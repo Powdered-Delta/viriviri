@@ -347,6 +347,8 @@ PLAYBACK_CONFIG      -> (无实体)                 -> SYSTEM_TOOLBAR   [未接�
 各自单独处理。因此 `SHORTS_ACTIONS` 虽然在 `toPanelSlot()` 里映射到 `TRANSPORT`，
 却**没有任何实体会被它点亮**——这是 SHORTS 通路未接入的直接证据。
 
+[实现] `SettingsPage` 是现有中心内容的页内路由；语言页与外观页沿用同一面板的父节点、锚点、深度、显隐和命中，不注册新面板或视频输出。
+
 ---
 
 ## 4. 状态机
@@ -512,6 +514,16 @@ stateDiagram-v2
 `ImmersiveBrowseSessionReducer` 负责「浏览中真正选中视频 → 回到播放」这一个转换：
 只有当 `session.isActive && canvas == BROWSE && previousDestination != VIEWER && destination == VIEWER`
 时才 `returnToPlayback`，避免搜索/浏览时误关工作台。
+
+[实现] 通用设置由 `ViriViriUiState.settingsPage` 单独路由，不改变 `SearchWorkspaceRoute`。2D 与沉浸式共用 `PlaybackSettingsScreen`；语言选择后仍停在语言页。
+
+```mermaid
+stateDiagram-v2
+    state "SettingsPage.ROOT" as SettingsRoot
+    state "SettingsPage.LANGUAGE" as LanguagePage
+    SettingsRoot --> LanguagePage: openSettingsPage
+    LanguagePage --> SettingsRoot: closePlaybackSettings
+```
 
 ---
 
@@ -776,9 +788,9 @@ GlobalNavigation（Compose，MRPanel 宿主）
     ├── Box
     │   ├── 左：viriviri 图标主页（openHomeCanvas）
     │   ├── 中：NavigationDeviceStatus（上方时钟，下方电量）
-    │   └── 右：搜索、头像、更多、切换 2D
+    │   └── 右：搜索、头像（无账号功能时为设置）、更多、切换 2D
     └── NavigationMoreActions
-        ├── 场景入口 → EnvironmentSelector
+        ├── 场景入口 → EnvironmentSelector → selectImmersiveEnvironment → AppPreferences
         ├── 透视 → NavigationToggle
         ├── 明暗主题 → AppAppearance
         ├── 幕布设置与头盔刻线开关（驾驶舱）
@@ -790,7 +802,7 @@ GlobalNavigation（Compose，MRPanel 宿主）
 
 ### 5.1.1 驾驶舱 Dock、灯光与弹幕
 
-[实现] `ImmersiveEnvironment` 选择观影室或驾驶舱。独立透视开关可在两者使用，
+[实现] `ImmersiveEnvironment` 选择观影室或驾驶舱。`SpatialVideoSampleActivity` 等场景和舞台就绪后恢复保存的场景；未保存、ID 失效或驾驶舱资源不可用时使用观影室，不覆盖原偏好。独立透视开关可在两者使用，
 隐藏场景网格和贴附实体控件，维持幕布及其余面板的位置。场景亮度可连续调节。天空纹理由 `ImmersiveSky` 在初始化及场景切换时绑定。下方的画面亮度用 `setImmersiveVideoBrightness` 调整沉浸式视频、弹幕、字幕与 UI 的 RGB，范围 5% 到 100%，默认 100%。合成层由 `PanelLayerAlphaSystem` 维持 UI 透明度，场景网格上的弹幕在输出纹理中调暗 RGB。观影室顶栏上移并前移，给下方亮度滑条留出与中心面板的间隔。驾驶舱上方继续使用 `mr_panel`，下方
 `cockpit_dock` 使用线框图标和交互反馈动效。视频列表进入中心工作区，详情占左栏，播放控制使用
 原 `controls_id`，展开在 Dock 上方的固定近场位置。播放列表与评论在同一右栏内互切。视频列表、详情和播放控制各自独立。
@@ -1205,7 +1217,7 @@ PancakeActivity → PancakeScreen（MaterialTheme）
 └── Column [背景 #102025, 20dp 内边距]
     ├── 浏览操作（推荐与搜索结果共用筛选行，其余浏览页面使用独立操作行）
     │   ├── 搜索视频（列表页）               openSearchWorkspace
-    │   ├── 我的主页图标                     openOwnProfile
+    │   ├── 我的主页图标（无账号功能时为设置） openOwnProfile / openPlaybackSettings
     │   └── 头显图标                         交接视频输出 → 回沉浸式并移除 2D 任务
     └── Box(weight = 1)
         └── RecommendationContent(showPlayer = true)
@@ -1213,6 +1225,7 @@ PancakeActivity → PancakeScreen（MaterialTheme）
             ├── profileOpen → UserProfileScreen（2D 左上返回、右侧切沉浸；覆盖来源页，保留列表位置与 Viewer 输出）
             ├── engagementOpen → EngagementScreen（评论覆盖原 UI，保留 Viewer 输出）
             ├── settingsOpen → PlaybackSettingsScreen（中心内容覆盖层）
+            │   └── SettingsPage.LANGUAGE → LanguageSettings
             ├── guestProfileOpen → GuestProfileScreen（游客的「我的」）
             ├── accountOpen → AccountScreen（覆盖原 UI，保留 Viewer 输出）
             └── destination = VIEWER
@@ -1224,7 +1237,9 @@ PancakeActivity → PancakeScreen（MaterialTheme）
                     └── 详情模式 → UP 主行右端关注、互动；固定右栏 → 合集（播放模式＋列表）／评论（含楼中楼）／相关视频
 ```
 
-原生 2D 作者资料展示公开身份、认证、等级、会员标识及可用的关注、粉丝、获赞、投稿数。打开登录账号本人的资料时，显示「我的主页」、历史与设置入口；硬币与经验取自当前账号。游客的「我的」也可以打开历史和设置。个人页历史图标旁的 `GuestModeProfileButton` 直接切换游客模式。设置以 `SettingsPage` 管理首页及外观、音视频、关于二级页。账号管理复用既有账号覆盖层，返回时先回设置首页，再按当前会话回到个人资料或游客页。外观通过 `AppAppearance` 保存预设选择、命名自定义方案和当前深浅模式。`AppearanceThemeLibrary` 分别记住浅色、深色的选择，顶栏快捷切换恢复对应方案。2D、沉浸 Compose 及原生播放控件响应同一主题。中心面板保持原父节点、锚点和相对深度；设置复用中心面板的显隐与命中通道，页内编辑交给输入控制器，设置页不持有视频 Surface。
+原生 2D 作者资料展示公开身份、认证、等级、会员标识及可用的关注、粉丝、获赞、投稿数。打开登录账号本人的资料时，显示「我的主页」、历史与设置入口；硬币与经验取自当前账号。游客的「我的」也可以打开历史和设置。个人页历史图标旁的 `GuestModeProfileButton` 直接切换游客模式。设置以 `SettingsPage` 管理首页及外观、语言、音视频、关于二级页。账号管理复用既有账号覆盖层，返回时先回设置首页，再按当前会话回到个人资料或游客页。中心面板保持原父节点、锚点和相对深度；设置复用中心面板的显隐与命中通道，页内编辑交给输入控制器，设置页不持有视频 Surface。
+
+[实现] `AppLanguageSettings` 使用 Android 的应用语言存储；默认简体中文，也可选英文。2D 和沉浸式宿主处理语言配置变化，不重建 Activity；沉浸式宿主同时刷新已加载的原生播放控件和拖动条文案。`AppAppearance` 独立保存当前深浅模式、预设选择和命名自定义方案。`AppearanceThemeLibrary` 分别恢复浅色、深色的选择，单项失效只回退该项。顶栏快捷切换恢复对应方案，2D、沉浸 Compose 及原生播放控件响应同一主题。预设名随语言变化，自定义名称和所选场景、主题不变。
 
 [实现] 2D 标题栏左侧承载当前页面返回与标题，右侧承载历史、我的主页、模式切换等宿主入口。沉浸式由 `GlobalNavigation` 统一承载全局操作，返回当前视频在各中心页面的右上角。搜索、账号和作者资料的页内返回位于各自内容面板左上。两边的我的主页共用 `AccountAvatarButton`，登录头像加载后裁圆并绘制描边。
 
@@ -1337,6 +1352,7 @@ SHORTS_COMMENTS  [契约]
 | 内容分页 | `VideoPageRequest` / `VideoPage` / `nextCursor` | [实现，app] 平台解释游标，通用状态不猜 B 站页码或以短页终止 |
 | 播放请求身份 | `ContentPlaybackRequest` / `playbackGeneration` | [实现，app] 同身份重试、切清晰度与分集切换也产生新代次；旧回调拒绝 |
 | 个人设置 | `PlaybackSettingsScreen` / `GuestProfileScreen` | [实现] 中心内容覆盖层，宿主承载返回和输入，沿用中心面板深度与锚点，无视频 Surface |
+| 应用语言 | `SettingsPage.LANGUAGE` / `AppLanguageSettings` | [实现] 2D 与沉浸共用，独立于场景和外观 |
 | 账号页选择 | `ViriViriUiState.accountOpen` / `AccountScreen` | [实现] 复用中心内容宿主 |
 | 用户主页选择 | `profileOpen` / `UserProfileScreen` | [实现] 复用中心内容宿主，覆盖 UI 并保留视频输出 |
 | 图片查看 | `ImageViewerController` / `ImageViewerPanel` / `ImageViewerLease` | [实现] 独立来源/请求/宿主租约，沉浸式独立 panel、2D 覆盖层，无视频输出 |

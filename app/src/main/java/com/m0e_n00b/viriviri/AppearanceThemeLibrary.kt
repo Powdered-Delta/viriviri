@@ -1,24 +1,32 @@
 package com.m0e_n00b.viriviri
 
+import androidx.annotation.StringRes
 import com.m0e_n00b.spatialworkbench.core.RgbColor
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
+
+internal const val APPEARANCE_SCHEMES_KEY = "schemes"
 
 internal data class AppearanceScheme(
     val id: String,
     val name: String,
     val dark: Boolean,
     val colors: AppearanceColors,
+    @StringRes val nameRes: Int? = null,
 )
 
+private fun preset(id: String, @StringRes nameRes: Int, dark: Boolean, colors: AppearanceColors) =
+    AppearanceScheme(id, "", dark, colors, nameRes)
+
 internal val appearancePresets = listOf(
-    AppearanceScheme("light-default", "灰绿薄雾", false, AppearanceColors.defaults(false)),
-    AppearanceScheme("light-warm", "米黄草绿", false, AppearanceColors(RgbColor(222, 205, 170), RgbColor(119, 221, 119))),
-    AppearanceScheme("light-sky", "晨雾蓝", false, AppearanceColors(RgbColor(221, 232, 243), RgbColor(36, 98, 171))),
-    AppearanceScheme("light-rose", "杏粉莓红", false, AppearanceColors(RgbColor(247, 225, 215), RgbColor(153, 54, 93))),
-    AppearanceScheme("dark-default", "炭灰琥珀", true, AppearanceColors.defaults(true)),
-    AppearanceScheme("dark-ocean", "深海青", true, AppearanceColors(RgbColor(20, 37, 46), RgbColor(93, 212, 224))),
-    AppearanceScheme("dark-violet", "暮色紫", true, AppearanceColors(RgbColor(33, 27, 48), RgbColor(188, 151, 244))),
+    preset("light-default", R.string.settings_theme_light_default, false, AppearanceColors.defaults(false)),
+    preset("light-warm", R.string.settings_theme_light_warm, false, AppearanceColors(RgbColor(222, 205, 170), RgbColor(119, 221, 119))),
+    preset("light-sky", R.string.settings_theme_light_sky, false, AppearanceColors(RgbColor(221, 232, 243), RgbColor(36, 98, 171))),
+    preset("light-rose", R.string.settings_theme_light_rose, false, AppearanceColors(RgbColor(247, 225, 215), RgbColor(153, 54, 93))),
+    preset("dark-default", R.string.settings_theme_dark_default, true, AppearanceColors.defaults(true)),
+    preset("dark-ocean", R.string.settings_theme_dark_ocean, true, AppearanceColors(RgbColor(20, 37, 46), RgbColor(93, 212, 224))),
+    preset("dark-violet", R.string.settings_theme_dark_violet, true, AppearanceColors(RgbColor(33, 27, 48), RgbColor(188, 151, 244))),
 )
 
 internal data class AppearanceThemeLibrary(
@@ -62,18 +70,49 @@ internal data class AppearanceThemeLibrary(
       }).toString()
 
   companion object {
-    fun decode(value: String): AppearanceThemeLibrary {
+    fun readStored(preferences: Map<String, *>, defaultDark: Boolean): AppearanceThemeLibrary? {
+      if (APPEARANCE_SCHEMES_KEY in preferences) {
+        val encoded = preferences[APPEARANCE_SCHEMES_KEY] as? String ?: return null
+        return try {
+          decode(encoded, defaultDark)
+        } catch (_: JSONException) {
+          null
+        }
+      }
+      val dark = preferences["dark"] as? Boolean
+      val light = legacyColors(preferences, dark = false)
+      val night = legacyColors(preferences, dark = true)
+      return if (dark == null && light == null && night == null) null
+      else migrate(dark ?: defaultDark, light, night)
+    }
+
+    fun decode(value: String, defaultDark: Boolean = true): AppearanceThemeLibrary {
       val json = JSONObject(value)
       val custom = json.optJSONArray("custom") ?: JSONArray()
       val schemes = (0 until custom.length()).mapNotNull(custom::optJSONObject).mapNotNull { item ->
-        val id = item.optString("id")
-        val name = item.optString("name").trim()
+        val id = item.opt("id") as? String ?: return@mapNotNull null
+        val name = (item.opt("name") as? String)?.trim() ?: return@mapNotNull null
+        val dark = item.opt("dark") as? Boolean ?: return@mapNotNull null
         val background = parseAppearanceColor(item.optString("background"))
         val main = parseAppearanceColor(item.optString("main"))
         if (!id.startsWith("custom-") || name.isBlank() || background == null || main == null) null
-        else AppearanceScheme(id, name, item.optBoolean("dark"), AppearanceColors(background, main))
+        else AppearanceScheme(id, name, dark, AppearanceColors(background, main))
       }.distinctBy { it.id }
-      return AppearanceThemeLibrary(json.optBoolean("dark", true), json.optString("lightId"), json.optString("darkId"), schemes)
+      return AppearanceThemeLibrary(
+          dark = json.opt("dark") as? Boolean ?: defaultDark,
+          lightId = json.opt("lightId") as? String ?: "light-default",
+          darkId = json.opt("darkId") as? String ?: "dark-default",
+          custom = schemes,
+      )
+    }
+
+    private fun legacyColors(preferences: Map<String, *>, dark: Boolean): AppearanceColors? {
+      val key = if (dark) "dark" else "light"
+      val background = (preferences["$key-background"] as? String)?.let(::parseAppearanceColor)
+      val main = (preferences["$key-main"] as? String)?.let(::parseAppearanceColor)
+      if (background == null && main == null) return null
+      val defaults = AppearanceColors.defaults(dark)
+      return AppearanceColors(background ?: defaults.background, main ?: defaults.main)
     }
 
     fun migrate(dark: Boolean, light: AppearanceColors?, night: AppearanceColors?): AppearanceThemeLibrary {

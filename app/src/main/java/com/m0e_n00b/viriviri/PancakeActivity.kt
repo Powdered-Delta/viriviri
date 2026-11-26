@@ -26,6 +26,7 @@ import androidx.compose.material.MaterialTheme
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -34,6 +35,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.m0e_n00b.spatialworkbench.compose.LocalWorkbenchTheme
 
@@ -141,13 +143,15 @@ private fun PancakeScreen(appState: ViriViriAppState, onReturnToImmersive: () ->
   val browseActions: @Composable () -> Unit = {
     // Only app-wide shortcuts belong to this trailing header group.
     if (listHeader && searchRoute == SearchWorkspaceRoute.RECOMMENDATIONS && appState.supports(PlatformFeature.SEARCH)) {
-      PancakeIcon(Icons.Default.Search, "搜索视频", onClick = appState::openSearchWorkspace)
+      PancakeIcon(Icons.Default.Search, stringResource(R.string.nav_search), onClick = appState::openSearchWorkspace)
     }
     if (account == null && appState.supports(PlatformFeature.PLAYBACK)) {
-      PancakeIcon(Icons.Default.History, "观看历史") { showHistory() }
+      PancakeIcon(Icons.Default.History, stringResource(R.string.history_title)) { showHistory() }
     }
     if (appState.supports(PlatformFeature.LEGACY_ACCOUNT) && appState.accountController != null) {
       AccountAvatarButton(appState, MaterialTheme.colors.onSurface, onClick = appState::openOwnProfile)
+    } else {
+      PancakeIcon(Icons.Default.Settings, stringResource(R.string.nav_settings), onClick = appState::openPlaybackSettings)
     }
     PancakeImmersiveAction(onClick = onReturnToImmersive)
   }

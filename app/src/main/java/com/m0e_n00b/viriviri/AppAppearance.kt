@@ -20,17 +20,10 @@ internal data class AppearanceColors(val background: RgbColor, val main: RgbColo
 
 internal class AppAppearance(context: Context, auditTheme: Boolean) {
   private val preferences = context.getSharedPreferences("appearance", Context.MODE_PRIVATE)
-  private val stored = preferences.getString("schemes", null)?.let { encoded ->
-    runCatching { AppearanceThemeLibrary.decode(encoded) }.getOrNull()
-  }
-  private val legacyLight = legacyColors(false)
-  private val legacyDark = legacyColors(true)
-  private val hasLegacy = preferences.contains("dark") || legacyLight != null || legacyDark != null
-  private val initial = stored ?: if (hasLegacy) {
-    AppearanceThemeLibrary.migrate(preferences.getBoolean("dark", true), legacyLight, legacyDark)
-  } else AppearanceThemeLibrary(dark = !auditTheme)
+  private val stored = AppearanceThemeLibrary.readStored(preferences.all, defaultDark = !auditTheme)
+  private val initial = stored ?: AppearanceThemeLibrary(dark = !auditTheme)
   private val mutableLibrary = MutableStateFlow(initial)
-  private val mutableTheme = MutableStateFlow(if (stored == null && !hasLegacy) resolveAppTheme(auditTheme) else tokens(initial))
+  private val mutableTheme = MutableStateFlow(if (stored == null) resolveAppTheme(auditTheme) else tokens(initial))
   val library = mutableLibrary.asStateFlow()
   val theme = mutableTheme.asStateFlow()
   private val mutableClockVisible = MutableStateFlow(preferences.getBoolean("immersive-clock-visible", true))
@@ -62,22 +55,13 @@ internal class AppAppearance(context: Context, auditTheme: Boolean) {
   }
 
   private fun update(next: AppearanceThemeLibrary) {
-    preferences.edit().putString("schemes", next.encode()).apply()
+    preferences.edit().putString(APPEARANCE_SCHEMES_KEY, next.encode()).apply()
     mutableLibrary.value = next
     mutableTheme.value = tokens(next)
   }
 
   private fun tokens(library: AppearanceThemeLibrary) =
       resolveAppearanceTheme(library.dark, library.selected(library.dark).colors)
-
-  private fun legacyColors(dark: Boolean): AppearanceColors? {
-    val key = if (dark) "dark" else "light"
-    val background = preferences.getString("$key-background", null)?.let(::parseAppearanceColor)
-    val main = preferences.getString("$key-main", null)?.let(::parseAppearanceColor)
-    if (background == null && main == null) return null
-    val defaults = AppearanceColors.defaults(dark)
-    return AppearanceColors(background ?: defaults.background, main ?: defaults.main)
-  }
 }
 
 internal fun parseAppearanceColor(value: String): RgbColor? {

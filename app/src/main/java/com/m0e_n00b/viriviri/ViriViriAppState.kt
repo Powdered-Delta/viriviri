@@ -1637,6 +1637,13 @@ class ViriViriAppState internal constructor(
     setPlaybackCurvature(mutableState.value.playbackCurvature.adjustedBy(curveDelta))
   }
 
+  internal fun restoreImmersiveEnvironment(cockpitAvailable: Boolean): ImmersiveEnvironment =
+      ImmersiveEnvironment.restore(appPreferences.loadImmersiveEnvironmentId(), cockpitAvailable)
+
+  internal fun persistImmersiveEnvironment(environment: ImmersiveEnvironment) {
+    appPreferences.saveImmersiveEnvironmentId(environment.id)
+  }
+
   /**
    * Loads the user-adjusted immersive stage world Y. Returns the authored default height
    * when the user never grabbed the stage. Only the height survives restarts; horizontal

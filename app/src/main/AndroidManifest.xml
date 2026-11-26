@@ -61,6 +61,7 @@
     android:allowBackup="false"
     android:label="viriviri"
     android:icon="@drawable/viriviri_app_icon"
+    android:localeConfig="@xml/app_locales"
   >
     <provider
       android:name=".ImageFileProvider"
@@ -97,6 +98,7 @@
       android:taskAffinity="${applicationId}.pancake"
       android:exported="true"
       android:resizeableActivity="true"
+      android:configChanges="locale|layoutDirection"
     >
       <layout android:defaultHeight="800dp" android:defaultWidth="1280dp" />
       <intent-filter>
@@ -107,15 +109,14 @@
     </activity>
     <!--
       Prevents activity recreation when configuration changes (e.g., detachable keyboard
-      attach/detach, screen rotation). This allows the app to handle these events gracefully
-      without restarting the activity.
+      attach/detach, screen rotation, or app language). This keeps the XR session alive.
       See: https://developer.android.com/develop/ui/compose/quick-guides/content/manage-detachable-keyboards
     -->
     <activity
       android:name="com.m0e_n00b.viriviri.SpatialVideoSampleActivity"
       android:launchMode="singleTask"
       android:excludeFromRecents="false"
-      android:configChanges="screenSize|screenLayout|orientation|keyboardHidden|keyboard|navigation|uiMode"
+      android:configChanges="screenSize|screenLayout|orientation|keyboardHidden|keyboard|navigation|uiMode|locale|layoutDirection"
       android:exported="true"
     >
       <!-- This filter lets the apk show up as a launchable icon. -->
@@ -130,6 +131,7 @@
       android:theme="@style/Theme.Transparent"
       android:allowEmbedded="true"
       android:exported="false"
+      android:configChanges="locale|layoutDirection"
     >
     </activity>
     <activity
@@ -137,6 +139,7 @@
       android:theme="@style/Theme.Transparent"
       android:allowEmbedded="true"
       android:exported="false"
+      android:configChanges="locale|layoutDirection"
     >
     </activity>
   </application>

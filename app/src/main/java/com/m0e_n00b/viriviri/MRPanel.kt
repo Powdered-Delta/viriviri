@@ -41,6 +41,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DesktopWindows
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.BatteryStd
 import androidx.compose.material.icons.outlined.CenterFocusWeak
 import androidx.compose.material.icons.outlined.Visibility
@@ -135,6 +136,11 @@ internal fun GlobalNavigation() {
           AccountAvatarButton(app, style.text) {
             page = null
             SpatialActivityManager.executeOnVrActivity<SpatialVideoSampleActivity> { it.openOwnProfileCanvas() }
+          }
+        } else {
+          PanelIconButton(Icons.Default.Settings, stringResource(R.string.nav_settings), style) {
+            page = null
+            SpatialActivityManager.executeOnVrActivity<SpatialVideoSampleActivity> { it.openSettingsCanvas() }
           }
         }
         PanelIconButton(Icons.Default.MoreHoriz, stringResource(R.string.nav_more), style) {
@@ -281,7 +287,7 @@ private fun EnvironmentSelector(
               ImmersiveEnvironment.COCKPIT -> R.string.scene_cockpit
             }),
             selected = ui.environment == environment,
-            enabled = environment != ImmersiveEnvironment.COCKPIT || ui.cockpitAvailable,
+            enabled = environment.isAvailable(ui.cockpitAvailable),
         ) { onSelect(environment) }
       }
     }

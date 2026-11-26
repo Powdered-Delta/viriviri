@@ -17,6 +17,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
@@ -130,6 +131,7 @@ import com.meta.spatial.toolkit.createPanelEntity
 import com.meta.spatial.vr.LocomotionSystem
 import com.meta.spatial.vr.VRFeature
 import java.util.concurrent.CompletableFuture
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
@@ -300,6 +302,7 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
   }
   private var grabBarEntity: Entity? = null
   private var grabBarThemeView: WeakReference<View>? = null
+  private var nativeUiLocale = ""
   private var appearanceObserver: Job? = null
   private var danmakuVisibilityObserver: Job? = null
   /** Grouping anchor: stage + all workbench panels hang off it (Scheme A root). */
@@ -385,6 +388,8 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
   @Volatile private var cockpitHud: Entity? = null
   private val cockpitDanmakuFrames = CockpitDanmakuFrames()
   @Volatile private var activeEnvironment = ImmersiveEnvironment.MEDIA_ROOM
+  private var environmentSceneResolved = false
+  private var environmentSelectionReady = false
   private var previousStageAnchor: Pose? = null
   private var previousStageOffsetY = 0f
   private var cockpitSize: Float? = null
@@ -487,6 +492,7 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
+    nativeUiLocale = resources.configuration.locales[0]?.toLanguageTag().orEmpty()
     shouldReattachImmersiveOutput =
         intent.getBooleanExtra(EXTRA_REATTACH_IMMERSIVE_OUTPUT, false)
 
@@ -603,9 +609,6 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
             .onFailure { Log.w(TAG, "Cockpit anchor missing: $name", it) }
             .getOrNull()?.let { id to it }
       }.toMap()
-      immersiveEnvironmentUi.value = immersiveEnvironmentUi.value.copy(
-          cockpitAvailable = cockpitHull != null && cockpitAnchors.size == COCKPIT_ANCHORS.size,
-      )
       // UX: the one scene-authored center panel hosts Search/List only and never owns video output.
       centerContentEntity = composition.getNodeByName("WorkbenchCenterContent").entity
       imageViewerEntity = composition.getNodeByName("CommentImageViewer").entity
@@ -625,7 +628,7 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
       if (::immersiveWorkbenchHost.isInitialized) {
         applyWorkbenchModules(ImmersiveWorkbenchReducer.modules(immersiveWorkbenchHost.state))
       }
-      applyImmersiveEnvironment()
+      finishEnvironmentSceneLoad(cockpitHull != null && cockpitAnchors.size == COCKPIT_ANCHORS.size)
     }
   }
 
@@ -824,12 +827,10 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
       requestProductionStageFrame()
     })
 
-    activeEnvironment = ImmersiveEnvironment.MEDIA_ROOM
-    cockpitWorkbench = CockpitWorkbenchState()
+    if (!environmentSelectionReady) cockpitWorkbench = CockpitWorkbenchState()
     immersiveEnvironmentUi.value = immersiveEnvironmentUi.value.copy(
         environment = activeEnvironment,
         passthrough = scene.isSystemPassthroughEnabled(),
-        cockpitAvailable = cockpitHull != null && cockpitAnchors.size == COCKPIT_ANCHORS.size,
     )
 
     scene.setViewOrigin(0f, 0.0f, 0.0f, 0.0f)
@@ -839,7 +840,7 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
     avatarSystem.setShowControllers(true)
     avatarSystem.setShowHands(true)
     scene.updateIBLEnvironment("chromatic.env")
-    applyImmersiveEnvironment()
+    syncInitialImmersiveEnvironment()
     if (BuildConfig.DEBUG) {
       createWristDebugPanel()
       if (intent.getBooleanExtra("debugStageNativeHits", false)) {
@@ -851,16 +852,17 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
   /** Samples the actual SDK collision on Quest with the same retained video used for playback. */
   private suspend fun probeStageNativeHits() {
     for (attempt in 0 until 60) {
-      if (playbackStageController.appliedLayout != null) break
+      if (environmentSelectionReady && playbackStageController.appliedLayout != null) break
       delay(100)
     }
+    if (!environmentSelectionReady) return
     val anchor = workbenchRootEntity ?: return
     val originalPose = anchor.tryGetComponent<Transform>()?.transform ?: return
     val originalEnvironment = activeEnvironment
     val originalParams = playbackStageController.parameters
     try {
       for (environment in listOf(ImmersiveEnvironment.MEDIA_ROOM, ImmersiveEnvironment.COCKPIT)) {
-        selectImmersiveEnvironment(environment)
+        applyImmersiveEnvironmentSelection(environment)
         if (activeEnvironment != environment) {
           Log.w("ViriStageNativeHit", "environment=$environment unavailable")
           continue
@@ -911,7 +913,7 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
       }
     } finally {
       if (!stageClosed) {
-        selectImmersiveEnvironment(originalEnvironment)
+        applyImmersiveEnvironmentSelection(originalEnvironment)
         anchor.setComponent(Transform(originalPose))
         playbackStageController.setParameters(originalParams)
       }
@@ -1394,9 +1396,11 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
             rootEntity = gltfxEntity!!,
             onLoaded = onLoaded,
         )
+      } catch (cancelled: CancellationException) {
+        throw cancelled
       } catch (error: Exception) {
         Log.e(TAG, "Unable to load optional environment scene", error)
-        applyImmersiveEnvironment()
+        if (!environmentSceneResolved) finishEnvironmentSceneLoad(cockpitAvailable = false)
       }
     }
   }
@@ -1503,8 +1507,8 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
       } else if (ViriViriApplication.appState.state.value.engagementOpen) {
         dispatchPlaybackCanvas(PlaybackCanvasEvent.OpenPlayback)
       } else immersivePlaybackCanvasHost.applyInitialState()
-      applyImmersiveEnvironment()
       isFirstReadyDone = true
+      syncInitialImmersiveEnvironment()
     }
   }
 
@@ -1956,7 +1960,6 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
           val danmakuButton = rootView.findViewById<Button>(R.id.danmaku_button)
           if (app.supports(PlatformFeature.DANMAKU)) {
             val session = app.playerSession
-            updateDanmakuButton(rootView, session.danmakuVisible.value)
             danmakuButton.setOnClickListener { session.setDanmakuVisible(!session.danmakuVisible.value) }
           } else danmakuButton.visibility = View.GONE
 
@@ -1976,20 +1979,46 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
           forwardButton.setOnClickListener { quickSeek(1) }
 
           controllerView = rootView
-          updateSeekButtonLabels(rootView, ViriViriApplication.appState.state.value.playbackPreferences.seekSeconds)
+          updateTransportLanguage(rootView)
           applyTransportOverlayVisibility(transportOverlayVisible)
 
         },
     )
   }
 
+  private fun updateTransportLanguage(root: View) {
+    listOf(
+        R.id.browse_button to R.string.browse_videos,
+        R.id.play_pause_button to R.string.playback_play_pause,
+        R.id.volume_button to R.string.playback_volume,
+        R.id.quality_button to R.string.playback_quality,
+        R.id.speed_button to R.string.playback_speed,
+        R.id.stage_settings_button to R.string.playback_settings,
+    ).forEach { (id, resource) ->
+      root.findViewById<View>(id).apply {
+        contentDescription = getString(resource)
+        if (id != R.id.stage_settings_button) tooltipText = contentDescription
+      }
+    }
+    root.findViewById<Button>(R.id.stage_settings_button).text = getString(R.string.nav_settings)
+    root.findViewById<Button>(R.id.danmaku_button).text = getString(R.string.danmaku_label)
+    val app = ViriViriApplication.appState
+    updateSeekButtonLabels(root, app.state.value.playbackPreferences.seekSeconds)
+    updateDanmakuButton(root, app.playerSession.danmakuVisible.value)
+  }
+
+  private fun updateGrabBarLanguage(root: View) {
+    root.findViewById<View>(R.id.grab_bar_icon).contentDescription = getString(R.string.grab_bar_desc)
+    root.findViewById<TextView>(R.id.grab_bar_label).text = getString(R.string.grab_bar_hint)
+  }
+
   private fun updateSeekButtonLabels(root: View, seconds: Int) {
     root.findViewById<View>(R.id.back_button).apply {
-      contentDescription = context.getString(R.string.playback_rewind_seconds, seconds)
+      contentDescription = getString(R.string.playback_rewind_seconds, seconds)
       tooltipText = contentDescription
     }
     root.findViewById<View>(R.id.forward_button).apply {
-      contentDescription = context.getString(R.string.playback_forward_seconds, seconds)
+      contentDescription = getString(R.string.playback_forward_seconds, seconds)
       tooltipText = contentDescription
     }
   }
@@ -2213,6 +2242,7 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
           panelSetupWithRootView = { root, _, _ ->
             grabBarThemeView = WeakReference(root)
             applyStageGrabBarTheme(root, ViriViriApplication.uiTheme)
+            updateGrabBarLanguage(root)
           },
           settingsCreator = { grabBarPanelSettings() },
       )
@@ -2407,6 +2437,17 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
     imageViewerHostResumed = false
     ViriViriApplication.appState.imageViewer.pauseHost(this)
     super.onPause()
+  }
+
+  override fun onConfigurationChanged(newConfig: Configuration) {
+    super.onConfigurationChanged(newConfig)
+    val locale = newConfig.locales[0]?.toLanguageTag().orEmpty()
+    if (locale == nativeUiLocale) return
+    nativeUiLocale = locale
+    // These Views keep their inflated text when the XR Activity handles a locale change itself.
+    if (::controllerView.isInitialized) updateTransportLanguage(controllerView)
+    grabBarThemeView?.get()?.let(::updateGrabBarLanguage)
+    if (playbackOptions != null) closePlaybackTool()
   }
 
   override fun onStop() {
@@ -2779,6 +2820,14 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
     appState.closeAccountWorkspace()
     immersiveBrowseSession = ImmersiveBrowseSessionReducer.open(appState.state.value.selected?.identity?.stableKey)
     appState.openOwnProfile()
+    dispatchPlaybackCanvas(PlaybackCanvasEvent.OpenBrowse)
+  }
+
+  internal fun openSettingsCanvas() {
+    val app = ViriViriApplication.appState
+    centerHistoryVisible = false
+    immersiveBrowseSession = ImmersiveBrowseSessionReducer.open(app.state.value.selected?.identity?.stableKey)
+    app.openPlaybackSettings()
     dispatchPlaybackCanvas(PlaybackCanvasEvent.OpenBrowse)
   }
 
@@ -3246,8 +3295,34 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
   }
 
   internal fun selectImmersiveEnvironment(environment: ImmersiveEnvironment) {
+    if (stageClosed || !environment.isAvailable(environmentSceneResolved && immersiveEnvironmentUi.value.cockpitAvailable)) return
+    if (environmentSelectionReady) applyImmersiveEnvironmentSelection(environment)
+    ViriViriApplication.appState.persistImmersiveEnvironment(environment)
+  }
+
+  private fun finishEnvironmentSceneLoad(cockpitAvailable: Boolean) {
+    environmentSceneResolved = true
+    immersiveEnvironmentUi.value = immersiveEnvironmentUi.value.copy(cockpitAvailable = cockpitAvailable)
+    syncInitialImmersiveEnvironment()
+  }
+
+  private fun syncInitialImmersiveEnvironment() {
+    if (stageClosed) return
+    // The authored scene, sky, and runtime stage may become ready in any order.
+    if (!environmentSelectionReady && environmentSceneResolved && skydome != null && isFirstReadyDone) {
+      environmentSelectionReady = true
+      val restored = ViriViriApplication.appState.restoreImmersiveEnvironment(immersiveEnvironmentUi.value.cockpitAvailable)
+      if (restored != activeEnvironment) {
+        applyImmersiveEnvironmentSelection(restored)
+        return
+      }
+    }
+    applyImmersiveEnvironment()
+  }
+
+  private fun applyImmersiveEnvironmentSelection(environment: ImmersiveEnvironment) {
     if (stageClosed || environment == activeEnvironment) return
-    if (environment == ImmersiveEnvironment.COCKPIT && !immersiveEnvironmentUi.value.cockpitAvailable) return
+    if (!environment.isAvailable(immersiveEnvironmentUi.value.cockpitAvailable)) return
     val previous = activeEnvironment
     spatialManipulationSystem.cancel()
     if (previous == ImmersiveEnvironment.COCKPIT) clearCockpitDock()

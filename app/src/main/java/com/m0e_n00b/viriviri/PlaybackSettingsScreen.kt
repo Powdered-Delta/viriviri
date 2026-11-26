@@ -24,13 +24,17 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
@@ -91,6 +95,7 @@ internal fun GuestModeProfileButton(app: ViriViriAppState, account: AccountUiSta
 enum class SettingsPage(@androidx.annotation.StringRes val titleRes: Int) {
   ROOT(R.string.nav_settings),
   APPEARANCE(R.string.settings_appearance),
+  LANGUAGE(R.string.settings_language),
   PLAYBACK(R.string.settings_playback),
   ABOUT(R.string.settings_about),
 }
@@ -100,6 +105,8 @@ internal fun PlaybackSettingsScreen(app: ViriViriAppState, state: ViriViriUiStat
   val page = state.settingsPage ?: return
   val tokens = LocalWorkbenchTheme.current
   val style = tokens.panel
+  val languageSettings = ViriViriApplication.languageSettings
+  val language by languageSettings.language.collectAsState()
   HostBackHandler(enabled = !state.inputUi.visible, onBack = app::closePlaybackSettings)
   WorkbenchPage {
     WorkbenchPageHeader(stringResource(page.titleRes), leading = {
@@ -115,6 +122,9 @@ internal fun PlaybackSettingsScreen(app: ViriViriAppState, state: ViriViriUiStat
             SettingsEntry(Icons.Default.Palette, stringResource(R.string.settings_appearance), stringResource(R.string.settings_appearance_summary)) {
               app.openSettingsPage(SettingsPage.APPEARANCE)
             }
+            SettingsEntry(Icons.Default.Language, stringResource(R.string.settings_language), stringResource(language.labelRes)) {
+              app.openSettingsPage(SettingsPage.LANGUAGE)
+            }
             SettingsEntry(Icons.Default.PlayCircle, stringResource(R.string.settings_playback), stringResource(R.string.settings_playback_summary)) {
               app.openSettingsPage(SettingsPage.PLAYBACK)
             }
@@ -128,6 +138,7 @@ internal fun PlaybackSettingsScreen(app: ViriViriAppState, state: ViriViriUiStat
                 onClick = { ViriViriApplication.playbackLifecycle.exitFromSettings() })
           }
           SettingsPage.APPEARANCE -> AppearanceSettings(app)
+          SettingsPage.LANGUAGE -> LanguageSettings(language, languageSettings::select)
           SettingsPage.PLAYBACK -> PlaybackDefaultsSettings(app, state.playbackPreferences)
           SettingsPage.ABOUT -> AboutSettings()
         }
@@ -156,6 +167,36 @@ private fun SettingsEntry(icon: ImageVector, title: String, detail: String, onCl
 }
 
 @Composable
+private fun LanguageSettings(current: AppLanguage, onSelect: (AppLanguage) -> Unit) {
+  val tokens = LocalWorkbenchTheme.current
+  val style = tokens.panel
+  Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(tokens.pageSpacing)) {
+    AppLanguage.entries.forEach { language ->
+      val selected = current == language
+      Surface(
+          shape = MaterialTheme.shapes.medium,
+          color = if (selected) style.surfaceStrong else style.surface,
+          contentColor = style.text,
+      ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                .selectable(selected, role = Role.RadioButton) { onSelect(language) }
+                .padding(horizontal = tokens.fieldInset),
+            horizontalArrangement = Arrangement.spacedBy(tokens.pageSpacing),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+          RadioButton(
+              selected = selected, onClick = null,
+              colors = RadioButtonDefaults.colors(selectedColor = tokens.highlight, unselectedColor = style.secondaryText),
+          )
+          Text(stringResource(language.labelRes), style = MaterialTheme.typography.subtitle1)
+        }
+      }
+    }
+  }
+}
+
+@Composable
 private fun AppearanceSettings(app: ViriViriAppState) {
   val tokens = LocalWorkbenchTheme.current
   val style = tokens.panel
@@ -175,7 +216,7 @@ private fun AppearanceSettings(app: ViriViriAppState) {
     if (it != library.dark) appearance.setDark(it)
   }
   Row(horizontalArrangement = Arrangement.spacedBy(tokens.pageSpacing)) {
-    Button(onClick = { draft = active.copy(id = "", name = "") }) { Text(stringResource(R.string.settings_new_theme)) }
+    Button(onClick = { draft = active.copy(id = "", name = "", nameRes = null) }) { Text(stringResource(R.string.settings_new_theme)) }
     if (active.id.startsWith("custom-")) {
       TextButton(onClick = { draft = active }) { Text(stringResource(R.string.settings_edit_current_theme), color = tokens.highlight) }
     }
@@ -205,11 +246,15 @@ private fun AppearanceSchemeRow(scheme: AppearanceScheme, selected: Boolean, onC
         horizontalArrangement = Arrangement.spacedBy(tokens.pageSpacing), verticalAlignment = Alignment.CenterVertically) {
       AppearanceSwatch(scheme.colors.background.toComposeColor(), style.border, 26.dp)
       AppearanceSwatch(scheme.colors.main.toComposeColor(), style.border, 26.dp)
-      Text(scheme.name, Modifier.weight(1f), color = style.text)
+      Text(scheme.displayName(), Modifier.weight(1f), color = style.text)
       if (selected) Icon(Icons.Default.Check, contentDescription = stringResource(R.string.settings_current_scheme), tint = tokens.highlight)
     }
   }
 }
+
+@Composable
+private fun AppearanceScheme.displayName(): String =
+    if (nameRes == null) name else stringResource(nameRes)
 
 @Composable
 private fun AppearanceSchemeEditor(
@@ -228,7 +273,7 @@ private fun AppearanceSchemeEditor(
   val nextMain = parseAppearanceColor(main.text)
   val colors = if (nextBackground != null && nextMain != null) AppearanceColors(nextBackground, nextMain) else null
   val normalizedName = name.text.trim()
-  val duplicate = library.schemes(dark).any { it.id != draft.id && it.name.equals(normalizedName, ignoreCase = true) }
+  val duplicate = library.schemes(dark).any { it.id != draft.id && it.displayName().equals(normalizedName, ignoreCase = true) }
   val canSave = normalizedName.isNotEmpty() && !duplicate && colors != null
   fun close() {
     app.inputController.hide()

@@ -11,6 +11,10 @@ interface AppPreferences {
 
   fun savePlaybackPreferences(preferences: PlaybackPreferences) = Unit
 
+  fun loadImmersiveEnvironmentId(): String?
+
+  fun saveImmersiveEnvironmentId(id: String)
+
   fun loadSearchHistory(): List<String>
 
   fun saveSearchHistory(history: List<String>)
@@ -45,6 +49,13 @@ internal class SharedPreferencesAppPreferences(context: Context) : AppPreference
 
   override fun savePlaybackPreferences(preferences: PlaybackPreferences) {
     this.preferences.edit().putString("playback_preferences", preferences.encode()).apply()
+  }
+
+  override fun loadImmersiveEnvironmentId(): String? =
+      preferences.all[KEY_IMMERSIVE_ENVIRONMENT] as? String
+
+  override fun saveImmersiveEnvironmentId(id: String) {
+    preferences.edit().putString(KEY_IMMERSIVE_ENVIRONMENT, id).apply()
   }
 
   override fun loadSearchHistory(): List<String> =
@@ -102,6 +113,7 @@ internal class SharedPreferencesAppPreferences(context: Context) : AppPreference
   private companion object {
     const val PREFERENCES_NAME = "viriviri_app_preferences"
     const val KEY_SEARCH_HISTORY = "search_history"
+    const val KEY_IMMERSIVE_ENVIRONMENT = "immersive_environment"
     const val KEY_PLAYBACK_STAGE_SCALE = "playback_stage_scale"
     const val KEY_PLAYBACK_CURVATURE = "playback_stage_curvature"
 
