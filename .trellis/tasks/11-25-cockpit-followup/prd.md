@@ -103,7 +103,33 @@
 ## Headset feedback on retained zoom and pinch
 
 - The user confirmed that zoom preserves the paused frame, and reported cylinder texture Z drift during zoom, missing stage pointer visuals, and global pinch failure.
-- Retained zoom now updates the compositor shape with the final effective radius or width and height. The video aperture scales independently and the carrier uses the same effective radius for Z compensation.
+- That candidate updated the compositor with final dimensions and scaled the aperture through the panel. Its diagnosis did not distinguish mesh-local, layer-local, and world scale; see the 2026-11-27 investigation below.
 - Stage pointer rendering uses the resolved world-space input pose, ignores noninteractive hits for occlusion, and renders after the video aperture. The native cursor override is applied only for an app-rendered pointer.
 - Ordinary panels keep the SDK event stream and click focus. Accept the hand squeeze bits in the interactive panel masks, use pinch as the stage confirmation edge, and restore the SDK's scoped grab-bar handling.
 - The Windows debug build and 588 JVM tests passed. The APK has a valid ZIP CRC and no longer includes the previous panel event rewriter. APK SHA-256 `F940B2AAF870ED9F5882104DF6DD577EF90BAAA8093DA72054012B21486AF65E`. The new build has not been installed on the headset.
+
+## Cockpit stage text Z regression, previous candidate (2026-11-27)
+
+- User reported stage text Z drift again. The installed Quest 2 APK hash `56D20DACDBA430DA7A4E87AA89E53CD43492F2A838210FBA8E0E02B983A5A128` matched the previous primary-workspace build; this was not a package mismatch. No new APK was installed while investigating.
+- Native SDK 0.13.2 cylinder presentation multiplies the submitted radius by its carrier world scale. The previous double-scale hypothesis treated `PanelSceneObject.setScale` as a world-scale write; the pinned SDK call chain below disproves that equivalence. Existing JVM checks compared layout and carrier poses, which cannot see the native multiplier.
+- The previous candidate updated the layer from the final aperture config and replaced the default SDK aperture mesh on the same video object. It was superseded after the user reported that the aperture still did not resize reliably.
+- Keep the whole write path with `PlaybackStagePanelRenderer`: video and overlays share shape conversion, the video creation and retained resize share config, and the Activity only sees a yes/no retention check and owns decoder output lifetime. Regression tests use the production shape writer and check absolute center Z and the common arc at the fitted edge, including a non-unit starting size.
+- Windows debug verification passed with 610 JVM tests and APK v2 signature verification. The build used `codex/cockpit-scene` at `f30ee9b8` plus uncommitted changes. APK SHA-256 `0DB1B97B3D67F148B500C67E71880751F7B16B384568BA9A2850DE064BDAF9D6`; not installed or visually verified on the headset.
+- Before merging back to `main`, pass COCKPIT-Z in the device acceptance checklist: center and edges stay aligned through flat/curved zoom, the same paused frame survives, and native ray hits still match the aperture. Record the tested APK hash and any remaining failures separately from the Windows build.
+
+## Shared stage resize and portrait clipping (2026-11-27)
+
+- User reproduced both regressions in cockpit and media room: during zoom the fitted video can outgrow its opening or move in depth; curved viewport danmaku no longer drifts, but clips at a 9:16 video's edges. Flat text covers the full viewport.
+- The earlier "double scale" note conflated mesh-local scale with the native object world transform. The pinned SDK's quad layer reads its own layer multiplier, while the cylinder reads world scale and its submitted radius. See the [verified multiplier paths](../../../docs/spatial-coordinates.md#51-等比缩放时的-z-偏移复发2026-11-27). There is no on-device GPU readback that proves which write went stale in the aperture replacement candidate.
+- Keep the original SDK aperture, layer and decoder Surface during uniform zoom. Scale the aperture from its creation geometry; flat video uses the same relative zoom, curved video uses the same effective radius as the ECS axis. Both modes retain full-frame video UVs.
+- Both scenes draw stage danmaku/captions directly on a full-viewport transparent mesh using the shared native cylinder geometry. This removes the text's dependence on the narrow video aperture. Side and helmet outputs, authored anchors and CC placement are unchanged.
+- Cover flat and curved zoom from non-unit creation size, text mesh dimensions for portrait sources and computed center Z in JVM tests. Headset pixel alignment and occlusion are still pending.
+- Windows debug build and 620 JVM tests passed; APK v2 signature verified. The build uses `codex/cockpit-scene` at `89b93180` plus the local stage changes. APK SHA-256 `280E768BC86EBEEFA95B34C8A304DD7110A7FF6D1A70CA43FCAF546DA59D09AB`. Not installed or visually verified on a headset.
+
+## Retained video output and surface-centered text (2026-11-27)
+
+- The subsequent read-only Quest 2 check matched the previous APK hash above. The user reproduced three failures on that build: curved text stayed flat and moved in depth or disappeared, geometry adjustment advanced a paused image, and text did not scale with the stage. No relevant stage log from the reproduction identified the first stale native geometry write.
+- The previous text path coupled `reshape()` with moving the carrier to the cylinder axis. A quad that remained installed then received the radius as a whole-layer Z displacement. That explains how the symptoms can occur, but does not establish why the native mesh stayed flat. Both environments now update one surface-centered color mesh in place, with full-viewport UVs across shape and size changes.
+- The previous shape replacement rebound the Media3 output; retained zoom alone could not prevent that at curvature changes. The current renderer constructs the default SDK aperture and compositor from one final shape over a retained decoder `PanelSurface`. Geometry changes do not rebind Media3. See the [coordinate contract](../../../docs/spatial-coordinates.md#52-当前实现约束2026-11-27) and [device regression checklist](../../../docs/device-acceptance.md#cockpit-z舞台弹幕-z-偏移回归).
+- Windows debug build and all 618 JVM tests passed, including vertex/UV, rotated-parent center/edge, and retained-output retry cases. APK v2 signature verified; SHA-256 `17613CA1C00A6B88C1EBAAA15E3CC8B3C42D857BC84370F309A7EFB74FBC0940` (`89b93180` plus working-tree changes). No install, headset visual acceptance, or merge to `main` for this candidate.
+- On 2026-11-28 the user accepted the reported curved danmaku, stage scaling, and paused-frame fixes. This records user acceptance, not an agent-run headset check.

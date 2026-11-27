@@ -89,26 +89,20 @@ import com.meta.spatial.runtime.ButtonBits
 import com.meta.spatial.runtime.PanelConfigOptions
 import com.meta.spatial.runtime.PanelSceneObject
 import com.meta.spatial.runtime.PanelShapeLayerBlendType
+import com.meta.spatial.runtime.PanelSurface
 import com.meta.spatial.runtime.ReferenceSpace
 import com.meta.spatial.runtime.SceneAudioAsset
-import com.meta.spatial.runtime.SceneCylinderLayer
-import com.meta.spatial.runtime.SceneQuadLayer
 import com.meta.spatial.runtime.SceneObject
 import com.meta.spatial.runtime.SessionState
-import com.meta.spatial.runtime.StereoMode
 import com.meta.spatial.toolkit.ActivityPanelRegistration
 import com.meta.spatial.toolkit.AppSystemActivity
 import com.meta.spatial.toolkit.AvatarBody
 import com.meta.spatial.toolkit.AvatarSystem
-import com.meta.spatial.toolkit.CylinderShapeOptions
 import com.meta.spatial.toolkit.DpDisplayOptions
 import com.meta.spatial.toolkit.GLXFInfo
 import com.meta.spatial.toolkit.Hittable
 import com.meta.spatial.toolkit.IntentPanelRegistration
 import com.meta.spatial.toolkit.LayoutXMLPanelRegistration
-import com.meta.spatial.toolkit.MediaPanelRenderOptions
-import com.meta.spatial.toolkit.MediaPanelSettings
-import com.meta.spatial.toolkit.MediaPanelShapeOptions
 import com.meta.spatial.toolkit.MeshCollision
 import com.meta.spatial.toolkit.Panel
 import com.meta.spatial.toolkit.PanelDimensions
@@ -117,7 +111,6 @@ import com.meta.spatial.toolkit.PanelRegistration
 import com.meta.spatial.toolkit.PanelRenderMode
 import com.meta.spatial.toolkit.PanelSettings
 import com.meta.spatial.toolkit.PanelStyleOptions
-import com.meta.spatial.toolkit.PixelDisplayOptions
 import com.meta.spatial.toolkit.QuadShapeOptions
 import com.meta.spatial.toolkit.Scale
 import com.meta.spatial.toolkit.SceneObjectSystem
@@ -125,7 +118,6 @@ import com.meta.spatial.toolkit.Transform
 import com.meta.spatial.toolkit.TransformParent
 import com.meta.spatial.toolkit.UIPanelRenderOptions
 import com.meta.spatial.toolkit.UIPanelSettings
-import com.meta.spatial.toolkit.UIPanelShapeOptions
 import com.meta.spatial.toolkit.Visible
 import com.meta.spatial.toolkit.createPanelEntity
 import com.meta.spatial.vr.LocomotionSystem
@@ -178,21 +170,18 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
   private val inFrameMode get() = playbackTool == ImmersiveTool.FRAME || playbackTool == ImmersiveTool.FRAME_HIDDEN
   private val playbackMenuOpen get() = playbackTool == ImmersiveTool.TRANSPORT_OPTIONS || playbackTool == ImmersiveTool.CAPTIONS
 
-  private var spatialVideoPanelSceneObject: PanelSceneObject? = null
+  private var productionVideo: RetainedStageVideoOutput<PanelSurface, PlaybackStageVideoPresentation>? = null
+  private var productionVideoOutputAttached = false
   @Volatile private var stageClosed = false
   @Volatile private var engagementHostResumed = false
   private var imageViewerHostResumed by mutableStateOf(false)
   private var imageViewerPanelVisible by mutableStateOf(false)
-  private var productionVideoGeometry: PlaybackStageLayerGeometry? = null
-  private var productionVideoNativeGeometry: PlaybackStageLayerGeometry? = null
-  private var productionVideoGeneration = 0L
-  private var productionVideoRegistered = false
   private val productionFrameQueued = java.util.concurrent.atomic.AtomicBoolean(false)
   private val productionFrame = Runnable {
     productionFrameQueued.set(false)
     if (!stageClosed && videoSurfaceEntity != null) {
       try {
-        if (spatialVideoPanelSceneObject == null) replaceProductionVideo(playbackStageController.layout)
+        if (productionVideo?.presentation == null || !productionVideoOutputAttached) ensureProductionVideo()
         playbackStageController.flush()
       } catch (error: Exception) {
         danmakuOverlayEntity?.setComponent(Visible(false))
@@ -230,11 +219,8 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
   /**
    * Authored local Z of the danmaku layer, cycled at runtime by the debug rail.
    *
-   * The authored value is -0.01 (the danmaku is meant to sit in front of the video), but on device the
-   * layer reads as buried BEHIND the video at that separation, and the 1 cm gap is far too small to
-   * argue with a compositor layer's draw order. Rather than guess the sign and magnitude again, the
-   * debug button steps this through candidates so the value that actually renders on top can be read
-   * off the headset.
+   * Production text sits in front of the video. The debug control can override that separation
+   * to diagnose overlap, but does not change the cylinder axis or its radius compensation.
    */
   private val stageDanmakuBaseLocalZ: Float
     get() = DANMAKU_BASE_LOCAL_Z_CANDIDATES[danmakuBaseLocalZIndex]
@@ -337,20 +323,20 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
   private var hasWorkbenchDataSource = false
   private val stagePanelRenderer by lazy {
     PlaybackStagePanelRenderer(
-        config = { layout, layer ->
-          if (layer.role == PlaybackStageLayer.VIDEO) videoPanelConfig(layout.geometry)
-          else stageOverlayPanelSettings(
-                  layer.content.widthMeters, layer.content.heightMeters, layer.curvature,
-                  isBackdrop = layer.role == PlaybackStageLayer.BACKDROP,
-              ).toPanelConfigOptions()
+        videoZIndex = VIDEO_LAYER_Z_INDEX,
+        backdropConfig = { layer ->
+          stageOverlayPanelSettings(
+              layer.content.widthMeters, layer.content.heightMeters, layer.curvature,
+              isBackdrop = true,
+          ).toPanelConfigOptions()
         },
         prepareStage = { updateGrabBarPose(it.viewport.halfHeight) },
         stageWorldPose = { worldPoseOf(Entity(R.id.spatialized_video_panel)) },
-        updateVideo = ::updateProductionVideo,
+        updateVideo = { checkNotNull(productionVideo).updateGeometry(it) },
     )
   }
   private val playbackStageController by lazy {
-    PlaybackStageController<PanelSceneObject>(
+    PlaybackStageController<SceneObject>(
         MR_SCREEN_WIDTH, MR_SCREEN_HEIGHT,
         resolve = ::resolveStagePanel,
         commit = { layout, panels -> stagePanelRenderer.apply(layout, panels) },
@@ -1063,39 +1049,14 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
 
   private fun scaledStageHeight(): Float = currentPlaybackStageGeometry().viewport.heightMeters
 
-  /** SDK shape uses final physical dimensions; the default native mask belongs to that same panel. */
-  private fun videoShapeOptions(
-      width: Float,
-      height: Float,
-      curvature: PlaybackStageCurvature,
-  ): MediaPanelShapeOptions =
-      when (curvature) {
-        is PlaybackStageCurvature.Cylinder ->
-            CylinderShapeOptions(curvature.radiusMeters, width, height)
-        PlaybackStageCurvature.Flat -> QuadShapeOptions(width, height)
-      }
-
-  /**
-   * Writes the compositor ordering after render options have produced the LayerConfig.
-   * Higher zIndex values sort other compositor layers in front of video. This does not
-   * alter scene-mesh depth, panel curvature, or the carrier radius correction.
-   */
-  private fun applyVideoLayerDepth(config: com.meta.spatial.runtime.PanelConfigOptions) {
-    config.layerConfig?.zIndex = VIDEO_LAYER_Z_INDEX
-    // Video is opaque over its entire aspect-fitted rectangle, even with no danmaku present.
-    // The default SDK builder turns this into the corresponding full-rectangle aperture.
-    config.layerBlendType = PanelShapeLayerBlendType.OPAQUE
-  }
-
   // ---------------------------------------------------------------------------------------------
   // DEBUG-only backdrop-order candidates (task 10-07-workbench-backdrop-layer-order)
   // ---------------------------------------------------------------------------------------------
 
-  /** Which of the three relative layer roles a candidate's zIndex is written for. */
+  /** Compositor roles that participate in the backdrop order probe. */
   private enum class BackdropOrderLayer {
     VIDEO,
     BACKDROP,
-    DANMAKU,
     UI_PANEL,
     IMAGE_VIEWER,
   }
@@ -1143,18 +1104,16 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
       object : PanelSettings {
         override fun toPanelConfigOptions(): PanelConfigOptions =
             this@withLayerOrder.toPanelConfigOptions().apply {
-              if (layer == BackdropOrderLayer.DANMAKU) configureDanmakuLayer(this)
-              else applyBackdropOrderCandidate(this, layer)
+              applyBackdropOrderCandidate(this, layer)
             }
       }
 
   /**
    * Writes the candidate's `LayerConfig.zIndex`. Runs AFTER `toPanelConfigOptions()`, which is what the
-   * SDK's own `rendering.applyTo` populated, so the mutation wins — the same ordering
-   * [applyVideoLayerDepth] relies on.
+   * SDK's own `rendering.applyTo` populated, so the mutation wins.
    *
    * No-op outside candidate 1. `LayerConfig()` defaults `zIndex` to 0, so the ordering used here is
-   * video (1) < backdrop (2) < danmaku (3) < workbench panels (4): every role is written explicitly rather than relying
+   * video (1) < backdrop (2) < workbench panels (4): every role is written explicitly rather than relying
    * on a default that coincides with another role's value.
    */
   private fun applyBackdropOrderCandidate(config: PanelConfigOptions, layer: BackdropOrderLayer) {
@@ -1163,7 +1122,6 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
         when (layer) {
           BackdropOrderLayer.VIDEO -> VIDEO_LAYER_Z_INDEX
           BackdropOrderLayer.BACKDROP -> BACKDROP_LAYER_Z_INDEX
-          BackdropOrderLayer.DANMAKU -> DANMAKU_LAYER_Z_INDEX
           BackdropOrderLayer.UI_PANEL -> UI_PANEL_LAYER_Z_INDEX
           BackdropOrderLayer.IMAGE_VIEWER -> UI_PANEL_LAYER_Z_INDEX + 1
         }
@@ -1271,31 +1229,9 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
         }
       }
 
-  /**
-   * The video panel's real layer config, without touching the panel: built from the same settings the
-   * creation / reshape path uses, so the log reports the value that path writes.
-   */
-  private fun videoLayerProbeConfig(): PanelConfigOptions = videoPanelConfig(currentPlaybackStageGeometry())
-
-  /** Creation, reshape and diagnostics must use the identical layer/aperture configuration. */
-  private fun videoPanelConfig(geometry: PlaybackStageGeometry): PanelConfigOptions {
-    val content = geometry.videoShape
-    return MediaPanelSettings(
-              shape = videoShapeOptions(content.widthMeters, content.heightMeters, geometry.curvature),
-              display =
-                  PixelDisplayOptions(
-                      width = IMMERSIVE_VIDEO_OUTPUT_WIDTH,
-                      height = IMMERSIVE_VIDEO_OUTPUT_HEIGHT,
-                  ),
-              rendering = MediaPanelRenderOptions(stereoMode = StereoMode.None, zIndex = VIDEO_LAYER_Z_INDEX),
-              input = PanelInputOptions(0),
-          )
-        .toPanelConfigOptions()
-        .apply {
-          applyVideoLayerDepth(this)
-
-        }
-  }
+  /** Creation config at the current layout, not a readback of a retained native layer. */
+  private fun videoLayerProbeConfig(): PanelConfigOptions =
+      stageVideoPanelConfig(playbackStageController.layout.videoLayer, VIDEO_LAYER_Z_INDEX)
 
   /** An overlay config from the same factory used by the stage batch renderer. */
   private fun overlayProbeConfig(isBackdrop: Boolean): PanelConfigOptions {
@@ -1348,21 +1284,6 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
     Log.i(STAGE_TAP_TAG, "stageTapOcclusionGuard=$stagePrimaryActionOcclusionGuardEnabled")
     syncStageTapGuardUi()
   }
-
-  /**
-   * Overlay layer shape for the danmaku/backdrop panels. Dimensions and curvature are the same as
-   * full stage viewport, independent of the video source aspect ratio.
-   */
-  private fun overlayShapeOptions(
-      width: Float,
-      height: Float,
-      curvature: PlaybackStageCurvature,
-  ): UIPanelShapeOptions =
-      when (curvature) {
-        is PlaybackStageCurvature.Cylinder ->
-            CylinderShapeOptions(curvature.radiusMeters, width, height)
-        PlaybackStageCurvature.Flat -> QuadShapeOptions(width, height)
-      }
 
   /**
    * Records the current content half-height; bar/stage anchor geometry derives from it via
@@ -1553,7 +1474,7 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
             listOf(
                 Transform(Pose(Vector3(0f, 0f, videoSurfaceBaseLocalZ))),
                 TransformParent(stageRoot),
-                // SDK raycasts use the video aperture on this carrier. Its scale and
+                // SDK raycasts use the video aperture on this carrier. Its dimensions and
                 // curvature-axis pose are submitted by the same batch as the video layer.
                 Hittable(MeshCollision.LineTest),
             )
@@ -1570,7 +1491,7 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
       canvasHandler.post { createVideoPanel() }
       return
     }
-    runCatching { replaceProductionVideo(playbackStageController.layout) }.onFailure {
+    runCatching { ensureProductionVideo() }.onFailure {
       Log.e("ViriViriStage", "initial video creation failed; main frame will retry", it)
       requestProductionStageFrame()
     }
@@ -1590,94 +1511,62 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
     requestStageGeometry()
   }
 
-  private fun updateProductionVideo(layout: PlaybackStageLayout): PanelSceneObject {
-    val geometry = layout.layers.first { it.role == PlaybackStageLayer.VIDEO }
-    val panel = spatialVideoPanelSceneObject
-    if (panel != null && productionVideoGeometry == geometry) return panel
-    val scale = productionVideoNativeGeometry?.uniformScaleTo(geometry)
-    if (panel != null && scale != null && resizeVideoLayer(panel, layout.geometry, scale)) {
-      productionVideoGeometry = geometry
-      return panel
-    }
-    return replaceProductionVideo(layout)
-  }
-
-  private fun resizeVideoLayer(panel: PanelSceneObject, geometry: PlaybackStageGeometry, scale: Float): Boolean {
-    val layer = panel.layer ?: return false
-    val config = videoPanelConfig(geometry)
-    val width = geometry.videoShape.widthMeters
-    val height = geometry.videoShape.heightMeters
-    val radius = geometry.curvature.radiusOrNull()
-    when (layer) {
-      is SceneCylinderLayer -> {
-        if (radius == null) return false
-        layer.updateLayer(radius, width / radius, width / height,
-            config.pivotOffsetWidth, config.pivotOffsetHeight, config.stereoMode.ordinal)
-      }
-      is SceneQuadLayer -> {
-        if (radius != null) return false
-        layer.updateLayer(width, height, config.pivotOffsetWidth, config.pivotOffsetHeight, config.stereoMode.ordinal)
-      }
-      else -> return false
-    }
-    // Scale the aperture mesh relative to its original geometry. Its live compositor layer already
-    // has its absolute size and radius, so it keeps unit scale and shares the same ECS axis pose.
-    panel.setScale(Vector3(scale, scale, scale))
-    layer.setScale(Vector3(1f, 1f, 1f))
-    if (BuildConfig.DEBUG) {
-      Log.d("ViriViriStage", "retained video size=${width}x$height radius=$radius surface=${System.identityHashCode(panel.surface)}")
-    }
-    return true
-  }
-
-  /** Detach old media output before destroying its SDK Surface. Do not reshape video. */
-  private fun replaceProductionVideo(layout: PlaybackStageLayout): PanelSceneObject {
+  private fun ensureProductionVideo() {
     check(Looper.myLooper() == Looper.getMainLooper())
     check(!stageClosed)
-    val geometry = layout.layers.first { it.role == PlaybackStageLayer.VIDEO }
     val entity = ensureVideoSurfaceEntity(Entity(R.id.spatialized_video_panel))
-    val old = spatialVideoPanelSceneObject
-    if (old != null && productionVideoGeometry == geometry) return old
-    val replacementStartedAt = android.os.SystemClock.elapsedRealtimeNanos()
-    productionVideoGeometry = null
-    val objects = systemManager.findSystem<SceneObjectSystem>()
-    disposeProductionVideo()
-    entity.setComponent(Transform(geometry.localPose()))
-    val next = PanelSceneObject(scene, entity, videoPanelConfig(layout.geometry))
-    // Own the candidate before registration/bind can fail; retry cleans it up before replacing.
-    spatialVideoPanelSceneObject = next
-    objects.addSceneObject(entity, CompletableFuture.completedFuture<SceneObject>(next))
-    productionVideoRegistered = true
-    applyVideoBrightness(next)
-    check(next.surface.isValid) { "Invalid production video Surface" }
-    attachImmersiveOutput(next)
-    productionVideoGeometry = geometry
-    productionVideoNativeGeometry = geometry
-    productionVideoGeneration++
-    Log.i("ViriViriStage", "video created generation=$productionVideoGeneration " +
-        "size=${geometry.content.widthMeters}x${geometry.content.heightMeters} " +
-        "radius=${geometry.curvature.radiusOrNull()} carrierZ=${geometry.localPose().t.z} " +
-        "surface=${System.identityHashCode(next.surface)} " +
-        "replaceMs=${(android.os.SystemClock.elapsedRealtimeNanos() - replacementStartedAt) / 1_000_000.0}")
-    return next
-  }
-
-  /** Failed candidates are owned too, including those not yet registered with the scene system. */
-  private fun disposeProductionVideo() {
-    val old = spatialVideoPanelSceneObject ?: return
-    ViriViriApplication.appState.playerSession.detachSurface(old.surface)
-    if (productionVideoRegistered) {
-      systemManager.findSystem<SceneObjectSystem>().removeSceneObject(checkNotNull(videoSurfaceEntity))
-      productionVideoRegistered = false
+    val geometry = playbackStageController.layout.videoLayer
+    val video = productionVideo ?: run {
+      val output = stagePanelRenderer.createVideoOutput(scene, geometry)
+      if (output.surface?.isValid != true) {
+        output.destroy()
+        error("Invalid production video Surface")
+      }
+      val objects = systemManager.findSystem<SceneObjectSystem>()
+      RetainedStageVideoOutput(
+          output = output,
+          createPresentation = { retained, next ->
+            val presentation = stagePanelRenderer.createVideoPresentation(scene, entity, retained, next)
+            try {
+              applyVideoBrightness(presentation)
+              objects.addSceneObject(entity, CompletableFuture.completedFuture(presentation.sceneObject))
+            } catch (error: Exception) {
+              objects.removeSceneObject(entity)
+              presentation.destroy()
+              throw error
+            }
+            if (BuildConfig.DEBUG) {
+              Log.i("ViriViriStage", "video shape=${presentation.shape.layer?.javaClass?.simpleName} " +
+                  "size=${next.content.widthMeters}x${next.content.heightMeters} " +
+                  "radius=${next.curvature.radiusOrNull()} carrierZ=${next.localPose().t.z} " +
+                  "mesh=${presentation.sceneObject.mesh?.handle} surface=${System.identityHashCode(retained.surface)}")
+            }
+            presentation
+          },
+          destroyPresentation = {
+            objects.removeSceneObject(entity)
+            it.destroy()
+          },
+      ).also { productionVideo = it }
     }
-    old.destroy()
-    spatialVideoPanelSceneObject = null
-    productionVideoGeometry = null
-    productionVideoNativeGeometry = null
+    video.updateGeometry(geometry)
+    // Only Activity lifecycle/handoff can bind an output, never an ordinary geometry commit.
+    if (!productionVideoOutputAttached) {
+      val surface = checkNotNull(video.output.surface)
+      attachImmersiveOutput(surface)
+      productionVideoOutputAttached = true
+      Log.i("ViriViriStage", "video output attached surface=${System.identityHashCode(surface)}")
+    }
   }
 
-  private fun configureDanmakuLayer(config: PanelConfigOptions) {
-    configureStageDanmakuPanel(config, DANMAKU_LAYER_Z_INDEX)
+  /** The decoder must no longer reference the Surface before the SDK releases it. */
+  private fun disposeProductionVideo() {
+    val video = productionVideo ?: return
+    video.output.surface?.let(ViriViriApplication.appState.playerSession::detachSurface)
+    video.clearPresentation()
+    video.output.destroy()
+    productionVideo = null
+    productionVideoOutputAttached = false
   }
 
   // Movies Controller panel
@@ -1852,15 +1741,15 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
   }
 
   private suspend fun captureImmersiveFrame(): android.graphics.Bitmap {
-    val panel = spatialVideoPanelSceneObject ?: throw java.io.IOException(getString(R.string.frame_picture_unready))
+    val surface = productionVideo?.output?.surface ?: throw java.io.IOException(getString(R.string.frame_picture_unready))
     val geometry = playbackStageController.appliedLayout?.geometry ?: throw java.io.IOException(getString(R.string.frame_dimensions_unready))
     val size = player.videoSize
     if (size.width <= 0 || size.height <= 0) throw java.io.IOException(getString(R.string.frame_picture_unready))
     val frame = ViriViriApplication.appState.playerSession.renderedFrame.value
     val width = (size.width * size.pixelWidthHeightRatio).toInt().coerceAtLeast(1)
-    val bitmap = copyImmersiveVideoFrame(panel.surface, canvasHandler, width, size.height)
+    val bitmap = copyImmersiveVideoFrame(surface, canvasHandler, width, size.height)
     try {
-      if (panel !== spatialVideoPanelSceneObject || frame !== ViriViriApplication.appState.playerSession.renderedFrame.value) {
+      if (surface !== productionVideo?.output?.surface || frame !== ViriViriApplication.appState.playerSession.renderedFrame.value) {
         throw java.io.IOException(getString(R.string.frame_picture_retry))
       }
       if (frameDanmaku || frameSubtitles) overlayCapture?.invoke()?.let { layer ->
@@ -2176,6 +2065,7 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
               setThemedContent {
                 val app = ViriViriApplication.appState
                 val ui by app.state.collectAsState()
+                val environment by immersiveEnvironmentUi.collectAsState()
                 val danmakuVisible by app.playerSession.danmakuVisible.collectAsState()
                 val layer = rememberGraphicsLayer()
                 DisposableEffect(layer) {
@@ -2183,11 +2073,7 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
                   overlayCapture = reader
                   onDispose { if (overlayCapture === reader) overlayCapture = null }
                 }
-                val environment by immersiveEnvironmentUi.collectAsState()
-                val meshBrightness = if (environment.environment == ImmersiveEnvironment.COCKPIT) {
-                  environment.videoBrightness
-                } else 1f
-                BoxWithConstraints(Modifier.fillMaxSize().immersiveMeshBrightness(meshBrightness)) {
+                BoxWithConstraints(Modifier.fillMaxSize().immersiveMeshBrightness(environment.videoBrightness)) {
                   val panelHeight = maxHeight
                   val panelWidth = maxWidth
                   Box(Modifier.fillMaxSize().drawWithContent {
@@ -2274,14 +2160,18 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
       curvature: PlaybackStageCurvature,
       isBackdrop: Boolean = false,
   ): PanelSettings {
-    return UIPanelSettings(
-          shape = overlayShapeOptions(width, height, curvature),
-          display = DpDisplayOptions(width = 1280f, height = 720f, dpi = 160),
-          rendering = if (isBackdrop) uiPanelRenderOptions(isBackdrop = true)
-              else stageDanmakuRenderOptions(isCockpit),
-          input = PanelInputOptions(0),
-          style = PanelStyleOptions(themeResourceId = R.style.PanelAppThemeTransparent),
-      ).withLayerOrder(if (isBackdrop) BackdropOrderLayer.BACKDROP else BackdropOrderLayer.DANMAKU)
+    val settings = UIPanelSettings(
+        shape = PlaybackStagePanelShapeOptions(width, height, curvature),
+        display = DpDisplayOptions(width = 1280f, height = 720f, dpi = 160),
+        rendering = if (isBackdrop) uiPanelRenderOptions(isBackdrop = true) else stageDanmakuRenderOptions(),
+        input = PanelInputOptions(0),
+        style = PanelStyleOptions(themeResourceId = R.style.PanelAppThemeTransparent),
+    )
+    return if (isBackdrop) settings.withLayerOrder(BackdropOrderLayer.BACKDROP)
+    else object : PanelSettings {
+      override fun toPanelConfigOptions(): PanelConfigOptions =
+          settings.toPanelConfigOptions().also(::configureStageDanmakuPanel)
+    }
   }
 
   private fun createStageBackdropPanel() {
@@ -2312,7 +2202,7 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
                 R.id.danmaku_overlay_panel,
                 Transform(Pose(Vector3(0f, 0f, stageDanmakuBaseLocalZ))),
                 TransformParent(Entity(R.id.spatialized_video_panel)),
-                Visible(false), // First shown by the geometry owner after B is applied.
+                Visible(false), // First shown after the full viewport mesh is ready.
             )
             // The overlay must render but never block the stage's controller/hand raycasts.
             .also { it.setComponent(Panel(R.id.danmaku_overlay_panel, MeshCollision.NoCollision)) }
@@ -2321,15 +2211,16 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
 
   private fun traceStageInputTargets() {
     val stageEntity = Entity(R.id.spatialized_video_panel)
-    val currentStageObject =
-        systemManager.findSystem<SceneObjectSystem>().getSceneObject(stageEntity)?.getNow(null)
+    val currentVideoObject = videoSurfaceEntity?.let {
+      systemManager.findSystem<SceneObjectSystem>().getSceneObject(it)?.getNow(null)
+    }
     Log.d(
         WORKBENCH_TRACE_TAG,
         "stageInputTargets videoPanel=${stageEntity.tryGetComponent<Panel>()?.hittable} " +
             "videoHittable=${stageEntity.tryGetComponent<Hittable>()?.hittable} " +
             "danmakuPanel=${Entity(R.id.danmaku_overlay_panel).tryGetComponent<Panel>()?.hittable} " +
             "backdropPanel=${Entity(R.id.stage_backdrop_panel).tryGetComponent<Panel>()?.hittable} " +
-            "listenerObjectCurrent=${currentStageObject === spatialVideoPanelSceneObject}",
+            "videoObjectCurrent=${currentVideoObject != null && currentVideoObject === productionVideo?.presentation?.sceneObject}",
     )
   }
 
@@ -2427,7 +2318,7 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
     engagementHostResumed = !stageClosed
     imageViewerHostResumed = !stageClosed
     if (stageClosed) return
-    if (productionVideoGeometry != null) spatialVideoPanelSceneObject?.let(::attachImmersiveOutput)
+    if (productionVideoOutputAttached) productionVideo?.output?.surface?.let(::attachImmersiveOutput)
     else requestProductionStageFrame()
 
     if (::immersivePlaybackCanvasHost.isInitialized) {
@@ -2501,7 +2392,6 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
     toolsEntity?.destroy()
     toolsEntity = null
     playbackStageController.close()
-    productionVideoGeometry = null
     runCatching {
       disposeProductionVideo()
       videoSurfaceEntity?.destroy()
@@ -2530,13 +2420,13 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
     ViriViriApplication.playbackLifecycle.destroyed(this)
   }
 
-  private fun attachImmersiveOutput(panel: PanelSceneObject) {
+  private fun attachImmersiveOutput(surface: Surface) {
     if (stageClosed) return
     if (shouldReattachImmersiveOutput) {
-      immersiveMediaStageHost.attachOutputAfterHandoff(panel.surface)
+      immersiveMediaStageHost.attachOutputAfterHandoff(surface)
       shouldReattachImmersiveOutput = false
     } else {
-      immersiveMediaStageHost.attachOutput(panel.surface)
+      immersiveMediaStageHost.attachOutput(surface)
     }
     reportImmersiveStageClock()
   }
@@ -3190,12 +3080,11 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
   private fun currentPlaybackStageGeometry(): PlaybackStageGeometry = playbackStageController.layout.geometry
 
   /** Only panel identity resolution lives in the host; the controller owns readiness and replay. */
-  private fun resolveStagePanel(role: PlaybackStageLayer): PanelSceneObject? {
-    if (role == PlaybackStageLayer.VIDEO) return spatialVideoPanelSceneObject
+  private fun resolveStagePanel(role: PlaybackStageLayer): SceneObject? {
     val entity = when (role) {
       PlaybackStageLayer.BACKDROP -> stageBackdropEntity
       PlaybackStageLayer.DANMAKU -> danmakuOverlayEntity
-      PlaybackStageLayer.VIDEO -> videoSurfaceEntity
+      PlaybackStageLayer.VIDEO -> return productionVideo?.presentation?.sceneObject
     } ?: return null
     return systemManager.findSystem<SceneObjectSystem>().getSceneObject(entity)?.getNow(null) as? PanelSceneObject
   }
@@ -3391,12 +3280,12 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
     val brightness = level.coerceIn(MIN_IMMERSIVE_VIDEO_BRIGHTNESS, 1f)
     if (brightness == state.videoBrightness) return
     immersiveEnvironmentUi.value = state.copy(videoBrightness = brightness)
-    spatialVideoPanelSceneObject?.let(::applyVideoBrightness)
+    productionVideo?.presentation?.let(::applyVideoBrightness)
   }
 
-  private fun applyVideoBrightness(panel: PanelSceneObject) {
+  private fun applyVideoBrightness(presentation: PlaybackStageVideoPresentation) {
     val brightness = immersiveEnvironmentUi.value.videoBrightness
-    panel.layer?.setColorScaleBias(Vector4(brightness, brightness, brightness, 1f), Vector4(0f))
+    presentation.shape.layer?.setColorScaleBias(Vector4(brightness, brightness, brightness, 1f), Vector4(0f))
   }
 
   internal fun toggleImmersiveLights() {
@@ -3465,7 +3354,7 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
       } },
       settingsCreator = {
         val settings = UIPanelSettings(
-            shape = overlayShapeOptions(width, height, curvature),
+            shape = PlaybackStagePanelShapeOptions(width, height, curvature),
             display = DpDisplayOptions(width = dpWidth, height = dpHeight, dpi = 512),
             rendering = if (worldDepth) UIPanelRenderOptions(PanelRenderMode.Mesh()) else uiPanelRenderOptions(),
             input = if (interactive) PanelInputOptions() else PanelInputOptions(0),
@@ -3718,12 +3607,10 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
     /**
      * `LayerConfig.zIndex` used by the ZINDEX candidate. `LayerConfig()` defaults the field to 0, so the
      * ordering is written explicitly for every role instead of letting two roles share that default:
-     * video [VIDEO_LAYER_Z_INDEX] (1) < backdrop [BACKDROP_LAYER_Z_INDEX] < danmaku < other UI panels
+     * video [VIDEO_LAYER_Z_INDEX] (1) < backdrop [BACKDROP_LAYER_Z_INDEX] < workbench UI panels
      * [UI_PANEL_LAYER_Z_INDEX].
      */
     const val BACKDROP_LAYER_Z_INDEX: Int = 2
-
-    const val DANMAKU_LAYER_Z_INDEX: Int = 3
 
     const val UI_PANEL_LAYER_Z_INDEX: Int = 4
 

@@ -111,7 +111,13 @@ class PlaybackStageControllerTest {
       host.controller.setParameters(PlaybackStageParameters(1.7f, null, curvature))
       for (layer in host.controller.layout.layers) {
         val expected = stage * Vector3(0f, 0f, layer.baseLocalZ)
-        val actual = layer.worldPose(stage) * Vector3(0f, 0f, layer.curvature.radiusOrNull() ?: 0f)
+        val radius = layer.curvature.radiusOrNull()
+        val center = if (layer.role == PlaybackStageLayer.DANMAKU) {
+          val points = stageDanmakuGeometry(layer.content.widthMeters, layer.content.heightMeters, radius).positions
+          val topMiddle = (points.size / 6 - 1) * 3
+          Vector3(points[topMiddle], 0f, points[topMiddle + 2])
+        } else Vector3(0f, 0f, radius ?: 0f)
+        val actual = layer.worldPose(stage) * center
         assertEquals(expected.x, actual.x, 0.0001f)
         assertEquals(expected.y, actual.y, 0.0001f)
         assertEquals(expected.z, actual.z, 0.0001f)
@@ -149,7 +155,8 @@ class PlaybackStageControllerTest {
           val authoredZ = if (layer.role == PlaybackStageLayer.DANMAKU) -0.2f else layer.role.baseLocalZ
           assertEquals(geometry.curvature, layer.curvature)
           assertEquals(authoredZ * scale, layer.baseLocalZ, 0.0001f)
-          assertEquals((authoredZ - radius) * scale, layer.localPose().t.z, 0.0001f)
+          val originZ = if (layer.role == PlaybackStageLayer.DANMAKU) authoredZ else authoredZ - radius
+          assertEquals(originZ * scale, layer.localPose().t.z, 0.0001f)
         }
         assertEquals(0f, geometry.videoTextureCrop.left, 0f)
         assertEquals(1f, geometry.videoTextureCrop.right, 0f)
@@ -194,11 +201,16 @@ class PlaybackStageControllerTest {
             (layer.role.baseLocalZ + radius * (kotlin.math.cos(angle) - 1f)) * scale,
         )
         val effectiveRadius = layer.curvature.radiusOrNull()!!
-        val actual = layer.worldPose(stage) * Vector3(
+        val edge = if (layer.role == PlaybackStageLayer.DANMAKU) {
+          val points = stageDanmakuGeometry(layer.content.widthMeters, layer.content.heightMeters, effectiveRadius).positions
+          val topRight = points.size - 6
+          Vector3(points[topRight], points[topRight + 1], points[topRight + 2])
+        } else Vector3(
             effectiveRadius * kotlin.math.sin(layer.content.halfWidth / effectiveRadius),
             layer.content.halfHeight,
             effectiveRadius * kotlin.math.cos(layer.content.halfWidth / effectiveRadius),
         )
+        val actual = layer.worldPose(stage) * edge
         assertEquals(expected.x, actual.x, 0.0001f)
         assertEquals(expected.y, actual.y, 0.0001f)
         assertEquals(expected.z, actual.z, 0.0001f)

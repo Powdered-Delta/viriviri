@@ -20,23 +20,13 @@ internal data class PlaybackStageLayerGeometry(
     /** Surface separation after stage scaling; curvature already contains the effective radius. */
     val baseLocalZ: Float,
 ) {
+  // Text vertices are surface-centered. The SDK's video and backdrop meshes use the cylinder axis.
+  // Moving a retained text carrier by -radius would send a flat or not-yet-uploaded mesh behind the eye.
   fun localPose(): Pose =
-      Pose(Vector3(0f, 0f, curvature.entityLocalZForSurface(baseLocalZ)))
+      Pose(Vector3(0f, 0f, if (role == PlaybackStageLayer.DANMAKU) baseLocalZ
+          else curvature.entityLocalZForSurface(baseLocalZ)))
 
   fun worldPose(stageWorld: Pose): Pose = stageWorld * localPose()
-
-  /** Scale from the original native video geometry, including the cylinder radius. */
-  fun uniformScaleTo(next: PlaybackStageLayerGeometry): Float? {
-    val scale = next.content.widthMeters / content.widthMeters
-    if (!scale.isFinite() || scale <= 0f) return null
-    fun matches(base: Float, value: Float): Boolean =
-        kotlin.math.abs(value - base * scale) <= 0.00001f
-    if (!matches(content.heightMeters, next.content.heightMeters)) return null
-    val radius = curvature.radiusOrNull()
-    val nextRadius = next.curvature.radiusOrNull()
-    if (radius == null || nextRadius == null) return scale.takeIf { radius == nextRadius }
-    return scale.takeIf { matches(radius, nextRadius) }
-  }
 }
 
 internal data class PlaybackStageLayout(
@@ -44,8 +34,11 @@ internal data class PlaybackStageLayout(
     val danmakuBaseLocalZ: Float,
     val scale: Float,
 ) {
+  val videoLayer = PlaybackStageLayerGeometry(
+      PlaybackStageLayer.VIDEO, geometry.videoShape, geometry.curvature, PlaybackStageLayer.VIDEO.baseLocalZ * scale,
+  )
   val layers: List<PlaybackStageLayerGeometry> = listOf(
-      PlaybackStageLayerGeometry(PlaybackStageLayer.VIDEO, geometry.videoShape, geometry.curvature, PlaybackStageLayer.VIDEO.baseLocalZ * scale),
+      videoLayer,
       PlaybackStageLayerGeometry(PlaybackStageLayer.BACKDROP, geometry.backdropContent, geometry.curvature, PlaybackStageLayer.BACKDROP.baseLocalZ * scale),
       PlaybackStageLayerGeometry(PlaybackStageLayer.DANMAKU, geometry.danmakuContent, geometry.curvature, danmakuBaseLocalZ * scale),
   )
@@ -128,8 +121,8 @@ internal class PlaybackStageController<T : Any>(
     appliedLayout = null // A failed/partial update must not remain an input target.
     if (commit(pendingLayout, panels) && !closed) {
       appliedRevision = pendingRevision
-      // The video may have been replaced as part of this exact successful transaction.
-      // Acknowledge its new identity so the next frame doesn't reshape retained UI again.
+      // The video presentation can change during this transaction without replacing the decoder
+      // output. Acknowledge its new object so the next frame doesn't replay the UI unnecessarily.
       appliedPanels = panels.mapValues { (role, panel) -> resolve(role) ?: panel }
       appliedLayout = pendingLayout
     }

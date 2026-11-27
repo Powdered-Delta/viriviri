@@ -20,10 +20,11 @@ current cockpit shape and compositor policies with the visual checks below.
 
 Raw control/persistence curvature stays in PlaybackStageParameters. The controller
 bakes scale once into width, height, effective radius and surface separations.
-Effective radius = raw radius * scale; carrier local Z =
-(baseLocalZ - raw radius) * scale (flat: baseLocalZ * scale).
-PlaybackStageLayerGeometry.baseLocalZ is the already-scaled surface separation.
-Native panel scale stays one. Never pass effective radii through fromRadius:
+Effective radius = raw radius * scale. `PlaybackStageLayerGeometry.baseLocalZ`
+is the already-scaled surface separation. SDK axis-origin video/backdrop
+carriers use that base minus effective radius when curved. Surface-origin text
+and all flat layers use the scaled base directly.
+The stage parent chain and video footprint stay at unit scale. Never pass effective radii through fromRadius:
 raw 7.9 at scale 2 renders radius 15.8 without becoming flat, and raw 1.5 at
 scale 0.7 renders radius 1.05 without a minimum clamp. World parent translation
 is not scaled. Preserve the accepted full-frame texture mapping. Headset aperture
@@ -57,27 +58,31 @@ PlaybackStagePanelRenderer.apply(layout, panels): Boolean
 - Commit the newest complete layout, coalescing intermediate inputs. A replaced
   panel identity requires replay even if inputs did not change. False commit stays
   pending. Close prevents further resolution/commit and drops retained identities.
-- Renderer owns all live shape, scale, UV and carrier-pose mutations. Registration
+- Renderer owns all live shape, UV and carrier-pose mutations. Registration
   factories use controller geometry but do not acknowledge application.
+- Video, backdrop and shared danmaku/caption output consume final per-layer
+  geometry from `PlaybackStageLayout`. `PlaybackStagePanelShapeOptions` maps
+  SDK configuration; text uses the same final width/height/radius in its vertex writer.
+  Only the renderer creates the video shape and sets its axis pose; the host
+  owns the decoder output and attachment.
 - The SDK video aperture and layer share the final `videoContent` shape and
   sample the full frame (`videoTextureCrop` is `Crop.NONE`). The renderer does
-  not crop the live video output; it clears crop on retained UI panels after
-  reshape. Danmaku and backdrop use the full viewport. A fixed 1920x1080 pixel
+  not crop the live video output; it clears crop on the retained backdrop after
+  reshape. Danmaku vertices map the full viewport to UV [0,1]. A fixed 1920x1080 pixel
   budget does not prove FIT bars in a direct decoder Surface. Do not derive a
   UV crop from source/output aspect or divide physical dimensions by UV.
-- Local child poses use identity rotation and scaled base minus effective
-  radius Z for SDK axis-origin cylinders, including cockpit text. Flat layers
-  use scaled base. Update stage/bar spacing before committing the local poses,
-  and let the ECS `TransformParent` chain propagate them. Do not also call
-  native SceneObject position/rotation APIs for the same carrier.
-- Preserve the player and UI Panel/Surface/Display. For video, compare width, height and effective
-  radius against its original native dimensions. Scale the aperture mesh with that ratio, update the
-  retained compositor layer's absolute shape with its typed `updateLayer` method, and restore unit
-  compositor scale. Use the resulting effective radius for the camera-facing surface position and
-  the ECS axis offset, with no Surface replacement. A nonuniform change or an
-  unsupported retained layer replaces the video panel through identity-safe
-  detach-before-destroy and final-parameter creation. Stage pose and visibility
-  remain ECS-owned. Both scenes use `MeshCollision.LineTest` on the video
+- Local child rotations are identity. For text, local vertex Z is
+  `r * (cos(arcX / r) - 1)`, and the ECS carrier stays at its scaled base.
+  Applying the SDK's axis offset to a stale quad or the surface-centered
+  text mesh moves the entire overlay by the radius. Update stage/bar spacing
+  before writing poses; ECS `TransformParent` propagates them. Do not write
+  native position/rotation as another source of truth.
+- Preserve the player, decoder `PanelSurface` and UI Panel/Surface/Display.
+  For any changed video geometry, one new SDK `PanelShape` builds both the aperture
+  and compositor on a fresh presentation using the same decoder output. Never use
+  `reshape()`, geometry-driven player rebinding, local multiplier or world
+  scale/footprint to resize the video. Identical video geometry is a no-op.
+  Stage pose and visibility remain ECS-owned. Both scenes use `MeshCollision.LineTest` on the video
   carrier for the native cursor. Stage actions use the full stage viewport
   through `AnalogMediaStageTuningSystem`, which yields to eligible foreground targets.
   Render-policy/debug depth/reset changes must go through submit/invalidate.
@@ -91,6 +96,9 @@ PlaybackStagePanelRenderer.apply(layout, panels): Boolean
 | Parent/components unavailable | Renderer returns false; revision stays pending |
 | Panel replaced | Replay whole current group |
 | Curvature changes, aspect unchanged | New layout still commits |
+| Curved zoom or aspect change | One final `PanelShape` for aperture/layer; the same decoder Surface remains bound |
+| Resize returns to creation geometry | Same decoder Surface, no accumulated scale or Z correction; text retains the same mesh |
+| 9:16 curved source | Screen danmaku draws across the full 16:9 viewport, including outside the fitted video |
 | Native commit throws | Do not acknowledge revision; propagate failure |
 | Activity destroyed | Close controller before SDK teardown |
 
@@ -109,8 +117,12 @@ replacement, failed commit retry, curve-only changes, debug changes, disposal an
 actual SDK pose composition under rotated parents. Geometry tests cover aspect,
 pixel ratio, complete-frame sampling and full-stage danmaku. Run Windows debug verification.
 `PlaybackStageOverlayGeometryTest` replays a portrait source through flat,
-multiple effective radii and scale changes. JVM tests do not verify headset
-pixels. Native short-ray and cursor feedback were confirmed in a headset
+multiple effective radii and scale changes. Exercise the text vertex/UV writer
+and the video presentation owner from non-unit creation sizes, validating width,
+height, output identity and absolute center Z, not just the carrier-pose delta.
+For SDK upgrades, re-check native layer scaling and mesh collision after replacement.
+See the [current coordinate contract](../../../docs/spatial-coordinates.md#52-当前实现约束2026-11-27).
+JVM tests do not verify headset pixels. Native short-ray and cursor feedback were confirmed in a headset
 check; the full set of distance, scale, curvature and text-clipping cases
 still needs visual coverage. See the [ray troubleshooting record](../../../docs/immersive-ray-hit-troubleshooting.md).
 
@@ -134,33 +146,29 @@ SDK_REBUILD/LEGACY runtime selection and SDK diagnostic backend. Core interfaces
 remain contracts only; there is no app adapter or fallback backend.
 
 `PlaybackStageGeometrySystem` schedules the latest-value main-thread commit
-at a 33 ms target interval. Native writes, Surface replacement and Media3
-attachment share this owner. The video ECS entity, visibility and input stay
-in place. A supported uniform resize retains the `PanelSceneObject` and its
-Surface. When the video requires replacement, only that panel and its Surface
-are replaced. There is no custom video mesh, separate aperture entity, UV
-scaling, player recreation, prepare, reload or seek.
-Own candidates before registration/bind can fail; retries detach and dispose
-owned candidates first. Never destroy a still-bound Surface after detach fails.
+at a 33 ms target interval. The video ECS entity, visibility, input and decoder
+`PanelSurface` stay in place. `RetainedStageVideoOutput` only replaces the presentation.
+There is no independent video aperture, extra UV scaling, player recreation,
+prepare, reload or seek. The Activity binds output only at lifecycle/handoff boundaries
+and detaches it before destroying it. A failed presentation retries on the retained output.
 
 Stage danmaku and captions share retained Compose View/Display/Surface output,
-1280x720 dp at 160 dpi with no glass. In the cockpit, `createCockpitStageDanmakuMesh`
-creates one premultiplied-alpha surface with full viewport UV, RGBA writes and no depth
-writes. It draws glyphs directly into the eye buffer and uses no overlay aperture or
-separate compositor layer. The media room retains
-ALPHA_BLEND at compositor zIndex 3 with alpha-only scene writes (mask 8) and
-disabled depth writes. Apply the selected material writes after each reshape.
+1280x720 dp at 160 dpi with no glass. In both scenes `createStageDanmakuMesh` directly draws the
+premultiplied Compose texture (RGBA, no depth writes) without a compositor layer or backing mesh.
+It must not depend on another panel's alpha aperture. Never choose a renderer by environment
+for screen danmaku.
 
-Crossing the cockpit boundary invalidates the existing geometry commit. Do
-not replace the panel's View/Display/Surface to switch render paths. The stage
-danmaku shape still uses the full viewport and the shared effective curvature
-with the SDK cylinder generator and its axis origin. Curved text and video
-carriers both use base minus effective radius, with separate layer depths.
+Crossing the cockpit boundary invalidates the existing geometry commit for
+placement, not for changing the renderer or replacing View/Display/Surface. The stage
+danmaku shape uses the full viewport and the shared effective curvature.
+`updateStageDanmakuMesh` changes vertices on the existing mesh, with fixed
+topology across flat and curved modes; do not call `reshape()` on text.
+Only the retained backdrop uses `reshape()` in the geometry batch.
 The SDK video mesh, video layer and native hit share the video carrier in both
 scenes. Video keeps its own aspect-fitted compositor and aperture.
 Backdrop, rail, and helmet retain their separate material and output
 contracts. Headset checks must verify edge cropping, readability and scene
-occlusion in both render paths. For a repeatable curvature-dependent fault, compare
+occlusion in both environments, including glyphs outside narrow video. For a repeatable curvature-dependent fault, compare
 flat and multiple radii at the same stage size before changing renderer geometry.
 For persistent blank output across modes, inspect shared window load state before
 changing materials or mesh coordinates. `DanmakuStreamSource.recoverCurrentWindow`
@@ -173,6 +181,8 @@ is cleared on failure/missing panel/close and is used for geometric input.
 
 Test replacement during commit without duplicate UI replay, latest request after
 native failure, closed owner and existing scale/aspect/pose/resource contracts.
+Exercise the production danmaku render mode and shape conversion on flat and
+curved layouts, including the 70% / 1.5 m preset (effective radius 1.05 m).
 Headset acceptance remains necessary for actual content, aspect/portrait,
 foreground occlusion, video hide/restore and 2D/VR route handoff.
 
@@ -180,19 +190,18 @@ foreground occlusion, video hide/restore and 2D/VR route handoff.
 Media3 1.4.1 resets first-frame state on any changed output and may render a frame
 while paused. A retained decoder Surface with SDK video reshape was tried, but
 FAILED headset checks: scale desynchronizes and entering a curve disappears.
-That candidate was withdrawn. The current equal-ratio scale operation uses
-compositor `updateLayer` to apply absolute geometry and scales the aperture
-mesh independently, retaining the decoder Surface without reshape.
-Final-parameter recreation still handles other shape changes. Headset checks
-must establish geometry and paused-frame retention.
+That candidate was withdrawn. Replacing only the aperture mesh also failed on
+device. The subsequent retained-zoom candidate reproduced flat or missing
+curved text, and still replaced decoder outputs across shape changes. The
+current path has a new presentation on the same media `PanelSurface`, without
+using `PanelSceneObject.reshape` or independent aperture and layer writes.
 
 Detailed failure record: [video reshape failure](../../../docs/video-reshape-failure-2026-10-23.md).
-This rejection applies to video reshape. Retained UI overlay shape rebuilds
-remain in use. Verify scale alignment, curved visibility and paused-frame
-retention together.
+Only backdrop still uses retained UI reshape. Verify scale alignment, curved
+visibility and paused-frame retention together on the headset.
 
 ## Historical headset rejection of the standalone aperture
-At 5997374d31135c822985cad6a6903f750dc079ac the user reported that the custom video aperture did not follow curvature, danmaku geometry drifted in Z, and scale still differed. The 292 batches and Inspector snapshots came from the earlier shared-carrier APK. See the [historical handoff](../../../docs/playback-stage-handoff-2026-10-21.md) for both builds. A separate surface-centered cockpit text mesh later passed mathematical tests but drifted in the headset when curvature was changed. The current mesh uses the SDK cylinder generator. The video uses its SDK aperture.
+At 5997374d31135c822985cad6a6903f750dc079ac the user reported that the custom video aperture did not follow curvature, danmaku geometry drifted in Z, and scale still differed. The 292 batches and Inspector snapshots came from the earlier shared-carrier APK. See the [historical handoff](../../../docs/playback-stage-handoff-2026-10-21.md) for both builds. A separate surface-centered cockpit text mesh passed mathematical tests but later drifted on headsets; text at 70% / 1.5 m was reported as flat and too near. The later shared alpha-only compositor path corrected the drift on device but still clipped outside portrait sources. The current shared color mesh needs a new headset check; video continues to own its SDK opening.
 
 ## Creation-time compositor policy (2026-10-27)
 
@@ -201,7 +210,7 @@ stage group still covered workbench. Bytecode of the pinned 0.13.2 typed
 registrations (ComposeView/LayoutXML/Activity/Intent) constructs PanelSceneObject
 from settingsCreator.toPanelConfigOptions directly, bypassing config modifiers.
 Therefore assign ordering inside PanelSettings.toPanelConfigOptions via
-withLayerOrder: workbench 4, backdrop 2, danmaku 3; video keeps 1. All creation,
+withLayerOrder: workbench 4, backdrop 2; video keeps 1. Screen danmaku is no longer a compositor layer. All creation,
 retained UI reshape and diagnostics consume that same factory result. Never
 mutate a diagnostic config to make it appear correctly ordered. This corrects
 the configuration path; headset visual acceptance remains pending.

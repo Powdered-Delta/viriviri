@@ -122,7 +122,8 @@ graph TD
     Root --> GrabBar["grab_bar_panel<br/>可见抓手条（不可抓取/不可命中）"]
     Root --> Stage["spatialized_video_panel<br/>MEDIA_STAGE · 屏幕与交互面板父节点"]
 
-    Stage --> Surface["videoSurfaceEntity<br/>SDK 视频面板 · 网格与合成层"]
+    Stage --> Surface["videoSurfaceEntity<br/>SDK PanelShape · 开孔网格与合成层"]
+    Surface -.-> MediaOutput["PanelSurface<br/>几何变化时保留的解码输出"]
     Surface -.-> PointerFeedback["IsdkDefaultCursorSystem<br/>原生命中 · 短线与落点"]
     Stage --> LeftRail["video_selector_panel<br/>左 Detail rail · yaw -45°"]
     LeftRail --> ImageViewer["CommentImageViewer / image_viewer_panel<br/>原图查看 · 前方 8 cm · 独立 UI"]
@@ -133,7 +134,7 @@ graph TD
     Stage --> Nav["mr_panel<br/>SYSTEM_TOOLBAR · pitch -40°（向下朝用户）"]
     Stage --> Center["center_content_panel<br/>中心工作区"]
     Stage --> Backdrop["stage_backdrop_panel<br/>压暗层 · NoCollision"]
-    Stage --> Danmaku["danmaku_overlay_panel<br/>弹幕、字幕与播放时全局消息 · NoCollision"]
+    Stage --> Danmaku["danmaku_overlay_panel<br/>全舞台透明网格 · 弹幕、字幕与全局消息 · NoCollision"]
     Scene --> InputRoot["InputMethodAnchor<br/>独立输入台 · ImmersiveInputPanelHost<br/>外层行为 InputPanelDeformer"]
     InputRoot --> Ime["InputMethodKeyboard / input_method_panel<br/>输入台 · 呼出/拖拽时更新倾角与尺寸"]
     InputRoot --> InputGrab["InputMethodGrabBar / input_method_grab_bar_panel<br/>双圆形按钮 · 拖动/复位"]
@@ -166,27 +167,25 @@ Dock 的可见中心位于深度 1.34 米、高度 0.79 米，曲面半径 4.8 �
 app state / video size -> PlaybackStageController -> complete latest layout
 PlaybackStageGeometrySystem -> main Handler (33 ms coalescing)
                             -> PlaybackStagePanelRenderer
-                               ├─ updateProductionVideo: 等比缩放保留视频 Surface
-                               ├─ replaceProductionVideo: 形状比例或相对曲率变化才重建
-                               ├─ retained UI reshape: same View / Display / Surface
-                               ├─ cockpit text: SDK axis-origin mesh, RGBA write=15
-                               ├─ media-room text: ALPHA_BLEND layer, mask write=8 (alpha)
-                               ├─ text material: depth write=DISABLE
+                               ├─ createVideoPresentation: SDK 开孔与合成层使用同一最终形状
+                               ├─ RetainedStageVideoOutput: 几何变化保留原解码 Surface
+                               ├─ backdrop reshape: same View / Display / Surface
+                               ├─ updateStageDanmakuMesh: 原位更新全 viewport 文字网格
+                               ├─ 文字直接采样 Compose 纹理，不依赖开孔、不写深度
                                └─ ECS local Transform -> existing TransformParent chain
 ```
 
 视频使用 `videoContent`，弹幕和压暗层使用完整 `viewport`，保留完整帧采样。
-等比缩放保留解码 Surface。`resizeVideoLayer` 用同一批次的最终宽、高和有效半径更新合成层，开孔网格按创建尺寸等比缩放。曲面轴载体仍以最终半径计算 Z 补偿。
-比例或相对曲率改变时，以最终几何创建新 `PanelSceneObject`，按身份解绑旧 Surface 后销毁，再登记并绑定新输出。
-视频继续使用 SDK 默认网格与开孔。先前的视频 reshape 候选因缩放不同步及曲面消失撤回。
+尺寸、曲率、比例变化使用最终几何重建一组 SDK 开孔和视频合成层。视频实体及其解码 `PanelSurface` 保留，
+几何更新不调用播放器绑定。先前的视频 reshape 候选因缩放不同步及曲面消失撤回。
 
-UI 面板只 reshape，不重挂 Compose 或 resize Display；像素预算固定 1280×720 dp @160。
-驾驶舱的舞台弹幕和字幕共用预乘透明 Mesh，使用完整 viewport 与幕布曲率，在场景中绘制颜色和 Alpha。
-观影室沿用 ALPHA_BLEND 透明合成层、无玻璃和 zIndex=3。其蒙版保留 Alpha 写入并关闭 RGB 写入。
-两种模式的文字材质均关闭深度写入。reshape 检查 Surface/Display 身份，首个完整提交成功后显示文字层。
+压暗面板只 reshape；弹幕和字幕原位上传顶点。不重挂 Compose 或 resize Display；像素预算固定 1280×720 dp @160。
+驾驶舱与观影室的舞台弹幕和字幕使用同一透明颜色网格，采用完整 viewport 与幕布曲率，无玻璃或单独的文字合成层。
+更新时检查 Surface/Display 身份，首个完整提交成功后显示文字。滚动弹幕的布局覆盖竖屏画面两侧，CC 字幕仍按视频宽高排版。
 压暗层、菜单、视频材质继续各自的可见性与渲染策略。
 
-倍率一次烘入尺寸、有效半径和层间距。SDK 轴原点载体的 local Z 为 scaled base 减有效半径；平面直接使用 scaled base。缩放时合成层使用最终形状和单位倍率，开孔网格应用相对倍率。覆层按最终尺寸 reshape，曲面的 ECS 轴载体使用同一有效半径。
+布局计算最终尺寸、有效半径和层间距。SDK 轴原点载体的曲面 local Z 为 scaled base 减有效半径；
+平面和表面中心原点的文字网格直接使用 scaled base。舞台的 ECS 世界倍率保持 1。
 初始与当前应用布局由单一控制器拥有，舞台输入使用 `appliedLayout`，不是尚在排队的参数。
 坐标含义见[spatial-coordinates.md](spatial-coordinates.md)，迁移与验收边界见
 [production-stage-rendering.md](production-stage-rendering.md)。
@@ -198,7 +197,7 @@ UI 面板只 reshape，不重挂 Compose 或 resize Display；像素预算固定
 | `workbenchRootEntity` | 工作台锚点 `workbenchRoot` | 世界坐标，抓取条所在高度 | — | Scene |
 | `grab_bar_panel` | 抓手条 `grab_bar` | (0, 0, 0) | — | `workbenchRoot` |
 | `spatialized_video_panel` | 媒体舞台 `MediaStage` | (0, `currentStageAnchorOffsetY()`, 0) | — | `workbenchRoot` |
-| `videoSurfaceEntity` | [实现] compositor 视频轴载体；bounds 网格不写颜色/深度 | (0, 0, `entityLocalZForSurface(videoSurfaceBaseLocalZ)`) | — | MediaStage |
+| `videoSurfaceEntity` | [实现] SDK 视频合成层与默认开孔的共用载体 | (0, 0, `entityLocalZForSurface(videoSurfaceBaseLocalZ)`) | — | MediaStage |
 | `video_selector_panel` | 左侧 Detail rail | (-`railX`, 0, `railLocalZ`) ≈ (-1.05, 0, -1.05) | yaw `-45°` | MediaStage |
 | `image_viewer_panel` | [实现] 独立图片查看器 `CommentImageViewer` | (0, 0, -0.08)，由 MSE 授权 | 继承左轨 | `video_selector_panel` |
 | `mode_panel` | 右侧 Context rail | (+`railX`, 0, `railLocalZ`) ≈ (+1.05, 0, -1.05) | yaw `+45°` | MediaStage |
@@ -206,7 +205,7 @@ UI 面板只 reshape，不重挂 Compose 或 resize Display；像素预算固定
 | `mr_panel` | 全局导航 / 系统工具条（`PanelSlot.SYSTEM_TOOLBAR`） | (0, 0.90, -0.58) | pitch `-40°`（向下朝用户；原 `+8°` 是后仰，2026-10-20 修正） | MediaStage |
 | `center_content_panel` | 中心工作区（scene 节点 `WorkbenchCenterContent`） | (0, `centerLocalY` = -0.03, -0.52) | 无 | MediaStage |
 | `stage_backdrop_panel` | 舞台压暗层 `StageBackdrop` | (0, 0, `entityLocalZForSurface(+0.01)`) | 无 | MediaStage |
-| `danmaku_overlay_panel` | 弹幕与字幕覆盖层 | (0, 0, `entityLocalZForSurface(stageDanmakuBaseLocalZ)`) | 无 | MediaStage |
+| `danmaku_overlay_panel` | 弹幕与字幕覆盖层 | (0, 0, 缩放后的 `stageDanmakuBaseLocalZ`) | 无 | MediaStage |
 | `InputMethodAnchor` | [实现] 独立输入台根 | 默认当前水平前方 0.42m，头部下方 0.25m | 呼出/拖拽时 yaw 面向用户，pitch 按水平距离计算；松手冻结 | 世界空间 |
 | `input_method_panel` | [实现] 输入台（`CinemaInputConsole` 内容） | (0, 0, 0) | 继承根节点 | `InputMethodAnchor` |
 | `input_method_grab_bar_panel` | [实现] 拖动／恢复默认条 | (0, -0.125 × 距离倍率, 0) | 继承根节点 | `InputMethodAnchor` |
@@ -285,7 +284,7 @@ app/scenes/Composition/Main.scene
 
 ## 3. 面板注册与内容映射
 
-视频 `PanelSceneObject` 由 Activity 直接登记到 `SceneObjectSystem`，不新增视频 `PanelSlot` 或独立开孔。
+视频 `SceneObject`（由 SDK `PanelShape` 创建开孔与合成层）由 Activity 直接登记到 `SceneObjectSystem`，不新增视频 `PanelSlot` 或独立开孔。
 
 ### 3.1 注册表（`registerPanels()`）
 
@@ -300,7 +299,7 @@ app/scenes/Composition/Main.scene
 | `input_method_panel` | [实现] Input console | `ComposeViewPanelRegistration` | `ImmersiveInputMethodPanel` | 基础 0.44 × 0.18469，最远整体放大至宽 0.68 | 832 × 348 @512 |
 | `input_method_grab_bar_panel` | [实现] Input grab/reset | `ComposeViewPanelRegistration` | `ImmersiveInputGrabBar` | 基础 0.10 × 0.036，双圆形按钮随输入台同比例放大 | 178 × 64 @160 |
 | `stage_backdrop_panel` | Stage backdrop | `ComposeViewPanelRegistration` | `StageBackdrop` | `PlaybackStageGeometry.viewport`，完整舞台宽高 × 共享 scale | 固定 1280×720 dp @160，与物理 16:9 匹配 |
-| `danmaku_overlay_panel` | 弹幕与字幕覆盖层 | `ComposeViewPanelRegistration` | `DanmakuOverlay` / `playbackCaptionText` / `AppMessageOverlay` | `PlaybackStageGeometry.viewport`，完整 viewport，不跟视频比例变化 | 固定 1280×720 dp @160，保留 UI 资源 |
+| `danmaku_overlay_panel` | 弹幕与字幕覆盖层 | `ComposeViewPanelRegistration` | `DanmakuOverlay` / `playbackCaptionText` / `AppMessageOverlay` | `PlaybackStageGeometry.viewport`，完整 viewport，不跟视频比例变化 | 固定 1280×720 dp @160，透明颜色网格，保留 UI 资源 |
 | `grab_bar_panel` | Grab bar | `LayoutXMLPanelRegistration`(`layout/grab_bar.xml`) | 图标 + 文案 | `GRAB_BAR_WIDTH_METERS` × `GRAB_BAR_HEIGHT_METERS` | 512 × 56 @600 |
 | `wrist_debug_panel` | Wrist debug（仅 DEBUG） | `LayoutXMLPanelRegistration` | 版本号文本 | `WRIST_DEBUG_PANEL_*` | 224 × 80 @1600 |
 
@@ -803,7 +802,7 @@ GlobalNavigation（Compose，MRPanel 宿主）
 ### 5.1.1 驾驶舱 Dock、灯光与弹幕
 
 [实现] `ImmersiveEnvironment` 选择观影室或驾驶舱。`SpatialVideoSampleActivity` 等场景和舞台就绪后恢复保存的场景；未保存、ID 失效或驾驶舱资源不可用时使用观影室，不覆盖原偏好。独立透视开关可在两者使用，
-隐藏场景网格和贴附实体控件，维持幕布及其余面板的位置。场景亮度可连续调节。天空纹理由 `ImmersiveSky` 在初始化及场景切换时绑定。下方的画面亮度用 `setImmersiveVideoBrightness` 调整沉浸式视频、弹幕、字幕与 UI 的 RGB，范围 5% 到 100%，默认 100%。合成层由 `PanelLayerAlphaSystem` 维持 UI 透明度，场景网格上的弹幕在输出纹理中调暗 RGB。观影室顶栏上移并前移，给下方亮度滑条留出与中心面板的间隔。驾驶舱上方继续使用 `mr_panel`，下方
+隐藏场景网格和贴附实体控件，维持幕布及其余面板的位置。场景亮度可连续调节。天空纹理由 `ImmersiveSky` 在初始化及场景切换时绑定。下方的画面亮度用 `setImmersiveVideoBrightness` 调整沉浸式视频、弹幕、字幕与 UI 的 RGB，范围 5% 到 100%，默认 100%。幕布文字和舱侧弹幕在各自的纹理内容中调暗 RGB；`PanelLayerAlphaSystem` 处理 UI 合成层。观影室顶栏上移并前移，给下方亮度滑条留出与中心面板的间隔。驾驶舱上方继续使用 `mr_panel`，下方
 `cockpit_dock` 使用线框图标和交互反馈动效。视频列表进入中心工作区，详情占左栏，播放控制使用
 原 `controls_id`，展开在 Dock 上方的固定近场位置。播放列表与评论在同一右栏内互切。视频列表、详情和播放控制各自独立。
 驾驶舱点击幕布或按 A 都进入 `onStagePrimaryAction`。有视频时打开或收起 `CockpitWorkbenchState` 当前组合，
@@ -992,7 +991,7 @@ Transport 没有标题：当前视频标题属于 Context / Detail 内容。
 弹出菜单（音量 / 清晰度 / 倍速 / 显示比例 / 画布大小，以及 debug 的调试目标 / 调试方案）
 由播放控制按钮或现有调试入口触发，复用 `immersive_playback_tools` 的空间浮层。两场景的选项面板都挂到 `controls_id`，横向对齐触发按钮，面板保持直立。下边缘高过控制条上缘 6 cm，并朝幕布方向退 10 cm。设置、清晰度和倍速使用 158 dp 宽的竖列，长列表在面板内滚动。音量浮层宽 104 dp，保留竖向拖动。菜单行由 Compose 响应射线点击，`AnalogMediaStageTuningSystem` 不接管菜单选择；精细定位仍使用独立的摇杆输入。设置菜单的 CC 子菜单提供「关闭」和字幕语言选择，2D 的 CC 图标与更多播放设置进入同一份 `PlaybackCaptions` 状态；弹幕开关位于播放控制栏，复用 `PlayerSession` 状态。`SpatialVideoSampleActivity` 为 `controls_id` 内的 `danmaku_button` 绑定原生点击。按钮沿用播放控制栏在舞台下方的父节点、锚点、显隐、相对深度和命中通道，无独立视频 Surface。音量使用竖滑条，拖动实时生效。面板前方保留射线命中，播放控制条与视频 Surface 保持原位。播放控制层打开后保持可见。收起工作台或进入需要让出控制层的工具时，宿主管理显隐，并同步更新面板可见性与命中。视频承载面保持不可命中，幕布点击由舞台几何计算。
 
-[实现] 沉浸式播放工具由 SpatialVideoSampleActivity 管理。`immersive_playback_tools` 在首次使用时创建。进度预览、空降与盯帧挂回视频舞台并沿用原来的定位。预览态关闭射线命中，空降和盯帧态由 Compose 内容处理。拖动进度时读取附近关键帧，松手提交。盯帧隐藏后从舞台重新打开，并保留当前步长与字幕、弹幕显隐。截图读取现有视频 Surface，并按视频边界合成舞台叠加层。播放时弹幕使用完整 16:9 舞台和自己的透明合成遮罩，竖屏视频仍按原比例居中。
+[实现] 沉浸式播放工具由 SpatialVideoSampleActivity 管理。`immersive_playback_tools` 在首次使用时创建。进度预览、空降与盯帧挂回视频舞台并沿用原来的定位。预览态关闭射线命中，空降和盯帧态由 Compose 内容处理。拖动进度时读取附近关键帧，松手提交。盯帧隐藏后从舞台重新打开，并保留当前步长与字幕、弹幕显隐。截图读取现有视频 Surface，并按视频边界合成舞台叠加层。播放时弹幕使用覆盖完整 16:9 舞台的透明颜色网格，竖屏视频仍按原比例居中。
 同一时刻只显示一个播放设置浮层。
 
 ### 5.6 `input_method_panel` — 近场输入台
@@ -1077,7 +1076,7 @@ AppInputConsole → CinemaInputConsole（showQueryField = false）
 stage_backdrop_panel（StageBackdrop）
 └── Canvas → drawRect(Color.Black, alpha = 0.42)     工作台出现时压暗 MediaStage
 
-danmaku_overlay_panel
+danmaku_overlay_panel（createStageDanmakuMesh 直接采样 Compose 纹理，完整 16:9）
 ├── Text（playbackCaptionText，按实际视频内容底边定位）
 └── Canvas（DanmakuOverlay）→ DanmakuCanvasRuntime.advance(playerPosition, flightTime)
     ├── 上部 85% 可绘区域（clipRect + danmakuBaseline，38px 基础字体 / 4px 描边）
@@ -1105,30 +1104,30 @@ ContentPlaybackRequest（MediaIdentity + generation）
 `reset()` 清缓存、度量与预算并推进 generation，`close()` 终结但不关闭共享 executor。两者均阻止旧 I/O 迟到发布；异步成功结果补接最近事件。
 窗口恢复由共享数据源在本次播放中完成。曲率、落点和纹理视差沿舞台渲染链排查。
 
-[实现] 排序配置通过每个 settings 工厂的 `withLayerOrder` → `toPanelConfigOptions` 写入，
-创建与 retained UI reshape 共用同一转换入口：
+[实现] 合成层的排序配置在 settings → `toPanelConfigOptions` 时写入。
+幕布文字不参与合成层 `zIndex` 排序；创建与 UI reshape 共用各自的 settings：
 
 ```text
-videoPanelConfig → 视频 1
+stageVideoPanelConfig → 视频 1
 settingsCreator → withLayerOrder → PanelSettings.toPanelConfigOptions
                                   ├── 压暗层 2
-                                  ├── 观影室弹幕 3；驾驶舱弹幕用 Mesh（configureDanmakuLayer）
                                   ├── 工作台 UI 4（Activity / Intent / XML / Compose）
                                   └── 独立图片查看器 5（ImageViewerPanel）
+stageOverlayPanelSettings → configureStageDanmakuPanel → 透明颜色网格（两场景）
 ```
 
 SDK 0.13.2 的这些 typed registration 不执行追加的 config modifier；旧版注册回调方案
 在 `2f1a487f` 被用户实机拒绝，幕布组依旧覆盖工作台。本轮直接写入 settings 转换结果，
 不依赖 GLXF 加载后延迟 reshape。展开工作台仅显示压暗层，不停止弹幕数据与播放时钟。
-几何与静态父子关系不变；用户已在 7251ff89 后明确验收 P1 三项通过。此前候选失败保留为历史，右轨默认标签追加需求不改渲染排序。
+静态父子关系不变；用户在 7251ff89 后验收的 P1 是此前的合成层方案。本次文字渲染变更仍待两场景复验遮挡。
 
 两条覆盖层都是 `MeshCollision.NoCollision`，只渲染、不吃射线；
-压暗层默认 `Visible(false)`，弹幕层初始隐藏，首个完整 B 几何提交后显示。
+压暗层默认 `Visible(false)`，弹幕层初始隐藏，首个完整几何提交后显示。
 视频时间控制弹幕准入和跳转重建。弹幕飞行与固定文字停留使用 `DanmakuFlightClock` 的实际播放时间，暂停和缓冲时冻结。头盔模式的字形缩小至原来的 78%。
 `DanmakuRenderConfig.showArea` 默认 0.85，作用于全部弹幕类型；固定底部弹幕上移到可绘区域内。
 `danmakuBaseline` 计入字形上下边界和半描边宽，Canvas 再裁剪保证大字号不侵入预留区。
 字体与测量缓存共同使用 `DANMAKU_TEXT_SIZE_PX` / `DANMAKU_OUTLINE_WIDTH_PX`，
-只调整文字像素和排布，不改变面板 shape、Surface、曲率、B 策略或视频更新频率。
+只调整文字像素和排布，不改变面板 shape、Surface、曲率或视频更新频率。
 
 ### 5.7.0 `image_viewer_panel` — 独立图片查看器
 
@@ -1175,12 +1174,12 @@ flowchart LR
 
 ### 5.7.1 `videoSurfaceEntity` — 视频显示资源
 
-[实现] owner 为 Activity 的 `replaceProductionVideo` / 主线程帧；parent 为舞台根。
+[实现] `PlaybackStagePanelRenderer` 负责显示形状，Activity 的 `ensureProductionVideo` 管理解码输出；parent 为舞台根。
 Visible 沿用既有播放画布。两场景使用 LineTest 供 SDK 光标命中，幕布点击由舞台几何判定。原生 clickButtons 为零。
 相对深度为 scaled video base 减有效半径，平面仅 scaled base。
-它拥有唯一 SDK 视频 Surface，播放器仅借用。等比缩放保留该输出，其他形状变化按身份解绑、销毁、创建与重绑，
-没有单独的开孔 sibling。Activity 终止状态阻断新帧后，由 `disposeProductionVideo` 解绑、注销并销毁持有面板，
-再销毁动态视频 entity；注册 UI 沿用 SDK 清理。
+视频解码 `PanelSurface` 由 Activity 持有，播放器仅借用。尺寸、曲率和比例变更只替换显示对象，没有单独的开孔 sibling。
+只有路由交接或结束播放宿主时才解除播放器绑定。Activity 阻断新帧后，由 `disposeProductionVideo` 按身份解绑，
+注销并销毁形状和输出，再销毁动态视频 entity；注册 UI 沿用 SDK 清理。
 
 ### 5.8 `grab_bar_panel` — 抓手条
 
@@ -1203,7 +1202,7 @@ grab_bar.xml（非交互、不可抓取，仅指示）
 | `persistWorkbenchHeightAfterManipulation` | 主幕布统一会话正常释放后持久化舞台世界高度（仅 Y） |
 | `AnalogMediaStageTuningSystem` | 右摇杆：上/下缩放全部层，左/右弯曲**全部层共用的那一个曲率**（无目标层）；**双扳机（任意手）** = 舞台主操作。判定用几何 `StageRayTargeting`（取不到姿态时回退 `rightEntity`）；**workbench 可见时模拟量整体不生效**；`ViriViriTarget` 每秒一行诊断 |
 | `StageRayTargeting` | 纯数学：控制器射线与舞台平面/矩形的求交，使输入不受曲率位移影响（有 JVM 单测） |
-| `PlaybackStageGeometrySystem` | 等待全部舞台 `PanelSceneObject` 就绪，整组提交控制器的最新布局 |
+| `PlaybackStageGeometrySystem` | 请求主线程几何帧；控制器等视频对象与舞台 UI 就绪后提交最新整组布局 |
 | `AnalogWorkbenchSummonSystem` | 驾驶舱正式版及观影室 DEBUG：A 调用与舞台点击相同的 `onStagePrimaryAction()`。在驾驶舱，`immersivePanelClickButtons` 将 A 留给工作台快捷键 |
 
 > 契约文档中的 `grab-handle` 组件（`CinemaTheme` 的 `cinema-watch-controls` 画布成员）
@@ -1392,7 +1391,7 @@ SHORTS_COMMENTS  [契约]
 | 倍速 | `PlaybackSpeedControl` | [实现] 日常菜单为 0.75 / 1 / 1.25 / 1.5 / 2 / 2.5 / 3x，由 `player.playbackParameters.speed` 驱动 |
 | 音量 | `PlaybackVolumeControl` | 由 `player.volume` 驱动 |
 | 舞台曲率 | `PlaybackStageCurvature`（`Flat` / `Cylinder`） | 半径 1.5–8 m（`MIN_RADIUS_METERS` / `MAX_RADIUS_METERS`），`Flat` 等价无限半径 |
-| 曲率编辑器 | `AnalogMediaStageTuningSystem` | 右摇杆更新 `ViriViriUiState.playbackCurvature`，宿主通过 `applyPlaybackStageParameters` 把完整参数提交给 `PlaybackStageController`；`PlaybackStageGeometrySystem` 等待全部面板就绪，再由 `PlaybackStagePanelRenderer` 同步提交 shape、完整帧 UV、单位 scale 和绝对半径补偿。视频/开孔同 shape，弹幕和压暗层为完整 viewport。原覆盖层重试和视频一次性重放已删除；持久化键不变 |
+| 曲率编辑器 | `AnalogMediaStageTuningSystem` | 右摇杆更新 `ViriViriUiState.playbackCurvature`，宿主通过 `applyPlaybackStageParameters` 把完整参数提交给 `PlaybackStageController`；`PlaybackStageGeometrySystem` 请求同一几何批次，由 `PlaybackStagePanelRenderer` 提交。视频/开孔保持同一最终范围、完整帧 UV 和绝对半径补偿；弹幕和压暗层为完整 viewport。持久化键不变 |
 | 媒体状态 | `ImmersiveMediaStatus` / `immersiveMediaStatus()` | 标题 + 副标题 |
 | 播放呈现契约 | `StageInput` / `StageLayout` / `StageCoordinator` / `StageRenderer` | [契约，playback-stage-core] 参数与资源提交协调；未接管实际画面，见 4.4 |
 

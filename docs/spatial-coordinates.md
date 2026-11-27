@@ -38,8 +38,8 @@ p_world = T_workbench * T_stage * p_stage
 这并不意味着世界 +Z 与局部 +Z 符号相反。
 抓取旋转舞台后，必须乘父级姿态；不能直接在世界 Z 上加减局部补偿。
 
-`worldPoseOf()` 按 TransformParent 链合成姿态；当前舞台尺寸烘入 shape，层的原生 scale 保持单位值。
-若今后引入非单位父级 scale，必须扩展该契约，不能假装 Pose 已包含 scale。
+`worldPoseOf()` 按 TransformParent 链合成姿态。舞台父链保持单位倍率；原生面板内部的
+局部网格或合成层缩放不属于这条 ECS 姿态链。两条倍率的区别见 §5.1。
 
 ## 3. API 到原生渲染/OpenXR 的转换
 
@@ -82,10 +82,9 @@ Cylinder: carrierLocalZ = baseLocalZ - radius
 ```
 
 上述 base−radius 使用同一有效米制空间。整组缩放已烘入宽高、半径和层间距：
-有效半径 rEffective=r0×s，载体局部 Z=(base−r0)×s，平面时为 base×s。
-原生 panel scale 保持 1，父级世界位置不乘倍率；控制与保存使用未缩放半径。
-见[规格 §5](playback-stage-rendering-spec.md#5-坐标与曲率契约)。两场景的曲面文字均使用 SDK 轴原点，见下一节。
-不能把“有调用补偿方法”表述为“已经正确实现整组缩放”。
+有效半径 rEffective=r0×s，SDK 轴载体局部 Z=(base−r0)×s，平面时为 base×s。
+视频与开孔使用最终形状；文字网格使用同一有效半径，但以表面为原点，不向轴移动。
+父级世界位置不乘倍率；控制与保存使用未缩放半径。见[规格 §5](playback-stage-rendering-spec.md#5-坐标与曲率契约)。
 
 保持的是 **曲面中央点**，不是每一个边缘点；改变曲率时边缘会按圆弧移动。
 `SURFACE_ANCHOR_OFFSET_SIGN=-1` 是上述原点关系的结果，不是调试旋钮。
@@ -93,21 +92,69 @@ Cylinder: carrierLocalZ = baseLocalZ - radius
 
 ## 5. 正式视频、开孔及弹幕的原点
 
-正式路径用 SDK 默认 OPAQUE 视频开孔与视频合成层，两者共享按源比例适配的形状和视频载体。驾驶舱弹幕用 SDK 原生圆柱生成全舞台透明网格，与视频共用有效半径和轴原点。下表的 base 和 r 均为已缩放的米制参数。
+正式路径用 SDK 默认 OPAQUE 视频开孔与视频合成层，两者共享按源比例适配的最终形状和视频载体。两个场景的幕布弹幕与字幕共用全舞台透明渲染网格，使用相同的有效半径，不经过视频开孔。下表的 base 和 r 均为最终米制参数。
 
 | 对象 | 曲面中央点的网格局部 Z | 曲面载体局部 Z | 平面载体局部 Z |
 | --- | --- | --- | --- |
 | 视频及同载体 SDK 开孔 | +r | base−r | base |
-| 驾驶舱幕布字幕和弹幕网格 | +r | base−r | base |
-| 观影室幕布字幕和弹幕，以及使用 SDK 形状的背景层 | +r | base−r | base |
+| 两场景幕布字幕和弹幕颜色网格 | 0 | base | base |
+| 两场景压暗层 | +r | base−r | base |
 
-驾驶舱文字网格与视频使用同一 SDK 圆柱生成函数，文字宽度按完整舞台提交。视频与文字的世界位置由 ECS 父链推导，深度间距按幕布整体缩放。应用使用已提交的实际视频平面或圆柱求交，绘制点沿手柄射线向前偏移 2.5 cm。视频以 Crop.NONE 采样完整画面。详见[正式播放显示实现](production-stage-rendering.md)。
+文字和视频共享几何参数，但文字宽度按完整舞台提交，视频宽高按片源适配。世界位置由 ECS 父链推导，深度间距按幕布整体缩放。视频以 Crop.NONE 采样完整画面。详见[正式播放显示实现](production-stage-rendering.md)。
+
+### 5.1 等比缩放时的 Z 偏移复发（2026-11-27）
+
+本节记录已撤回的等比缩放候选及其原生倍率调查。现行实现见 §5.2。
+
+**触发条件：** 调整幕布大小时，两个场景都曾出现可见视频被开孔裁切，曲面下视频还会前后移动。
+上一候选对原面板分别替换 SDK 开孔网格、更新现有合成层。即使 Kotlin 配置和日志一致，头显也报告开孔没有跟上；
+没有 GPU 回读证据表明是哪个原生提交先失效。固定大小只改曲率、新建曲面立刻偏移是独立用例。
+
+**原生倍率核对（SDK 0.13.2）：** `PanelSceneObject.setScale` 向网格和合成层各写一次。
+`GraphicsHSR::SceneObjectSetScale` 调 `AetherEntity::setObjectScale`，网格通过 `AetherMeshComponent::calculateFinalTransform`
+把它乘到网格变换；它不是 `AetherEntity::getObjectTransform` 返回的世界倍率。
+后者由 ECS 世界变换和 `GraphicsHSR::setTransforms` 施加的 footprint 决定。
+`AetherQuadLayer::buildLayerPresentation` 的宽高等于初建宽高乘合成层局部倍率再乘世界倍率。
+`AetherCylinderLayer::buildLayerPresentation` 的半径只乘世界倍率，不乘合成层局部倍率。
+因此把普通 `PanelSceneObject.setScale` 直接等同于世界倍率并据此断定上一包半径乘了两次，不成立。
+即便将 `SceneLayer.setScale` 复位，非单位世界倍率与最终圆柱半径同时使用仍会重复缩放。
+
+设 `r0` 为原始半径，`s0` 为初建舞台倍率，`s` 为当前倍率，`q = s/s0`，`baseZ` 为当前表面基准 Z：
+
+```text
+最终半径 r = r0 * s
+开孔实际半径 = (r0 * s0) * q = r
+视频实际半径 = r * WorldScaleX = r （WorldScaleX = 1）
+轴原点 Z = baseZ - r
+视频与开孔的中央点 Z = (baseZ - r) + r = baseZ
+```
+
+该候选用 `setScale(q)` 缩放原 SDK 开孔，曲面则另写合成层最终半径；形状变化会替换解码 Surface。
+即使各参数按公式一致，旧包仍在实机复现文字变平、漂移和暂停帧前进。这里验证的是倍率归属，不是原生提交失败的定位。
+
+### 5.2 当前实现约束（2026-11-27）
+
+```text
+SDK 视频与开孔：Z = (videoBase - r) + r * cos(theta)
+文字网格：      Z = textBase + r * (cos(theta) - 1)
+theta = arcX / r
+```
+
+非零曲率下两式在同一弧长位置只差固定的层间距；平面两者直接使用各自的 base。
+不能向表面原点的文字网格再施加 `base−r`，否则任何滞留的平网格也会随半径整层位移。
+`PlaybackStagePanelRenderer` 用同一 `PanelShape` 创建视频开孔与合成层，单独保留解码 `PanelSurface`。
+两场景的曲面文字由 `updateStageDanmakuMesh` 原位上传顶点和完整 UV；不调用 `reshape()`。
+禁止再加 ECS `Scale`、footprint、UV crop 或按症状调 `zIndex`、场景锚点、补偿符号。
+
+**回归核对：** 从非 1 倍曲面进入，连续缩小、放大并往返平面；比较中央 Z、窄视频边缘与全舞台文字边界，
+同时检查开孔命中和暂停画面。`ViriViriStage` 日志能核对已提交的半径与 Surface 标识，不能证明最终合成结果。
+实机用例见[设备检查表](device-acceptance.md#cockpit-z舞台弹幕-z-偏移回归)。
 
 ## 6. 证据与验证边界
 
 - 历史共享载体版的用户反馈确认弯曲方向正确，中心漂移仍可复现。292 组日志及只读 Inspector 记录了该版本的半径、网格边界和 ECS 补偿。apertureLocalBounds 属于原生网格局部空间，submittedWorldZ 是世界坐标提交值，Inspector 读取的是 ECS 组件。这些数据无法直接还原 GPU 或合成器的最终姿态。
 - 2026-10-21 独立开孔候选用表面中心原点，用户报告开孔不跟随曲率，文字和缩放仍错位。该独立开孔已弃用。候选与实机结果见[历史交接](playback-stage-handoff-2026-10-21.md)。
-- 当前的 SpatialCoordinateContractTest 执行实际 SDK Pose/Quaternion。PlaybackStageOverlayGeometryTest 覆盖同一竖屏片源的平面、曲面、缩放与回到平面的连续提交，验证视频和全宽文字共享有效半径及轴原点。头显上的曲率联动、窄视频边缘和射线指示点仍待复测。
+- `SpatialCoordinateContractTest` 执行 SDK Pose/Quaternion。`PlaybackStageOverlayGeometryTest` 检查同一竖屏片源在曲率与缩放变化时的 SDK 形状参数、视频输出身份，以及实际传给文字网格的顶点、UV 和绝对中心 Z。头显上的曲率联动、窄视频边缘和射线指示点仍待复测。
 
 
 ## 7. 独立输入台（2026-10-28）

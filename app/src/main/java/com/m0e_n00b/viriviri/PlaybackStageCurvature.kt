@@ -54,8 +54,9 @@ sealed interface PlaybackStageCurvature {
   /**
    * SDK 0.13.2 cylinder geometry has its axis at the entity origin and its central surface point
    * at API-local Z=+radius. Verified against native makeCylinderSurface and the API/native Z
-   * reflection at mesh upload. Moving each compositor axis carrier by -radius pins that point
-   * to its authored base. See docs/spatial-coordinates.md for the coordinate boundary.
+   * reflection at mesh upload. Only apply this correction to SDK axis-origin shapes, using their
+   * final effective radius. Surface-centered meshes (stage danmaku and captions) stay at their base
+   * depth. See docs/spatial-coordinates.md sections 4 and 5.
    */
   fun surfaceAnchorOffsetMeters(): Float =
       when (this) {
