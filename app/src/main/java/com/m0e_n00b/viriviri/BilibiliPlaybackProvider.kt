@@ -424,25 +424,40 @@ class BilibiliPlaybackProvider(
     }.distinctBy { it.videoId }
   }
 
-  internal fun loadCaptionTracks(videoId: String, contentId: Long?): List<CaptionTrack.External> {
-    val cid = contentId?.takeIf { it > 0 } ?: resolveContentId(videoId)
-    val query = BilibiliWbi.sign(mapOf("bvid" to videoId, "cid" to cid.toString()), loadWbiMixinKey(), clockSeconds())
+  internal fun loadCaptionTracks(
+      videoId: String,
+      contentId: Long?,
+      session: EngagementSession? = null,
+  ): List<CaptionTrack.External> {
+    session?.requireCurrent()
+    val cid = contentId?.takeIf { it > 0 } ?: resolveContentId(videoId, includeSession = false)
+    val query = BilibiliWbi.sign(mapOf("bvid" to videoId, "cid" to cid.toString()),
+        loadWbiMixinKey(includeSession = false), clockSeconds())
     val headers = mapOf("Referer" to bilibiliVideoPageUrl(videoId), "Origin" to "https://www.bilibili.com")
-    val response = getJson("$apiBaseUrl/x/player/wbi/v2?$query", headers)
+    val url = "$apiBaseUrl/x/player/wbi/v2?$query"
+    // Only the subtitle list may receive the captured session, never its preflight or cue downloads.
+    val catalogHeaders = if (session == null) headers else {
+      val cookie = session.authenticatedHeader(url) ?: throw CaptionSignInRequired()
+      session.requireCurrent()
+      headers + ("Cookie" to cookie)
+    }
+    val response = getJson(url, catalogHeaders, includeSession = false)
+    if (readResponseStatus(response) == -101) throw CaptionSignInRequired()
     requireSuccess(response)
-    val tracks = response.optJSONObject("data")?.optJSONObject("subtitle")?.optJSONArray("subtitles") ?: return emptyList()
+    val data = response.optJSONObject("data") ?: throw PlaybackProviderException("Bilibili did not return caption data")
+    val tracks = data.optJSONObject("subtitle")?.optJSONArray("subtitles") ?: return emptyList()
     return (0 until tracks.length()).mapNotNull(tracks::optJSONObject).mapNotNull { track ->
-      val url = parseBilibiliCaptionUrl(track.optString("subtitle_url")) ?: return@mapNotNull null
+      val trackUrl = parseBilibiliCaptionUrl(track.optString("subtitle_url")) ?: return@mapNotNull null
       val label = track.optString("lan_doc").ifBlank { track.optString("lan") }
           .takeIf { it.isNotBlank() } ?: return@mapNotNull null
-      url to label
+      trackUrl to label
     }.distinctBy { it.first }.map { (url, label) ->
       CaptionTrack.External(label) { parseBilibiliCaptionTimeline(getJson(url, headers, includeSession = false)) }
     }
   }
 
-  private fun loadWbiMixinKey(): String {
-    val nav = getJson("$apiBaseUrl/x/web-interface/nav")
+  private fun loadWbiMixinKey(includeSession: Boolean = true): String {
+    val nav = getJson("$apiBaseUrl/x/web-interface/nav", includeSession = includeSession)
     requireNavStatus(nav)
     val wbi = nav.optJSONObject("data")?.optJSONObject("wbi_img")
         ?: throw PlaybackProviderException("Bilibili did not provide WBI signing data")
@@ -533,8 +548,8 @@ class BilibiliPlaybackProvider(
   private fun danmakuSegmentUrl(contentId: Long, segmentIndex: Int): String =
       "$apiBaseUrl/x/v2/dm/web/seg.so?type=1&oid=$contentId&segment_index=$segmentIndex"
 
-  private fun resolveContentId(videoId: String): Long {
-    val detail = getJson("$apiBaseUrl/x/web-interface/view?bvid=${encode(videoId)}")
+  private fun resolveContentId(videoId: String, includeSession: Boolean = true): Long {
+    val detail = getJson("$apiBaseUrl/x/web-interface/view?bvid=${encode(videoId)}", includeSession = includeSession)
     requireSuccess(detail)
     val data = detail.optJSONObject("data")
         ?: throw PlaybackProviderException("Bilibili did not provide a playable video part")

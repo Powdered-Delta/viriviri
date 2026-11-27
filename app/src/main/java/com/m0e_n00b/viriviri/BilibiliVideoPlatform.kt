@@ -80,9 +80,12 @@ internal class BilibiliVideoPlatform(
     return provider.resolvePlaybackSource(identity.videoId, quality, contentId(identity), tryGuest1080p)
   }
 
-  override fun loadCaptionTracks(identity: MediaIdentity): List<CaptionTrack.External> {
+  override fun loadCaptionTracks(identity: MediaIdentity): List<CaptionTrack.External> =
+      loadCaptionTracks(identity, session = null)
+
+  fun loadCaptionTracks(identity: MediaIdentity, session: EngagementSession?): List<CaptionTrack.External> {
     requireMedia(identity)
-    return provider.loadCaptionTracks(identity.videoId, contentId(identity))
+    return provider.loadCaptionTracks(identity.videoId, contentId(identity), session)
   }
 
   override fun danmakuSource(identity: MediaIdentity): DanmakuDataSource {

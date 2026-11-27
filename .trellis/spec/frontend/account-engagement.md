@@ -103,6 +103,14 @@ statistics through ViriViriAppState.applyAcceptedEngagement, only for matching U
   same cursor. More account-backed pages require another click; refresh starts
   anonymously. Do not offer this retry for risk denials, network errors, or a
   normal end of the list.
+- Opening CC in incognito must query subtitles anonymously. An empty Bilibili
+  catalogue or explicit sign-in restriction offers a saved-account lookup for
+  the current media part when none of its tracks are available. Only the
+  metadata request may receive captured credentials; CID/WBI lookup and cue
+  downloads stay anonymous. Keep the result in the current media/account scope,
+  never auto-retry as the account on reopen, and distinguish an authenticated
+  empty result from a request failure. Verify both eligibility and which
+  requests carried cookies.
 
 ## 4. Error / Verification Matrix
 Spatial panels provide lifecycle but not a Back dispatcher. Use HostBackHandler

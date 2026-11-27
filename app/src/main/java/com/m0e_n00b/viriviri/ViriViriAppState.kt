@@ -41,6 +41,9 @@ private val DEFAULT_SEARCH_SUGGESTIONS =
     listOf("动画", "番剧", "音乐", "游戏", "科技", "美食", "影视", "知识")
 private const val MAX_SEARCH_HISTORY = 12
 
+private val AccountUiState.captionScope: CaptionAccountScope
+  get() = CaptionAccountScope(guestMode, interactionUid, sessionRevision)
+
 /** Authored default world Y (metres) of the immersive video stage, used when the user never adjusted it. */
 const val STAGE_DEFAULT_WORLD_Y: Float = 2.14f
 
@@ -365,7 +368,26 @@ class ViriViriAppState internal constructor(
   private val contentSession = PlatformContentSession(services.platform)
   internal val platformDescriptor get() = contentSession.descriptor
   internal fun supports(feature: PlatformFeature): Boolean = contentSession.supports(feature)
-  internal fun loadCaptionTracks() = playerSession.captions.loadCatalog(contentSession::loadCaptionTracks)
+  internal fun loadCaptionTracks(identity: MediaIdentity?, accountRetryFrom: CaptionMenuState? = null) {
+    if (identity == null || state.value.selected?.identity != identity || !supports(PlatformFeature.PLAYBACK)) return
+    val legacy = legacyServices
+    val account = legacy?.account
+    val accountScope = account?.state?.value?.captionScope
+    if (accountRetryFrom != null &&
+        (!accountRetryFrom.canFetchWithAccount || accountRetryFrom.account != accountScope)) return
+
+    val captions = playerSession.captions
+    captions.bindAccount(accountScope)
+    val isCurrent = { state.value.selected?.identity == identity && account?.state?.value?.captionScope == accountScope }
+    if (legacy != null && accountScope != null && (accountRetryFrom != null || !accountScope.isAnonymous)) {
+      val session = legacy.account.engagementSession()
+          ?.takeIf { it.uid == accountScope.uid && it.revision == accountScope.revision }
+          ?.forAction(isCurrent) ?: return
+      captions.loadCatalog(identity, accountRetryFrom, isCurrent) { legacy.loadCaptionTracksWithAccount(it, session) }
+    } else {
+      captions.loadCatalog(identity, null, isCurrent, contentSession::loadCaptionTracks)
+    }
+  }
   private val mediaSourceFactory = PlatformMediaSourceFactory(context)
   val playerSession = PlayerSession(context)
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -578,7 +600,6 @@ class ViriViriAppState internal constructor(
     legacyServices = services.createLegacyServices(context, scope, BilibiliLegacyCallbacks(
         onSessionChanged = {
           scope.launch {
-            playerSession.captions.invalidateExternalTracks()
             val workspace = state.value.searchWorkspace
             if (workspace.route == SearchWorkspaceRoute.SEARCH_RESULTS && categoryQuery.isNotBlank()) {
               mutableCategoryResults.value = CategorySearchView()
@@ -589,6 +610,11 @@ class ViriViriAppState internal constructor(
         onLoginRequested = ::openAccountWorkspace,
         onAccepted = ::applyAcceptedEngagement,
     ))
+    legacyServices?.account?.let { account ->
+      scope.launch {
+        account.state.collect { playerSession.captions.bindAccount(it.captionScope) }
+      }
+    }
     legacyServices?.takeIf { supports(PlatformFeature.LEGACY_INTERACTIONS) }?.let { legacy ->
       scope.launch {
         combine(state, legacy.account.state, videoContext) { ui, account, context -> Triple(ui.selected?.identity, account, context) }

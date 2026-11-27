@@ -597,6 +597,8 @@
   <string name="captions_loading_catalog">正在查询字幕语言…</string>
   <string name="captions_catalog_failed">字幕列表加载失败</string>
   <string name="captions_unavailable">当前视频没有可用字幕</string>
+  <string name="captions_sign_in_hint">登录 B 站后可尝试获取字幕</string>
+  <string name="captions_fetch_with_account">以已登录账号拉取</string>
   <string name="image_viewer_title">图片</string>
   <string name="image_load_failed">图片加载失败</string>
   <string name="image_export_failed">图片导出失败</string>

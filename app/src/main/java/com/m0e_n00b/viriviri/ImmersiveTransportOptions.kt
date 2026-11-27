@@ -36,6 +36,7 @@ internal data class ImmersiveOptionMenu(
     val selected: Int,
     val readOnly: Boolean = false,
     val disabledIndices: Set<Int> = emptySet(),
+    val actionIndex: Int = -1,
     val choose: (Int) -> Unit,
 )
 
@@ -78,15 +79,16 @@ internal fun ImmersiveTransportOptions(
             itemsIndexed(menu.labels) { index, label ->
               val selected = index == menu.selected
               val disabled = index in menu.disabledIndices
+              val action = index == menu.actionIndex
               val click = { menu.choose(index) }
-              val itemModifier = if (menu.readOnly || disabled) Modifier else if (menu.selected >= 0) {
+              val itemModifier = if (menu.readOnly || disabled) Modifier else if (menu.selected >= 0 && !action) {
                 Modifier.selectable(selected = selected, role = Role.RadioButton, onClick = click)
               } else Modifier.clickable(role = Role.Button, onClick = click)
               Row(itemModifier.fillMaxWidth().heightIn(min = 32.dp).padding(horizontal = 12.dp),
                   verticalAlignment = Alignment.CenterVertically) {
                 Text(label, Modifier.weight(1f), color = when {
                   disabled -> tokens.secondaryText
-                  selected -> theme.highlight
+                  selected || action -> theme.highlight
                   else -> tokens.text
                 }, style = MaterialTheme.typography.body2)
                 if (selected) Icon(Icons.Default.Check, null, tint = theme.highlight, modifier = Modifier.size(20.dp))

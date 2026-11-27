@@ -44,9 +44,23 @@ internal sealed interface CaptionTrack {
   data class External(val label: String, val load: () -> CaptionTimeline) : CaptionTrack
 }
 
-internal data class CaptionMenuItem(val label: String, val track: CaptionTrack?, val enabled: Boolean = true)
+internal data class CaptionMenuItem(
+    val label: String,
+    val track: CaptionTrack?,
+    val enabled: Boolean = true,
+    val fetchWithAccount: Boolean = false,
+) {
+  fun isSelected(current: CaptionTrack?): Boolean = enabled && !fetchWithAccount && track == current
+}
 
-internal enum class CaptionCatalog { IDLE, LOADING, READY, FAILED }
+internal enum class CaptionCatalog { IDLE, LOADING, READY, SIGN_IN_REQUIRED, FAILED }
+
+internal class CaptionSignInRequired : Exception("Sign in required to check for captions")
+
+internal data class CaptionAccountScope(val incognito: Boolean, val uid: Long?, val revision: Long) {
+  val isAnonymous: Boolean get() = incognito || uid == null
+  val canUseSavedAccount: Boolean get() = incognito && uid != null
+}
 
 internal data class CaptionMenuState(
     val embedded: List<CaptionTrack.Embedded> = emptyList(),
@@ -55,16 +69,37 @@ internal data class CaptionMenuState(
     val selected: CaptionTrack? = null,
     val pending: CaptionTrack.External? = null,
     val trackFailed: Boolean = false,
+    val account: CaptionAccountScope? = null,
+    val requestedWithSavedAccount: Boolean = false,
 ) {
   val tracks: List<CaptionTrack> get() = external + embedded
+  private val hasTracks: Boolean get() = external.isNotEmpty() || embedded.isNotEmpty()
+  private val needsSignIn: Boolean
+    get() = !hasTracks && (catalog == CaptionCatalog.SIGN_IN_REQUIRED ||
+        (catalog == CaptionCatalog.READY && account?.isAnonymous == true && !requestedWithSavedAccount))
+
+  val canFetchWithAccount: Boolean
+    get() = account?.canUseSavedAccount == true && !hasTracks &&
+        if (requestedWithSavedAccount) catalog == CaptionCatalog.FAILED else needsSignIn
+
+  fun beginCatalog(accountRetryFrom: CaptionMenuState?): CaptionMenuState? {
+    if (accountRetryFrom != null) {
+      if (accountRetryFrom !== this || !canFetchWithAccount) return null
+    } else if (requestedWithSavedAccount || (catalog != CaptionCatalog.IDLE && catalog != CaptionCatalog.FAILED)) {
+      return null
+    }
+    return copy(catalog = CaptionCatalog.LOADING, requestedWithSavedAccount = accountRetryFrom != null)
+  }
+
   @get:androidx.annotation.StringRes
-  private val statusRes: Int?
+  val statusRes: Int?
     get() = when {
       pending != null -> R.string.captions_loading_track
       trackFailed -> R.string.captions_track_failed
       catalog == CaptionCatalog.LOADING -> R.string.captions_loading_catalog
       catalog == CaptionCatalog.FAILED -> R.string.captions_catalog_failed
-      tracks.isEmpty() && catalog == CaptionCatalog.READY -> R.string.captions_unavailable
+      needsSignIn -> R.string.captions_sign_in_hint
+      !hasTracks && catalog == CaptionCatalog.READY -> R.string.captions_unavailable
       else -> null
     }
 
@@ -82,6 +117,9 @@ internal data class CaptionMenuState(
       add(CaptionMenuItem(label, track))
     }
     statusRes?.let { add(CaptionMenuItem(stringResource(it), null, enabled = false)) }
+    if (canFetchWithAccount) {
+      add(CaptionMenuItem(stringResource(R.string.captions_fetch_with_account), null, fetchWithAccount = true))
+    }
   }
 }
 
@@ -133,39 +171,47 @@ internal class PlaybackCaptions(private val player: Player) {
     catalogJob?.cancel()
     trackJob?.cancel()
     cache.clear()
-    mutableMenu.value = CaptionMenuState()
+    mutableMenu.value = CaptionMenuState(account = mutableMenu.value.account)
     applyTrack(null)
   }
 
-  fun invalidateExternalTracks() {
+  fun bindAccount(account: CaptionAccountScope?) {
+    if (mutableMenu.value.account == account) return
     catalogJob?.cancel()
     trackJob?.cancel()
     if (mutableMenu.value.selected is CaptionTrack.External) applyTrack(null)
     cache.clear()
     mutableMenu.value = mutableMenu.value.copy(
         external = emptyList(), catalog = CaptionCatalog.IDLE, pending = null, trackFailed = false,
+        account = account, requestedWithSavedAccount = false,
     )
   }
 
-  fun loadCatalog(load: (MediaIdentity) -> List<CaptionTrack.External>) {
-    val current = mutableMenu.value
-    if (current.catalog == CaptionCatalog.LOADING || current.catalog == CaptionCatalog.READY) return
-    val media = identity
-    if (media == null) {
-      mutableMenu.value = current.copy(catalog = CaptionCatalog.READY)
-      return
-    }
-    mutableMenu.value = current.copy(catalog = CaptionCatalog.LOADING)
+  fun loadCatalog(
+      media: MediaIdentity,
+      accountRetryFrom: CaptionMenuState?,
+      isCurrent: () -> Boolean,
+      load: (MediaIdentity) -> List<CaptionTrack.External>,
+  ) {
+    if (identity != media || !isCurrent()) return
+    mutableMenu.value = mutableMenu.value.beginCatalog(accountRetryFrom) ?: return
     catalogJob = scope.launch {
       try {
-        val result = withContext(Dispatchers.IO) { load(media) }
+        val result = withContext(Dispatchers.IO) {
+          ensureActive()
+          if (!isCurrent()) throw CancellationException("Caption request context changed")
+          load(media)
+        }
         coroutineContext.ensureActive()
-        mutableMenu.value = mutableMenu.value.copy(catalog = CaptionCatalog.READY, external = result)
+        if (isCurrent()) mutableMenu.value = mutableMenu.value.copy(catalog = CaptionCatalog.READY, external = result)
       } catch (cancelled: CancellationException) {
         throw cancelled
-      } catch (_: Exception) {
+      } catch (error: Exception) {
         coroutineContext.ensureActive()
-        mutableMenu.value = mutableMenu.value.copy(catalog = CaptionCatalog.FAILED)
+        if (isCurrent()) {
+          val status = if (error is CaptionSignInRequired) CaptionCatalog.SIGN_IN_REQUIRED else CaptionCatalog.FAILED
+          mutableMenu.value = mutableMenu.value.copy(catalog = status)
+        }
       }
     }
   }

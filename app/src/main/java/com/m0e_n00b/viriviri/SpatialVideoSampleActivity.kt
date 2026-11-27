@@ -1702,19 +1702,36 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
           composeViewCreator = { _, context -> ComposeView(context).apply {
             setThemedContent {
               playbackTool?.let { tool ->
-                val ui by ViriViriApplication.appState.state.collectAsState()
+                val app = ViriViriApplication.appState
+                val ui by app.state.collectAsState()
                 androidx.compose.runtime.LaunchedEffect(ui.selected?.identity) {
                   if (toolIdentity != ui.selected?.identity) closePlaybackTool()
                 }
                 if (tool == ImmersiveTool.TRANSPORT_OPTIONS || tool == ImmersiveTool.CAPTIONS) {
                   val menu = if (tool == ImmersiveTool.CAPTIONS) {
-                    val captions = ViriViriApplication.appState.playerSession.captions
+                    val identity = ui.selected?.identity
+                    val captions = app.playerSession.captions
                     val state by captions.menu.collectAsState()
-                    val items = state.items()
+                    val renderedMenu = state
+                    androidx.compose.runtime.LaunchedEffect(identity, renderedMenu.account) {
+                      if (playbackTool == ImmersiveTool.CAPTIONS && toolIdentity == identity) app.loadCaptionTracks(identity)
+                    }
+                    val items = renderedMenu.items()
                     ImmersiveOptionMenu(androidx.compose.ui.res.stringResource(R.string.playback_captions), items.map { it.label },
-                        selected = items.indexOfFirst { it.enabled && it.track == state.selected },
-                        disabledIndices = items.indices.filter { !items[it].enabled }.toSet()) { index ->
-                      items.getOrNull(index)?.takeIf { it.enabled }?.let { captions.select(it.track) }
+                        selected = items.indexOfFirst { it.isSelected(renderedMenu.selected) },
+                        disabledIndices = items.indices.filter { !items[it].enabled }.toSet(),
+                        actionIndex = items.indexOfFirst { it.fetchWithAccount }) { index ->
+                      val item = items.getOrNull(index)
+                      if (item?.enabled == true) {
+                        if (item.fetchWithAccount) {
+                          if (manipulationForeground && !stageClosed && playbackTool == ImmersiveTool.CAPTIONS &&
+                              toolIdentity == identity) {
+                            app.loadCaptionTracks(identity, accountRetryFrom = renderedMenu)
+                          }
+                        } else {
+                          captions.select(item.track)
+                        }
+                      }
                     }
                   } else playbackOptions
                   ImmersiveTransportOptions(menu, volumeSliderValue,
@@ -3109,12 +3126,8 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
   }
 
   private fun showStageSettingsMenu(anchor: View, includeDebug: Boolean = false) {
-    val app = ViriViriApplication.appState
     val actions = linkedMapOf<String, () -> Unit>()
-    actions[getString(R.string.playback_captions)] = {
-      app.loadCaptionTracks()
-      showPlaybackTool(ImmersiveTool.CAPTIONS, anchor)
-    }
+    actions[getString(R.string.playback_captions)] = { showPlaybackTool(ImmersiveTool.CAPTIONS, anchor) }
     actions.putAll(linkedMapOf(
         getString(R.string.playback_seek) to ::openImmersiveSeek,
         getString(R.string.playback_info) to { showPlaybackInformation(anchor) },

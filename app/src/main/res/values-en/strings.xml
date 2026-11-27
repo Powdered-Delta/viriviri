@@ -594,6 +594,8 @@
   <string name="captions_loading_catalog">Loading caption languages…</string>
   <string name="captions_catalog_failed">Could not load the caption list</string>
   <string name="captions_unavailable">No captions available for this video</string>
+  <string name="captions_sign_in_hint">Sign in to Bilibili to check for subtitles.</string>
+  <string name="captions_fetch_with_account">Fetch with signed-in account</string>
   <string name="image_viewer_title">Image</string>
   <string name="image_load_failed">Could not load the image</string>
   <string name="image_export_failed">Could not export the image</string>

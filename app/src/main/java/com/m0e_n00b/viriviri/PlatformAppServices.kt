@@ -17,6 +17,7 @@ internal class BilibiliLegacyServices(
     val loadWatchHistory: (EngagementSession, WatchCursor?) -> WatchPage,
     val deleteWatchHistory: suspend (String, EngagementSession) -> Unit,
     val clearWatchHistory: suspend (EngagementSession) -> Unit,
+    val loadCaptionTracksWithAccount: (MediaIdentity, EngagementSession) -> List<CaptionTrack.External>,
 ) {
   fun creatorIdentity(uid: Long): CreatorIdentity? =
       uid.takeIf { it > 0 }?.let { CreatorIdentity("bilibili", it.toString()) }
@@ -42,8 +43,9 @@ internal class PlatformAppServices(
 
   companion object {
     /** Called only by the selected Bilibili registry factory; the closure runs after AppState is ready. */
-    fun bilibili(provider: BilibiliPlaybackProvider): PlatformAppServices =
-        PlatformAppServices(BilibiliVideoPlatform(provider), searchCategory = provider::searchCategory,
+    fun bilibili(provider: BilibiliPlaybackProvider): PlatformAppServices {
+      val platform = BilibiliVideoPlatform(provider)
+      return PlatformAppServices(platform, searchCategory = provider::searchCategory,
             loadSeekStoryboard = provider::loadSeekStoryboard) { context, scope, callbacks ->
           val account = BilibiliAccountController(context, callbacks.onSessionChanged)
           provider.sessionCookieHeader = account::cookieHeader
@@ -56,8 +58,10 @@ internal class PlatformAppServices(
               provider::loadWatchHistory,
               historyApi::deleteWatchHistory,
               historyApi::clearWatchHistory,
+              platform::loadCaptionTracks,
           )
         }
+    }
   }
 }
 

@@ -17,6 +17,8 @@ internal class EngagementSession(val uid: Long, val revision: Long, private val 
   fun requireCurrent() { if (!current()) throw EngagementFailure("账号已变化，请重新打开互动页面") }
   fun forAction(admitted: () -> Boolean) = EngagementSession(uid, revision, cookies) { current() && admitted() }
   fun header(url: String) = cookies.header(url)
+  fun authenticatedHeader(url: String): String? =
+      if (cookies.value("SESSDATA", url).isNullOrBlank()) null else header(url)
   fun csrf(url: String): String = cookies.value("bili_jct", url)?.takeIf { it.isNotBlank() }
       ?: throw EngagementFailure("登录会话缺少操作凭证，请重新登录")
   override fun toString() = "EngagementSession(redacted)"

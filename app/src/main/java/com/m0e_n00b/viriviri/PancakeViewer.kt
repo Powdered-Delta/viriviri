@@ -44,6 +44,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.SeekParameters
 import com.m0e_n00b.spatialworkbench.compose.LocalWorkbenchTheme
@@ -215,13 +217,23 @@ internal fun PancakeViewer(
     }
   }
   fun openCaptions() {
-    app.loadCaptionTracks()
     overlay = PancakeOverlay.CAPTIONS
   }
+  val lifecycle = LocalLifecycleOwner.current.lifecycle
+  LaunchedEffect(identity, overlay == PancakeOverlay.CAPTIONS, captionMenu.account) {
+    if (overlay == PancakeOverlay.CAPTIONS) app.loadCaptionTracks(identity)
+  }
   val captionOptions: @Composable () -> Unit = {
-    captionMenu.items().forEach { item ->
-      PancakeOption(item.label, selected = item.enabled && item.track == captionMenu.selected, enabled = item.enabled) {
-        captionSession.select(item.track)
+    val renderedMenu = captionMenu
+    renderedMenu.items().forEach { item ->
+      PancakeOption(item.label, selected = item.isSelected(renderedMenu.selected), enabled = item.enabled) {
+        if (item.fetchWithAccount) {
+          if (overlay == PancakeOverlay.CAPTIONS && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+            app.loadCaptionTracks(identity, accountRetryFrom = renderedMenu)
+          }
+        } else {
+          captionSession.select(item.track)
+        }
       }
     }
   }

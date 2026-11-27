@@ -92,6 +92,7 @@ ViriViriApplication -> BuiltInPlatforms.load
 | --- | --- | --- |
 | `ViriViriApplication`／`ViriViriAppState` | 应用级产品状态及操作；推荐、搜索、账号、播放器参数 | 宿主读取同一实例；切换窗口不另建产品会话 |
 | `PlayerSession` | `setMediaSource`、`setMediaItem`；2D／沉浸式 Surface 接入 | 拒绝无效 Surface；同对象普通重复 attach 不重复绑定；按身份 detach，旧回调不清除新输出 |
+| `PlaybackCaptions` | 平面／沉浸式 CC 共用字幕轨与菜单状态 | 隐身默认匿名；手动账号查询仅用于当前分 P 的字幕列表。切换媒体或账号后丢弃旧的外部字幕列表与缓存 |
 | `ImmersiveMediaStageHost` | 语义目标 `immersive-video`、时钟、seek；将 core effect 转给宿主 | `attachOutputAfterHandoff` 显式重绑保留输出；`close()` 只丢弃宿主引用，不释放 SDK Surface |
 | `ImmersivePlaybackCanvasHost` | core 的画布事件与语义槽位集合 | 不代表主题几何已执行；下一步仍由 Workbench 宿主转换 |
 | `ImmersiveWorkbenchHost`／`ImmersiveWorkbenchReducer` | `dispatch(WorkbenchEvent)`／可见模块集合 | 模块不变时不重复应用；`applyCanvasSlots` 会折叠为一个产品事件，不是完整槽位直通 |

@@ -25,6 +25,15 @@
   shared notice per interaction area, without adding icons to each action.
   The incognito description distinguishes local search history from watch
   history. Localize new text in Simplified Chinese and English.
+- In both CC menus, an empty anonymous Bilibili catalogue explains that
+  signing in may reveal captions. Incognito users with a saved account can
+  explicitly check subtitles for the current part without leaving incognito.
+  Keep public/embedded tracks selectable. Distinguish a successful signed
+  empty result, a sign-in requirement, and a request failure.
+- Credentials from the explicit CC action go only to the current part's
+  subtitle metadata request, never to the subtitle CDN or other browse
+  requests. Changing the media or account discards the previous results.
+  Do not retry as the account when opening or reopening the CC menu.
 
 ## Verification
 
