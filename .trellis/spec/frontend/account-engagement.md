@@ -90,6 +90,10 @@ statistics through ViriViriAppState.applyAcceptedEngagement, only for matching U
   account cookies from providers and cloud history even when a saved account is
   available to interactions. Restore the saved interaction UID offline without
   publishing a signed-in profile.
+- Local search history is app-scoped, not account-scoped. Load and display the
+  same entries across sign-in and incognito changes. Record submitted terms in
+  the local store before requesting results; do not record automatic account
+  refreshes. Incognito still suppresses watch history.
 - Never read a signed relation or favorite folder as a side effect of mounting
   an incognito view. Only an explicit action can admit private preflight or
   reconciliation reads, with the original view lease and session revision.

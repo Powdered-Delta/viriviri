@@ -7,7 +7,13 @@
   person icon returns when it is off.
 - Private browsing sends no account cookies for ordinary requests, including
   search, video details, playback, profiles and public comment reading. It
-  records no search or watch history. Previously saved history is preserved.
+  records no watch history. Previously saved watch history is preserved.
+- Search history stays on this device and is shared by both hosts, regardless
+  of sign-in or incognito state. Keep existing entries visible and record
+  nonblank search submissions without waiting for results. Starting the app
+  in incognito or changing accounts/modes must not reset the list. Automatic
+  session refreshes must not add entries. Keep individual removal and clear
+  working in incognito.
 - If Bilibili explicitly requires sign-in to read comments, offer a labeled
   account retry. Do not retry automatically or change the browsing mode.
   Subsequent account-backed pages also require an explicit click.
@@ -17,7 +23,8 @@
   recovery and normal confirmations; add no mode-specific confirmation.
 - Reuse the existing transient message host once on entry. Use one short
   shared notice per interaction area, without adding icons to each action.
-  Localize new text in Simplified Chinese and English.
+  The incognito description distinguishes local search history from watch
+  history. Localize new text in Simplified Chinese and English.
 
 ## Verification
 

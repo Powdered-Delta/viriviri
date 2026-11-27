@@ -1,11 +1,29 @@
 package com.m0e_n00b.viriviri
 
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ImmersiveSearchTest {
+  @Test
+  fun appStateKeepsLocalSearchHistoryOutsideTheAccountAndResultLifecycles() {
+    val path = "src/main/java/com/m0e_n00b/viriviri/ViriViriAppState.kt"
+    val source = listOf(File(path), File("app/$path")).first { it.isFile }.readText()
+    val accountStartup = source.substringAfter("legacyServices = services.createLegacyServices(")
+        .substringBefore("legacyServices?.takeIf")
+    val modeToggle = source.substringAfter("fun toggleGuestModeFromOwnProfile(").substringBefore("internal val follows")
+    val submission = source.substringAfter("private fun submitSearch(").substringBefore("listJob =")
+
+    assertTrue(source.contains("history = appPreferences.loadSearchHistory()"))
+    assertFalse(accountStartup.contains("history ="))
+    assertFalse(modeToggle.contains("history ="))
+    assertFalse(submission.contains("guestMode"))
+    assertTrue(submission.contains("if (recordHistory)"))
+    assertTrue(submission.contains("updateSearchHistory("))
+  }
+
   @Test
   fun videoSearchEndpoint_usesTheVerifiedWbiSearchContract() {
     assertEquals("/x/web-interface/wbi/search/type", BilibiliPlaybackProvider.videoSearchEndpointPath())

@@ -432,15 +432,8 @@ class ViriViriAppState internal constructor(
     localWatchHistory.bind(null)
     if (!account.setGuestMode(enabled)) return
     hideEngagement()
-    val workspace = state.value.searchWorkspace
-    mutableState.value = state.value.copy(
-        appliedPlaybackIdentity = null,
-        searchWorkspace = workspace.copy(
-            history = if (enabled) emptyList() else appPreferences.loadSearchHistory(),
-            isHistoryExpanded = false,
-        ),
-    )
-    if (workspace.route == SearchWorkspaceRoute.SEARCH_EMPTY) refreshHotSearch()
+    mutableState.value = state.value.copy(appliedPlaybackIdentity = null)
+    if (state.value.searchWorkspace.route == SearchWorkspaceRoute.SEARCH_EMPTY) refreshHotSearch()
     current.selected?.let { selected ->
       player.stop()
       player.clearMediaItems()
@@ -596,10 +589,6 @@ class ViriViriAppState internal constructor(
         onLoginRequested = ::openAccountWorkspace,
         onAccepted = ::applyAcceptedEngagement,
     ))
-    if (guestMode) {
-      val workspace = state.value.searchWorkspace
-      mutableState.value = state.value.copy(searchWorkspace = workspace.copy(history = emptyList()))
-    }
     legacyServices?.takeIf { supports(PlatformFeature.LEGACY_INTERACTIONS) }?.let { legacy ->
       scope.launch {
         combine(state, legacy.account.state, videoContext) { ui, account, context -> Triple(ui.selected?.identity, account, context) }
@@ -1157,11 +1146,6 @@ class ViriViriAppState internal constructor(
     listJob?.cancel()
     nextCursorJob?.cancel()
     val requestId = searchRequestTracker.beginRequest()
-    val history = mutableState.value.searchWorkspace.history
-    val updatedHistory = if (!guestMode && recordHistory && normalizedQuery.isNotBlank()) {
-      (listOf(normalizedQuery) + history).distinct().take(MAX_SEARCH_HISTORY)
-          .also(appPreferences::saveSearchHistory)
-    } else history
     if (normalizedQuery.isBlank()) {
       mutableState.value =
           mutableState.value.copy(
@@ -1181,6 +1165,10 @@ class ViriViriAppState internal constructor(
           )
       return
     }
+    if (recordHistory) {
+      val history = mutableState.value.searchWorkspace.history
+      updateSearchHistory((listOf(normalizedQuery) + history).distinct().take(MAX_SEARCH_HISTORY))
+    }
     listJob =
         scope.launch {
           mutableState.value =
@@ -1199,7 +1187,6 @@ class ViriViriAppState internal constructor(
                           editor = if (keepEditor) state.value.searchWorkspace.editor
                               else TextFieldValue(normalizedQuery, TextRange(normalizedQuery.length)),
                           route = SearchWorkspaceRoute.SEARCH_RESULTS,
-                          history = updatedHistory,
                           scrollPosition = ListScrollPosition(),
                           options = options,
                           category = targetCategory,
