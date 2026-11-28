@@ -810,7 +810,7 @@ GlobalNavigation（Compose，MRPanel 宿主）
 单独用 Dock 临时打开面板时，状态保持在独立开关模式。没有选中视频时，只切换视频列表。接受选片后收起列表。
 
 [实现] 驾驶舱的弹幕模式入口在 Dock。按钮显示当前模式。可选左右纵深、标准幕布和半透明头盔弹幕。
-`CockpitDanmakuFrames` 为三个模式共用一套播放时钟和调度器。左右纵深模式保留幕布上的固定弹幕。
+`CockpitDanmakuFrames` 为三个模式共用一套播放时钟和调度器；`DanmakuGroupDispatcher` 在左右纵深模式把滚动弹幕分到互斥的两组轨道，固定弹幕留在幕布。
 退出驾驶舱时弹幕回到标准幕布模式，字幕继续由舞台绘制。Header 左侧为 viriviri 主页入口，中部上下两行显示时间与电量，右侧保留搜索、我的、更多和 2D。
 更多提供独立透视开关、场景及画面亮度和二级场景选择。两条栏空闲时半透明，指向时增强轮廓。
 
@@ -1078,7 +1078,7 @@ stage_backdrop_panel（StageBackdrop）
 
 danmaku_overlay_panel（createStageDanmakuMesh 直接采样 Compose 纹理，完整 16:9）
 ├── Text（playbackCaptionText，按实际视频内容底边定位）
-└── Canvas（DanmakuOverlay）→ DanmakuCanvasRuntime.advance(playerPosition, flightTime)
+└── Canvas（DanmakuOverlay，读取当前模式的同一份运行时帧）
     ├── 上部 85% 可绘区域（clipRect + danmakuBaseline，38px 基础字体 / 4px 描边）
     │   ├── SCROLLING    12 条泳道，6s 从右向左
     │   ├── TOP_FIXED     3 条泳道，4s 居中固定于可绘区域上方 24%
@@ -1094,7 +1094,9 @@ danmaku_overlay_panel（createStageDanmakuMesh 直接采样 Compose 纹理，完
 ContentPlaybackRequest（MediaIdentity + generation）
   -> PlatformContentSession.danmakuSource -> DanmakuDataSource
      -> DanmakuStreamSource（窗口在途去重、预取、事件与测量缓存）
-        -> 每个 DanmakuCanvasRuntime（独立车道与 seek 重建）
+        -> 每个 DanmakuCanvasRuntime（到期判定与 seek 重建）
+           -> DanmakuGroupDispatcher（输出组 + 首个可用轨道）
+              -> CockpitDanmakuFrames（每条只投向幕布、单侧轨或头盔）
 ```
 
 `DanmakuOverlayProps.playbackRequest` 是已应用身份及代次的组合重建键，由 `appliedDanmakuRequest()` 准入；解析中或失败后为 null，不创建或绘制新媒体弹幕。旧代次回调不能取得新 stream。
@@ -1419,8 +1421,9 @@ SHORTS_COMMENTS  [契约]
 | --- | --- | --- |
 | 弹幕事件 | `DanmakuEvent` | 实现 |
 | 弹幕泳道族 | `DanmakuLaneFamily`（`SCROLLING` / `TOP_FIXED` / `BOTTOM_FIXED`） | 实现 |
-| 泳道预计算辅助 | `DanmakuLaneAssignment` / `prepareDanmaku()` / `scheduleDanmakuLanes()`（[源码](../app/src/main/java/com/m0e_n00b/viriviri/DanmakuLaneScheduler.kt)） | **[未接线]** 仅保留辅助源码／测试，不是生产 streaming 入口；AppState 旧预加载路径已移除，真实轨道占用在 `DanmakuCanvasRuntime` 内按 Canvas 管理 |
-| 弹幕运行时 | `DanmakuCanvasRuntime` / `DanmakuStreamSource` / `ActiveDanmaku`（[源码](../app/src/main/java/com/m0e_n00b/viriviri/DanmakuRuntime.kt)） | [实现] 单请求共享窗口／测量缓存，各 Canvas 独立车道、时钟与 seek 重建 |
+| 泳道预计算辅助 | `DanmakuLaneAssignment` / `prepareDanmaku()` / `scheduleDanmakuLanes()`（[源码](../app/src/main/java/com/m0e_n00b/viriviri/DanmakuLaneScheduler.kt)） | **[未接线]** 仅保留辅助源码／测试，不是生产 streaming 入口 |
+| 弹幕运行时 | `DanmakuCanvasRuntime` / `DanmakuStreamSource` / `ActiveDanmaku`（[源码](../app/src/main/java/com/m0e_n00b/viriviri/DanmakuRuntime.kt)） | [实现] 单请求共享窗口／测量缓存，各 Canvas 独立占用记录、时钟与 seek 重建 |
+| 弹幕输出组分发 | `DanmakuGroupDispatcher`（[源码](../app/src/main/java/com/m0e_n00b/viriviri/DanmakuGroupDispatcher.kt)） | [实现，app] 现有模式下单次分组和轨道准入；主题组仍是独立契约。见[组件手册](components/app.md#72-实际弹幕路径与遗留辅助逻辑) |
 | 渲染度量 | `DanmakuRenderMetrics` / `DanmakuRenderConfig` | 实现 |
 | 平台窗口数据源 | `DanmakuDataSource` / `windowDurationMs` / `loadWindow` / `EmptyDanmakuDataSource`（[源码](../app/src/main/java/com/m0e_n00b/viriviri/DanmakuSource.kt)） | [实现，app] 单媒体身份、毫秒半开窗口；失败抛出，空列表只表示成功空窗 |
 | B 站生产协议解析 | `buildBilibiliDanmakuEvent()` / `BilibiliDanmakuProto.parseStrict()` | [实现，B 站适配器] 生产窗口使用严格 protobuf；CID／分片换算不进入通用 runtime，Fake 不调用此路径 |

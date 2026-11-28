@@ -1,6 +1,7 @@
 package com.m0e_n00b.viriviri
 
 import com.m0e_n00b.spatialworkbench.core.DanmakuEvent
+import com.m0e_n00b.spatialworkbench.core.DanmakuLaneFamily
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -36,10 +37,13 @@ class DanmakuCanvasRuntimeTest {
   private fun scrolling(id: String, ms: Long, text: String = "c", weight: Int = DanmakuEvent.WEIGHT_UNKNOWN) =
       DanmakuEvent(id, ms, text, weight = weight)
 
+  private fun fixed(id: String, ms: Long, family: DanmakuLaneFamily) =
+      DanmakuEvent(id, ms, id, laneFamily = family, emissionDirection = null)
+
   private fun DanmakuCanvasRuntime.advanceAtNormalSpeed(
       positionMs: Long,
-      distributeScrollingLanes: Boolean = false,
-  ) = advance(positionMs, positionMs.coerceAtLeast(0L), distributeScrollingLanes)
+      mode: CockpitDanmakuMode = CockpitDanmakuMode.STAGE,
+  ) = advance(positionMs, positionMs.coerceAtLeast(0L), mode)
 
   @Test
   fun differentMediaRatesKeepTheSameFlightAndRetirementTimes() {
@@ -96,6 +100,107 @@ class DanmakuCanvasRuntimeTest {
   }
 
   @Test
+  fun scrollingTrackReopensBeforeThePreviousCommentLeaves() {
+    val runtime = DanmakuCanvasRuntime(fakeSource(listOf(
+        scrolling("lead", 0L, "longtext"),
+        scrolling("too-close", 600L),
+        scrolling("clear", 850L),
+    )), DanmakuRenderConfig(scrollingLaneCount = 1))
+
+    runtime.advanceAtNormalSpeed(0L)
+    runtime.advanceAtNormalSpeed(600L)
+    assertEquals(listOf("lead"), runtime.active.map { it.event.id })
+    runtime.advanceAtNormalSpeed(849L)
+    assertEquals(listOf("lead"), runtime.active.map { it.event.id })
+    runtime.advanceAtNormalSpeed(850L)
+
+    assertEquals(listOf("lead", "clear"), runtime.active.map { it.event.id })
+    assertEquals(listOf(0, 0), runtime.active.map { it.lane })
+    assertEquals(listOf(0L, 850L), runtime.active.map { it.startTickMs })
+    assertEquals(6_000L, runtime.active.first().expiresAtMs)
+  }
+
+  @Test
+  fun aFasterLongFollowerCannotCatchThePredecessorAfterEntry() {
+    val runtime = DanmakuCanvasRuntime(fakeSource(listOf(
+        scrolling("short", 0L),
+        scrolling("would-catch-up", 600L, "x".repeat(40)),
+        scrolling("safe", 2_500L, "x".repeat(40)),
+    )), DanmakuRenderConfig(scrollingLaneCount = 1))
+
+    runtime.advanceAtNormalSpeed(0L)
+    runtime.advanceAtNormalSpeed(600L)
+    assertEquals(listOf("short"), runtime.active.map { it.event.id })
+    runtime.advanceAtNormalSpeed(2_500L)
+
+    assertEquals(listOf("short", "safe"), runtime.active.map { it.event.id })
+    val lead = runtime.active[0]
+    val follower = runtime.active[1]
+    val width = DANMAKU_SCROLLING_TRACK_WIDTH_PX
+    val leadStroke = lead.metrics.outlineWidthPx / 2f
+    val followerStroke = follower.metrics.outlineWidthPx / 2f
+    for (side in CockpitDanmakuSide.entries) {
+      for (tick in longArrayOf(follower.startTickMs, lead.expiresAtMs)) {
+        val leadX = scrollingDanmakuX(width, lead.metrics.textWidthPx,
+            tick.toFloat() / runtime.config.scrollingDurationMs, side, leadStroke + 2f)
+        val followerX = scrollingDanmakuX(width, follower.metrics.textWidthPx,
+            (tick - follower.startTickMs).toFloat() / runtime.config.scrollingDurationMs, side, followerStroke + 2f)
+        val gap = if (side == CockpitDanmakuSide.RIGHT) followerX - leadX - lead.metrics.textWidthPx
+        else leadX - followerX - follower.metrics.textWidthPx
+        assertTrue("Painted gap $gap on $side at $tick", gap > leadStroke + followerStroke)
+      }
+    }
+  }
+
+  @Test
+  fun denseFeedKeepsAdmittingItemsDuringTheFirstCrossing() {
+    val positions = 0L..5_900L step 100L
+    val runtime = DanmakuCanvasRuntime(
+        fakeSource(positions.map { scrolling("c$it", it) }), DanmakuRenderConfig(scrollingLaneCount = 2))
+
+    for (position in positions) runtime.advanceAtNormalSpeed(position)
+
+    assertEquals(positions.toList(), runtime.active.map { it.startTickMs })
+    assertTrue(runtime.active.groupBy { it.lane }.values.all { track ->
+      track.zipWithNext().all { (first, second) -> second.startTickMs - first.startTickMs >= 200L }
+    })
+  }
+
+  @Test
+  fun hotFeedBoundsRollingWorkWithoutBlockingFixedComments() {
+    val events = (0L..6_100L step 100L).flatMap { position ->
+      (0 until 12).map { scrolling("$position-$it", position) }
+    } + fixed("pinned", 5_000L, DanmakuLaneFamily.TOP_FIXED)
+    val runtime = DanmakuCanvasRuntime(fakeSource(events))
+
+    for (position in 0L..6_000L step 100L) runtime.advanceAtNormalSpeed(position)
+    assertEquals(240, runtime.active.count { it.family == DanmakuLaneFamily.SCROLLING })
+    assertTrue(runtime.active.any { it.event.id == "pinned" })
+    assertTrue(runtime.active.none { it.startTickMs == 6_000L })
+
+    runtime.advanceAtNormalSpeed(6_100L)
+
+    assertEquals(240, runtime.active.count { it.family == DanmakuLaneFamily.SCROLLING })
+    assertEquals(12, runtime.active.count { it.startTickMs == 6_100L })
+  }
+
+  @Test
+  fun fixedTracksStillRequireTheFullDwellAndKeepTheirOwnFamilies() {
+    val runtime = DanmakuCanvasRuntime(fakeSource(listOf(
+        fixed("top", 0L, DanmakuLaneFamily.TOP_FIXED),
+        fixed("too-early", 600L, DanmakuLaneFamily.TOP_FIXED),
+        fixed("bottom", 600L, DanmakuLaneFamily.BOTTOM_FIXED),
+        fixed("next", 1_001L, DanmakuLaneFamily.TOP_FIXED),
+    )), DanmakuRenderConfig(fixedLaneCount = 1, fixedDurationMs = 1_000L))
+
+    runtime.advanceAtNormalSpeed(0L)
+    runtime.advanceAtNormalSpeed(600L)
+    assertEquals(listOf("top", "bottom"), runtime.active.map { it.event.id })
+    runtime.advanceAtNormalSpeed(1_001L)
+    assertEquals(listOf("bottom", "next"), runtime.active.map { it.event.id })
+  }
+
+  @Test
   fun twoCanvasesScheduleIndependentlyOverSharedSource() {
     val segment = (0 until 20).map { scrolling("e$it", 0L, "comment $it") }
     val requests = mutableListOf<Pair<Long, Long>>()
@@ -124,14 +229,41 @@ class DanmakuCanvasRuntimeTest {
         scrolling("third", 16_000L),
     ))
     val runtime = DanmakuCanvasRuntime(source)
-    runtime.advanceAtNormalSpeed(0L, distributeScrollingLanes = true)
+    runtime.advanceAtNormalSpeed(0L, CockpitDanmakuMode.SIDE)
     assertEquals(0, runtime.active.single().lane % 2)
-    for (position in 1_000L..8_000L step 1_000L) runtime.advanceAtNormalSpeed(position, distributeScrollingLanes = true)
+    for (position in 1_000L..8_000L step 1_000L) runtime.advanceAtNormalSpeed(position, CockpitDanmakuMode.SIDE)
     assertEquals("second", runtime.active.single().event.id)
     assertEquals(1, runtime.active.single().lane % 2)
-    for (position in 9_000L..16_000L step 1_000L) runtime.advanceAtNormalSpeed(position, distributeScrollingLanes = true)
+    for (position in 9_000L..16_000L step 1_000L) runtime.advanceAtNormalSpeed(position, CockpitDanmakuMode.SIDE)
     assertEquals("third", runtime.active.single().event.id)
     assertEquals(0, runtime.active.single().lane % 2)
+  }
+
+  @Test
+  fun groupDispatchFallsBackToTheOtherSideAndKeepsTrackHistoryWhenChangingMode() {
+    val runtime = DanmakuCanvasRuntime(fakeSource(listOf(
+        scrolling("left", 0L),
+        scrolling("right", 100L, "x".repeat(40)),
+        scrolling("left-again", 300L),
+        scrolling("left-fallback", 600L),
+        scrolling("blocked-after-switch", 610L),
+        scrolling("headset", 1_000L),
+    )), DanmakuRenderConfig(scrollingLaneCount = 2))
+
+    for (position in longArrayOf(0L, 100L, 300L, 600L)) {
+      runtime.advanceAtNormalSpeed(position, CockpitDanmakuMode.SIDE)
+    }
+    assertEquals(listOf("left", "right", "left-again", "left-fallback"), runtime.active.map { it.event.id })
+    assertEquals(listOf(0, 1, 0, 0), runtime.active.map { it.lane })
+
+    runtime.advanceAtNormalSpeed(610L, CockpitDanmakuMode.HEADSET)
+    assertEquals(4, runtime.activeCount)
+    runtime.advanceAtNormalSpeed(1_000L, CockpitDanmakuMode.HEADSET)
+    assertEquals(listOf("left", "right", "left-again", "left-fallback", "headset"), runtime.active.map { it.event.id })
+    assertEquals(listOf(0L, 100L, 300L, 600L, 1_000L), runtime.active.map { it.startTickMs })
+    assertTrue(runtime.active.all {
+      danmakuOutput(it.family, it.lane, CockpitDanmakuMode.HEADSET) == CockpitDanmakuOutput.HEADSET
+    })
   }
 
   @Test

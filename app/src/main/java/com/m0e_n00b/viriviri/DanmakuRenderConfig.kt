@@ -10,7 +10,7 @@ package com.m0e_n00b.viriviri
  * be passed into the pure scheduling functions.
  */
 data class DanmakuRenderConfig(
-    /** Scroll-lane count for one canvas; bounds simultaneously-visible scrolling items. */
+    /** Scroll-lane count for one canvas. Each lane may contain several separated items. */
     val scrollingLaneCount: Int = 12,
     /** Top/bottom fixed (pinned) lane counts for one canvas. */
     val fixedLaneCount: Int = 3,
@@ -25,7 +25,7 @@ data class DanmakuRenderConfig(
     val weightThreshold: Int = 0,
     /**
      * When true, reject events that have no free lane instead of overlapping them; false keeps the
-     * legacy "always place" behavior (packs every event into the least-busy lane).
+     * legacy overlap fallback (packs events into the least-busy lane).
      */
     val rejectWhenNoFreeLane: Boolean = true,
     /** Fraction (0..1) of canvas height usable by all comment families; bottom stays clear for subtitles. */

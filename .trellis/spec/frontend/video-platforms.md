@@ -101,6 +101,30 @@ Playback speed changes emission timing in real time, while the flight speed of
 already emitted text stays the same. Stop the flight clock while paused or
 buffering.
 
+## Danmaku Track Admission
+
+The 100 ms bucket is an event index, not a release cadence. Compare the event's
+original timestamp to the media position before trying to place it. Use the
+flight clock for track occupancy, and never queue an event past its due tick
+just because no track could accept it.
+
+`DanmakuGroupDispatcher` chooses the eligible output group and then its first
+safe track. Screen and headset use the full logical track set; the side rails
+partition it, alternate preference, and try the opposite rail if needed.
+Side-mode fixed comments remain on the screen. Group membership is a partition,
+not a request to duplicate, reset, or retime an active event.
+
+In each scrolling track the newest item must clear the entry edge, and an
+incoming faster item must stay behind until the predecessor exits. See the
+[PiliPlus renderer's pinned track check](https://github.com/bggRGjQaUbCoE/canvas_danmaku/blob/435063d093bdc0dde70616a2c30552411c9e13e0/lib/danmaku_screen.dart#L394-L415).
+Compare painted widths (including stroke); do not reserve a rolling track for
+the full crossing time. Keep the renderer's minimum track width relative to
+glyph scale consistent with admission, including on narrow canvases and mode
+switches. Fixed tracks still require the full dwell interval. Production drops
+surplus due items, with a rolling active-item ceiling independent of fixed
+items. Test short reuse, a long catching-up follower, a dense time sequence, and
+side fallback/mode transitions against the production runtime.
+
 ## Startup Configuration
 
 The packaged JSON selects an already registered platform ID. It is not an

@@ -236,7 +236,11 @@ AppInputField(
 
 视频进度决定发射时刻，`DanmakuFlightClock` 按独立单调时钟推进已发射弹幕，倍速不会改变飞行速度，暂停和缓冲期间停止推进。驾驶舱的幕布、纵深与头盔弹幕由同一舞台生产者驱动，`CockpitDanmakuFrames` 把帧交给侧轨或头盔输出。`DanmakuRenderConfig`、`DanmakuRenderMetrics` 和 `danmakuBaseline` 共享实际字号、轮廓及基线几何。压暗和弹幕覆盖层均无额外的视频 Surface。
 
-[DanmakuLaneScheduler](../../app/src/main/java/com/m0e_n00b/viriviri/DanmakuLaneScheduler.kt) 的 `prepareDanmaku` → `mergeDanmakuEvents`／`scheduleDanmakuLanes` 仍有源码及测试，但不是生产 streaming 入口。AppState 已移除旧的无人调用预加载路径；实际车道占用由 `DanmakuCanvasRuntime` 按 Canvas 管理，不能按旧调度器推断。
+[DanmakuGroupDispatcher](../../app/src/main/java/com/m0e_n00b/viriviri/DanmakuGroupDispatcher.kt) 在到期事件和轨道之间做单次分配。幕布和头盔各使用完整轨道集合；舱侧用两组互不重叠的轨道，优先交替、不可放时尝试另一侧，固定弹幕仍留在幕布。模式切换共用逻辑轨道、占用记录和飞行时间，不重新发射已经在飞的弹幕。
+
+滚动轨道采用 [PiliPlus 的画布轨道检查](https://github.com/bggRGjQaUbCoE/canvas_danmaku/blob/435063d093bdc0dde70616a2c30552411c9e13e0/lib/danmaku_screen.dart#L394-L415)：含描边的前一条让出入口，且后一条在前者离场前追不上，就允许同轨入场。100 ms 分桶只用于索引，发射仍按原始视频时间。固定轨道仍等完整驻留；生产运行时不排队补发，并对每个 runtime 限制同时在飞的滚动项为 240 条，固定项不占这部分预算。窄 2D Canvas 会按轨道宽度约束滚动字号，避免改尺寸后破坏已分配的同轨间距。
+
+[DanmakuLaneScheduler](../../app/src/main/java/com/m0e_n00b/viriviri/DanmakuLaneScheduler.kt) 的 `prepareDanmaku` → `mergeDanmakuEvents`／`scheduleDanmakuLanes` 仍有源码及测试，但不是生产 streaming 入口。`DanmakuCanvasRuntime` 持有实际生产分发器；新分发器也不接入主题组配置或跨层遮挡。
 
 ## 8. ECS 与主要系统
 
@@ -307,6 +311,7 @@ AppInputField(
 | [CockpitResetCoverSystem.kt](../../app/src/main/java/com/m0e_n00b/viriviri/CockpitResetCoverSystem.kt) | 物理复位保护盖 |
 | [CockpitUi.kt](../../app/src/main/java/com/m0e_n00b/viriviri/CockpitUi.kt) | 驾驶舱 Dock、两侧面板与物理按钮 UI |
 | [CockpitWorkbenchState.kt](../../app/src/main/java/com/m0e_n00b/viriviri/CockpitWorkbenchState.kt) | 驾驶舱工作台模块组合 |
+| [DanmakuGroupDispatcher.kt](../../app/src/main/java/com/m0e_n00b/viriviri/DanmakuGroupDispatcher.kt) | 既有输出分组、滚动轨道尾项准入和固定轨道占用 |
 | [DanmakuLaneScheduler.kt](../../app/src/main/java/com/m0e_n00b/viriviri/DanmakuLaneScheduler.kt) | 见本文对应职责章节；源码为准确签名与默认值来源 |
 | [DanmakuLayout.kt](../../app/src/main/java/com/m0e_n00b/viriviri/DanmakuLayout.kt) | 见本文对应职责章节；源码为准确签名与默认值来源 |
 | [DanmakuMerge.kt](../../app/src/main/java/com/m0e_n00b/viriviri/DanmakuMerge.kt) | 见本文对应职责章节；源码为准确签名与默认值来源 |

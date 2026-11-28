@@ -26,7 +26,7 @@
 2. **布局仍主要来自场景与 app 配置。** SlotPlacement 的声明、解析和校验已实现，主题几何尚未形成统一的运行时应用链。输入台有独立场景组，不能把所有面板都描述为舞台子级。
 3. **当前抓取由 SpatialManipulationSystem 收口。** 主幕布与输入台分别绑定，操作、约束和形变在同一管线中处理；GrabPilotSystem 源码保留但未注册。GrabGroupSpec 等主题模型还不等于此管线的动态配置。
 4. **当前舞台生产路径是 PlaybackStageController／PlaybackStagePanelRenderer。** 原 reshapeStageOverlay／StageOverlayReshapeSystem 属于历史实现；playback-stage-core 中 StageCoordinator 是独立契约，尚未替代当前生产路径。
-5. **真实弹幕由 DanmakuStreamSource／DanmakuCanvasRuntime 渲染。** 独立的多 Surface 分配模型、DanmakuAllocator 和字幕／翻译扩展点不代表运行时已接入。旧 loadDanmaku → prepareDanmaku → mergeDanmakuEvents 入口未被当前生产调用。
+5. **真实弹幕由 DanmakuStreamSource／DanmakuCanvasRuntime 驱动。** app 的 `DanmakuGroupDispatcher` 仅给既有幕布、侧轨和头盔模式分配逻辑轨道；主题多 Surface 模型、DanmakuAllocator 和字幕／翻译扩展点没有因此接线。见[实际弹幕路径](components/app.md#72-实际弹幕路径与遗留辅助逻辑)。旧 loadDanmaku → prepareDanmaku → mergeDanmakuEvents 入口未被当前生产调用。
 6. **主题 JSON 解析、版本迁移、目录和校验已实现。** ThemeValidator 的引用存在性检查取决于调用方注入目录；未提供目录不能当作相关对象已存在。校验通过不代表主题已应用。
 7. **当前注册 11 个常规面板，DEBUG 另加手腕面板；视频输出在注册表之外直接创建。** 中心工作区、图片查看器、输入台和输入抓手都有当前结构说明，不能沿用「场景只有 3 个节点」的旧结论。
 8. **偏好设置写入 4 个当前 key，另读 3 个旧曲率 key。** 舞台缩放、统一曲率与舞台高度可持久化；输入台仅保留进程内手动高度。账号敏感凭据由独立安全存储负责。
@@ -89,7 +89,7 @@
 | --- | --- |
 | DanmakuSurfaceGroup／DepthLayer／LaneSet／OcclusionDomain | 已有 core 模型和校验／分配纯逻辑，未接当前多 Surface runtime |
 | DanmakuAllocator | 已有确定性分配逻辑，不绘制字形、不读取头姿、不创建 Surface |
-| 当前弹幕生产链 | DanmakuStreamSource 分段数据 + DanmakuCanvasRuntime 轨道与绘制；当前单 overlay |
+| 当前弹幕生产链 | DanmakuStreamSource 分段数据 + DanmakuCanvasRuntime／DanmakuGroupDispatcher 逻辑轨道与既有输出组 |
 | 旧 LaneScheduler／Merge | 源码保留；旧 loadDanmaku 入口未被生产调用 |
 | 字幕／翻译／多层 renderer | 扩展契约不等于产品能力；见[core 手册](components/core.md) |
 | 弹幕／压暗层尺寸与视频 | 当前按舞台 viewport 与视频内容适配分别处理，见生产渲染；不能沿用旧「16:10」诊断作为当前结论 |
@@ -426,8 +426,8 @@ DanmakuSurfaceGroup ────────────┘         │
 
 - **不要为死代码建模**：`DanmakuLaneScheduler`（`prepareDanmaku` / `scheduleDanmakuLanes`）当前
   **入口不可达**（唯一入口 `ViriViriAppState.loadDanmaku()` 无生产调用者）；`mergeDanmakuEvents`
-  同样死代码。真实的轨道占用在 `DanmakuCanvasRuntime` 内 per-surface。因此 `DanmakuGroupAllocator`
-  的新建应**把 `DanmakuCanvasRuntime` 的轨道状态提升为 group 级**，而不是去接线一个已死的 scheduler。
+  同样未接线。真实的轨道占用由 `DanmakuCanvasRuntime` 持有的 `DanmakuGroupDispatcher` 管理。
+  后续接主题组应复用这条生产路径，不接线旧 scheduler。
 - `media-overlay` 合同目前被 app 消费的只有 4 个类型（`DanmakuEvent` / `DanmakuLaneFamily` /
   `DanmakuEmissionDirection` / `OverlayStyleOverride`）；其余（含 `DanmakuSurfaceGroup`、
   `DanmakuOcclusionDomain`、`DanmakuAllocator`、`DanmakuOcclusionPolicy`）**零 runtime 读取**。
@@ -877,7 +877,7 @@ ResolvedPanelPlacement       panelId -> (anchor, local pose, size, shape, depth,
 | 画布可见性**来源** | **两套并存**：`ImmersiveWorkbenchReducer.modules()` 与 `PlaybackCanvasReducer.visibleSlots()`；最终由前者决定 | `ui-structure-and-terminology.md:752-755` |
 | 面板几何 | `WorkbenchLayoutConfig.DEFAULT`（Kotlin 常量），经 Activity 直接写 `Transform` | `WorkbenchLayoutConfig.kt:21-111`；`SpatialVideoSampleActivity.kt:271` |
 | 抓取操控 | SDK `TransformParent` 传播（**待头显验证**），无 app 侧镜像系统 | `SpatialVideoSampleActivity.kt:691-707,717,1051` |
-| 弹幕轨道/分配 | `DanmakuCanvasRuntime` 内 per-surface（当前仅 1 个实例） | `DanmakuRuntime.kt:154-169` |
+| 弹幕轨道/分配 | `DanmakuCanvasRuntime` 持有 `DanmakuGroupDispatcher`；同一空间运行时跨输出共用逻辑轨道，2D 独立 | [组件手册](components/app.md#72-实际弹幕路径与遗留辅助逻辑) |
 | 业务 action | `ViriViriAppState` / Activity 方法 | — |
 
 **目标（尚未实现，需 Phase 1–5）**

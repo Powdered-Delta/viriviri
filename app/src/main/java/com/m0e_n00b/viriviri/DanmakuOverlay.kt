@@ -77,7 +77,7 @@ internal fun DanmakuOverlay(
         }
         val activeRuntime = checkNotNull(runtime)
         val position = currentProps.playerPositionMs().coerceAtLeast(0L)
-        activeRuntime.advance(position, flightTime, distributeScrollingLanes = frames.mode == CockpitDanmakuMode.SIDE)
+        activeRuntime.advance(position, flightTime, frames.mode)
         if (playing && lastHealthCheckMs <= nowMs - DANMAKU_HEALTH_INTERVAL_MS) {
           source.recoverCurrentWindow(position)
           lastHealthCheckMs = nowMs
@@ -124,16 +124,20 @@ internal fun DanmakuFrameCanvas(
     val drawableHeight = trackHeight * renderConfig.showArea
     if (trackWidth <= 0f || drawableHeight <= 0f) return@Canvas
     val activeMode = mode()
-    val glyphScale = when {
-      headset -> minOf(trackWidth / 960f, trackHeight / 540f) * .78f
-      side != null -> minOf(trackWidth / 960f, trackHeight / 540f)
+    val widthScale = trackWidth / DANMAKU_SCROLLING_TRACK_WIDTH_PX
+    val baseGlyphScale = when {
+      headset -> minOf(widthScale, trackHeight / 540f) * .78f
+      side != null -> minOf(widthScale, trackHeight / 540f)
       else -> 1f
     }
+    // A narrow 2D canvas must keep the same minimum track width relative to scrolling glyphs.
+    val scrollingGlyphScale = minOf(baseGlyphScale, widthScale)
     clipRect(left = paddingX, top = paddingY, right = paddingX + trackWidth, bottom = paddingY + drawableHeight) {
       drawIntoCanvas { canvas ->
         for (item in currentFrame.items) {
           if (danmakuOutput(item.family, item.lane, activeMode) != output) continue
           val scrolling = item.family == DanmakuLaneFamily.SCROLLING
+          val glyphScale = if (scrolling) scrollingGlyphScale else baseGlyphScale
           val duration = if (scrolling) config.scrollingDurationMs else config.fixedDurationMs
           val progress = (currentFrame.flightTimeMs - item.startTickMs).coerceIn(0L, duration).toFloat() / duration
           val metrics = item.metrics
@@ -163,7 +167,7 @@ internal fun DanmakuFrameCanvas(
 
           fillPaint.getTextBounds(item.text, 0, item.text.length, textBounds)
           fillPaint.getFontMetrics(fontMetrics)
-          val inkWidth = maxOf(advance * fit, textBounds.right.toFloat()) - minOf(0f, textBounds.left.toFloat())
+          val inkWidth = danmakuInkWidth(advance * fit, textBounds.left, textBounds.right)
           val inkLeft = minOf(0f, textBounds.left.toFloat())
           val margin = outlinePaint.strokeWidth / 2f + 2f
           val x = if (scrolling) {

@@ -1,6 +1,7 @@
 package com.m0e_n00b.viriviri
 
 import android.graphics.Paint
+import android.graphics.Rect
 import android.util.Log
 import com.m0e_n00b.spatialworkbench.core.DanmakuEvent
 import com.m0e_n00b.spatialworkbench.core.DanmakuLaneFamily
@@ -28,6 +29,8 @@ private val DEFAULT_EXECUTOR: Executor = ThreadPoolExecutor(
 private const val SEEK_RESET_THRESHOLD_MS = 2_000L
 /** On the first frame after a seek, admit events starting this far back (nearby visible comments). */
 private const val LOOKBACK_MS = 1_500L
+/** Keep the draw workload bounded even when all due comments are very short. */
+private const val MAX_ACTIVE_SCROLLING_ITEMS = 240
 
 /** Counts monotonic time between playing samples. Paused and buffering intervals never catch up. */
 internal class DanmakuFlightClock {
@@ -295,15 +298,15 @@ internal class DanmakuStreamSource(
   }
 
   companion object {
-    // Lazily allocated per thread: multiple sources/canvases must not share mutable Android Paint.
-    // JVM tests inject measure and never instantiate Paint.
-    private val paint = ThreadLocal<Paint>()
+    // JVM tests inject measure; production reuses the mutable Android scratch objects per thread.
+    private val measureTools = ThreadLocal<Pair<Paint, Rect>>()
     val defaultMeasure: (DanmakuEvent, Float) -> DanmakuRenderMetrics = { event, scale ->
-      val p = paint.get() ?: Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        textSize = DANMAKU_TEXT_SIZE_PX
-      }.also { paint.set(it) }
+      val (paint, bounds) = measureTools.get()
+          ?: (Paint(Paint.ANTI_ALIAS_FLAG) to Rect()).also { measureTools.set(it) }
+      paint.textSize = DANMAKU_TEXT_SIZE_PX * scale
+      paint.getTextBounds(event.text, 0, event.text.length, bounds)
       DanmakuRenderMetrics(
-          textWidthPx = p.measureText(event.text) * scale,
+          textWidthPx = danmakuInkWidth(paint.measureText(event.text), bounds.left, bounds.right),
           fontScale = scale,
           textColorArgb = (event.styleOverride?.textColorArgb ?: 0xFFFFFFFFL).toInt(),
           outlineWidthPx = DANMAKU_OUTLINE_WIDTH_PX * scale,
@@ -328,19 +331,16 @@ internal class DanmakuCanvasRuntime(
     source.registerCanvas(this)
   }
   private val pool = ArrayDeque<ActiveDanmaku>()
-  private val scrollingFreeAt = LongArray(config.scrollingLaneCount)
-  private val topFreeAt = LongArray(config.fixedLaneCount)
-  private val bottomFreeAt = LongArray(config.fixedLaneCount)
+  private val dispatcher = DanmakuGroupDispatcher(config)
+  private var activeScrollingCount = 0
   /** Keep recently seen IDs through the late-arrival horizon, even after a short-lived item retires. */
   private val seenIds = HashMap<String, Long>()
   private var lastPositionMs = Long.MIN_VALUE
   private var lastSourceGeneration = source.generation
   private var lastPublicationRevision = source.publicationRevision
 
-  private var nextSideParity = 0
-
   /** Media position controls admission and seeks. Flight time controls position and lifetime. */
-  fun advance(positionMs: Long, flightTimeMs: Long, distributeScrollingLanes: Boolean = false) {
+  fun advance(positionMs: Long, flightTimeMs: Long, mode: CockpitDanmakuMode = CockpitDanmakuMode.STAGE) {
     val sourceGeneration = source.generation
     if (source.isClosed) {
       resetActive()
@@ -385,7 +385,7 @@ internal class DanmakuCanvasRuntime(
     while (bucket <= lastBucketIndex) {
       for (event in source.eventsInBucket(bucket)) {
         if (event.startMs in windowStart..nowMs && seenIds.putIfAbsent(event.id, event.startMs) == null) {
-          admit(event, flightTimeMs, distributeScrollingLanes)
+          admit(event, flightTimeMs, mode)
         }
       }
       bucket++
@@ -400,77 +400,32 @@ internal class DanmakuCanvasRuntime(
   private fun resetActive() {
     pool.addAll(active)
     active.clear()
+    activeScrollingCount = 0
     seenIds.clear()
-    nextSideParity = 0
-    scrollingFreeAt.fill(0L)
-    topFreeAt.fill(0L)
-    bottomFreeAt.fill(0L)
+    dispatcher.reset()
   }
 
-  private fun admit(event: DanmakuEvent, nowMs: Long, distributeScrollingLanes: Boolean) {
+  private fun admit(event: DanmakuEvent, nowMs: Long, mode: CockpitDanmakuMode) {
     if (config.weightThreshold > 0 &&
         event.weight != DanmakuEvent.WEIGHT_UNKNOWN &&
         event.weight < config.weightThreshold) {
       return
     }
-    val duration =
-        if (event.laneFamily == DanmakuLaneFamily.SCROLLING) config.scrollingDurationMs else config.fixedDurationMs
+    val scrolling = event.laneFamily == DanmakuLaneFamily.SCROLLING
+    if (scrolling && activeScrollingCount >= MAX_ACTIVE_SCROLLING_ITEMS) return
+    val duration = if (scrolling) config.scrollingDurationMs else config.fixedDurationMs
     val metrics = source.metricsFor(event)
-    val chosen = pickLane(event, nowMs, distributeScrollingLanes) ?: return
-    if (distributeScrollingLanes && event.laneFamily == DanmakuLaneFamily.SCROLLING) {
-      nextSideParity = (chosen.second + 1) % 2
-    }
-    // Lane stays occupied while the item crosses plus an entry gap so the next comment cannot spawn
-    // on top of it (keeps scrolling lanes non-overlapping). Fixed lanes use their dwell duration.
-    val entryGap = if (event.laneFamily == DanmakuLaneFamily.SCROLLING) config.scrollingDurationMs / 4L else 0L
-    // Lane is blocked (for the next item) until the occupant clears the entry edge; the item
-    // itself retires from the active set after just its crossing/dwell window.
-    chosen.first[chosen.second] = nowMs + duration + entryGap
+    val lane = dispatcher.assign(event.laneFamily, metrics, nowMs, mode) ?: return
     val item = pool.removeLastOrNull() ?: ActiveDanmaku()
     item.event = event
     item.metrics = metrics
-    item.lane = chosen.second
+    item.lane = lane
     item.family = event.laneFamily
     item.expiresAtMs = nowMs + duration
     item.startTickMs = nowMs
     active.add(item)
+    if (scrolling) activeScrollingCount++
   }
-
-  /** Returns the lane array + chosen lane, or null when admission rejects (no free lane). */
-  private fun pickLane(
-      event: DanmakuEvent,
-      nowMs: Long,
-      distributeScrollingLanes: Boolean,
-  ): Pair<LongArray, Int>? {
-    when (event.laneFamily) {
-      DanmakuLaneFamily.SCROLLING -> {
-        // A lane is free when its occupant has cleared the entry edge (empty lanes hold 0 and are
-        // always eligible). The occupant sets freeAt with an entry gap already baked in.
-        // A sparse feed still uses both sides, and each side retains its own collision-free rows.
-        val preferred = if (distributeScrollingLanes) {
-          scrollingFreeAt.indices.firstOrNull { it % 2 == nextSideParity && scrollingFreeAt[it] <= nowMs }
-        } else null
-        val free = preferred ?: scrollingFreeAt.indexOfFirstOrNull { it <= nowMs }
-        if (free != null) return scrollingFreeAt to free
-        return if (config.rejectWhenNoFreeLane) null
-        else leastBusy(scrollingFreeAt).takeIf { it >= 0 }?.let { scrollingFreeAt to it }
-      }
-      DanmakuLaneFamily.TOP_FIXED -> {
-        val free = topFreeAt.indexOfFirstOrNull { it <= nowMs }
-        if (free != null) return topFreeAt to free
-        return if (config.rejectWhenNoFreeLane) null
-        else leastBusy(topFreeAt).takeIf { it >= 0 }?.let { topFreeAt to it }
-      }
-      DanmakuLaneFamily.BOTTOM_FIXED -> {
-        val free = bottomFreeAt.indexOfFirstOrNull { it <= nowMs }
-        if (free != null) return bottomFreeAt to free
-        return if (config.rejectWhenNoFreeLane) null
-        else leastBusy(bottomFreeAt).takeIf { it >= 0 }?.let { bottomFreeAt to it }
-      }
-    }
-  }
-
-  private fun leastBusy(freeAt: LongArray): Int = freeAt.indices.minByOrNull { freeAt[it] } ?: -1
 
   private fun retireExpired(flightTimeMs: Long) {
     var write = 0
@@ -480,16 +435,12 @@ internal class DanmakuCanvasRuntime(
         if (write != read) active[write] = item
         write++
       } else {
+        if (item.family == DanmakuLaneFamily.SCROLLING) activeScrollingCount--
         pool.addLast(item)
       }
     }
     while (active.size > write) active.removeAt(active.size - 1)
   }
-}
-
-private inline fun LongArray.indexOfFirstOrNull(predicate: (Long) -> Boolean): Int? {
-  for (index in indices) if (predicate(this[index])) return index
-  return null
 }
 
 /** Logs on-device; harmlessly no-ops under JVM unit tests where android.util.Log is unmocked. */
