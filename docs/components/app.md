@@ -71,8 +71,8 @@ ViriViriApplication -> BuiltInPlatforms.load
 | `image_viewer_panel` | `ImageViewerController`／`ImageViewerPanel` | 观影室挂左轨，驾驶舱挂右栏；宿主随场景重新挂接，查看器控制显隐 | 无 |
 | `input_method_panel` | `ImmersiveInputPanelHost`／`ImmersiveInputMethodPanel` | 独立 `InputMethodAnchor` 下；输入宿主代次控制显示及准入 | 无 |
 | `input_method_grab_bar_panel` | `ImmersiveInputPanelHost`／`ImmersiveInputGrabBar` | 同一输入台根；左圆抓取、右圆复位；操作管线提交 | 无 |
-| `stage_backdrop_panel` | `StageBackdrop`／舞台宿主 | 舞台下；压暗层，不承担碰撞命中 | 无 |
-| `danmaku_overlay_panel` | `DanmakuOverlay`／舞台宿主 | 舞台下；覆盖层，不承担碰撞命中 | 无 |
+| `stage_backdrop_panel` | `StageBackdrop`／舞台宿主 | 舞台根下；跟随 Workbench 显隐，不承担碰撞命中 | 无 |
+| `danmaku_overlay_panel` | `DanmakuOverlay` 和 CC 字幕／舞台宿主 | 同一舞台根下；首个完整几何提交成功后显示，不承担碰撞命中 | 无 |
 | `grab_bar_panel` | Activity／`GrabBarHoverSystem` | Workbench 根下的视觉抓手；命中由根的碰撞体和操作绑定拥有 | 无 |
 | `immersive_playback_tools` | Activity／播放辅助工具 | 独立舞台面板；由对应工具控制显隐与输入 | 无 |
 | `cockpit_dock` | `CockpitDock`／Activity | 驾驶舱锚点上的曲面面板；Dock 接收模块开关及弹幕模式交互 | 无 |
@@ -82,7 +82,7 @@ ViriViriApplication -> BuiltInPlatforms.load
 | `cockpit_helmet_hud` | `CockpitHelmetHudSystem`／头盔刻线及弹幕输出 | 跟随头显的曲面，只作显示 | 无 |
 | `wrist_debug_panel` | Activity／`WristAttachedSystem` | DEBUG 左手；系统按姿态控制显示 | 无 |
 
-相对深度由[当前实体树与坐标表](../ui-structure-and-terminology.md#2-spatial-实体树沉浸式模式)和[空间坐标](../spatial-coordinates.md)记录。舞台视频、压暗、弹幕分别由 `PlaybackStageLayer` 表达，默认局部 Z 为 `0`、`+0.01`、`-0.01` 米，实际应用还受缩放及曲率推导影响。输入台独立定位，不继承舞台深度。不要在业务 Composable 中复制空间坐标。
+相对深度由[当前实体树与坐标表](../ui-structure-and-terminology.md#2-spatial-实体树沉浸式模式)和[空间坐标](../spatial-coordinates.md)记录。视频、压暗、幕布文字的未缩放表面基准 Z 由 `PlaybackStageLayer` 给出，分别为 `0`、`+0.01`、`-0.01` 米，不等于曲面轴载体的 Z，也不用于调整工作台的绘制优先级。输入台独立定位，不继承舞台深度。不要在业务 Composable 中复制空间坐标。
 
 `SpatialPanelVisibilityController.setVisible(slot, entity, visible)` 按实体取消旧动画，默认 200 ms／4 步更新 `PanelLayerAlpha`，隐藏末尾设置 `Visible(false)` 以移除命中；显示前先设置可见。`clear()` 取消待执行回调，不能把它理解为自动隐藏所有实体。一个交互只经由一个宿主执行显隐状态转换。
 
@@ -216,9 +216,17 @@ AppInputField(
 
 ### 7.1 生产舞台
 
-生产路径由 `PlaybackStageController` 归一化参数、推导完整 `PlaybackStageLayout`，由 `PlaybackStageGeometrySystem` 帧回调提交，`PlaybackStagePanelRenderer` 执行平台渲染。参数修改不直接执行原生几何操作；角色资源不齐时不确认 revision，部分提交失败时 `appliedLayout` 为空，不能把期望布局当命中目标。销毁后 controller 忽略后续提交。
+2026-11-28 源码核对。驾驶舱和观影室共用以下幕布链路。切换环境不更换幕布渲染路径；舱侧和头盔弹幕独立挂载，不应用幕布形变。
 
-`PlaybackStageGeometry`、`PlaybackStageCurvature`、`SpatialVideoContentQuad`、`PlaybackCanvasSize`、`PlaybackDisplayRatio` 共同计算比例、尺寸和曲率；`PlaybackQuality`／`playbackResolutionError`、倍速和音量辅助处理产品控制。详见[生产渲染](../production-stage-rendering.md)、[几何规范](../../.trellis/spec/frontend/playback-stage-geometry.md)。独立 `playback-stage-core` 的 `StageCoordinator` 目前不是生产替代路径。
+| 组件／源码入口 | 负责什么 | 不负责什么 |
+| --- | --- | --- |
+| [PlaybackStageController](../../app/src/main/java/com/m0e_n00b/viriviri/PlaybackStageController.kt)／[PlaybackStageGeometrySystem](../../app/src/main/java/com/m0e_n00b/viriviri/PlaybackStageGeometrySystem.kt) | 参数和视频尺寸归一化为一份 `PlaybackStageLayout`；帧回调提交，缺层时等待，完整成功后才有 `appliedLayout` | 输入回调不改原生形状，命中不使用尚未提交的布局 |
+| [PlaybackStagePanelRenderer](../../app/src/main/java/com/m0e_n00b/viriviri/PlaybackStagePanelRenderer.kt) | 从最终视频宽高、有效半径和姿态创建同一个 SDK `PanelShape` 的视频开孔与合成层；只对压暗 UI 做 `reshape()` | 不重绑 Media3，不创建独立的视频开孔，不靠原生局部倍率再缩放一次 |
+| [RetainedStageVideoOutput](../../app/src/main/java/com/m0e_n00b/viriviri/PlaybackStagePanelRenderer.kt)／[Activity](../../app/src/main/java/com/m0e_n00b/viriviri/SpatialVideoSampleActivity.kt) | 同一个解码 `PanelSurface` 上替换显示对象；Activity 管理播放器的绑定、交接和释放 | 显示对象重建不等于解码输出重建，调几何不 seek |
+| [PlaybackStageDanmakuMesh.kt](../../app/src/main/java/com/m0e_n00b/viriviri/PlaybackStageDanmakuMesh.kt) 的 `updateStageDanmakuMesh` | 幕布弹幕与 CC 共用全舞台透明颜色网格和有效半径，按表面原点原位更新顶点，保留 UI 输出 | 不经过视频开孔或独立文字合成层；9:16 只约束视频与字幕排版，不缩窄滚动弹幕 viewport |
+| [PlaybackStageTransparency](../../app/src/main/java/com/m0e_n00b/viriviri/PlaybackStageTransparency.kt)／`withLayerOrder` | 在默认策略中依次绘制压暗开孔、幕布文字、Workbench 与图片查看器开孔，全部在 SDK 原生落点之前；另保留合成层 `zIndex` | 不修改 ECS 深度、视频开孔、显隐或射线命中；见[落点与遮挡实机验收](../device-acceptance.md#cockpit-order幕布文字与工作台遮挡) |
+
+改动前看[生产渲染与回归边界](../production-stage-rendering.md)、[舞台避坑表](../../.trellis/spec/frontend/component-change-pitfalls.md#37-playback-stage-regression-triage)及[设备检查表](../device-acceptance.md#cockpit-z舞台弹幕-z-偏移回归)。独立 `playback-stage-core` 的 `StageCoordinator` 是纯契约，不是上述生产链路或备用渲染器。
 
 ### 7.2 实际弹幕路径与遗留辅助逻辑
 
@@ -357,11 +365,13 @@ AppInputField(
 | [PlaybackResolutionOutcome.kt](../../app/src/main/java/com/m0e_n00b/viriviri/PlaybackResolutionOutcome.kt) | 见本文对应职责章节；源码为准确签名与默认值来源 |
 | [PlaybackSource.kt](../../app/src/main/java/com/m0e_n00b/viriviri/PlaybackSource.kt) | 无 Android 类型的 progressive／合并播放源描述 |
 | [PlaybackSpeedControl.kt](../../app/src/main/java/com/m0e_n00b/viriviri/PlaybackSpeedControl.kt) | 见本文对应职责章节；源码为准确签名与默认值来源 |
-| [PlaybackStageController.kt](../../app/src/main/java/com/m0e_n00b/viriviri/PlaybackStageController.kt) | 见本文对应职责章节；源码为准确签名与默认值来源 |
+| [PlaybackStageController.kt](../../app/src/main/java/com/m0e_n00b/viriviri/PlaybackStageController.kt) | 完整布局提交、待处理变更与角色坐标 |
 | [PlaybackStageCurvature.kt](../../app/src/main/java/com/m0e_n00b/viriviri/PlaybackStageCurvature.kt) | 见本文对应职责章节；源码为准确签名与默认值来源 |
+| [PlaybackStageDanmakuMesh.kt](../../app/src/main/java/com/m0e_n00b/viriviri/PlaybackStageDanmakuMesh.kt) | 两场景共用的幕布文字材质、顶点与 UV，原位更新 |
 | [PlaybackStageGeometry.kt](../../app/src/main/java/com/m0e_n00b/viriviri/PlaybackStageGeometry.kt) | 见本文对应职责章节；源码为准确签名与默认值来源 |
 | [PlaybackStageGeometrySystem.kt](../../app/src/main/java/com/m0e_n00b/viriviri/PlaybackStageGeometrySystem.kt) | 见本文对应职责章节；源码为准确签名与默认值来源 |
-| [PlaybackStagePanelRenderer.kt](../../app/src/main/java/com/m0e_n00b/viriviri/PlaybackStagePanelRenderer.kt) | 见本文对应职责章节；源码为准确签名与默认值来源 |
+| [PlaybackStagePanelRenderer.kt](../../app/src/main/java/com/m0e_n00b/viriviri/PlaybackStagePanelRenderer.kt) | 原生形状提交、保留解码输出、显示对象生命周期 |
+| [PlaybackStageTransparency.kt](../../app/src/main/java/com/m0e_n00b/viriviri/PlaybackStageTransparency.kt) | 主场景透明材质排序和 SDK 开孔包装，不改合成层配置 |
 | [PlaybackVolumeControl.kt](../../app/src/main/java/com/m0e_n00b/viriviri/PlaybackVolumeControl.kt) | 见本文对应职责章节；源码为准确签名与默认值来源 |
 | [PointerInfoSystem.kt](../../app/src/main/java/com/m0e_n00b/viriviri/PointerInfoSystem.kt) | 见本文对应职责章节；源码为准确签名与默认值来源 |
 | [RecommendationPagination.kt](../../app/src/main/java/com/m0e_n00b/viriviri/RecommendationPagination.kt) | 见本文对应职责章节；源码为准确签名与默认值来源 |

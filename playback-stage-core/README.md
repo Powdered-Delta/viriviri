@@ -9,10 +9,11 @@ Only the Kotlin standard library is used at runtime; tests use JUnit. There are 
 Meta SDK, Media3, Compose, app or workbench dependencies.
 
 This module contains SDK-independent contracts. The app no longer contains the
-old Host adapter or an opt-in SDK backend. Production rendering is owned by
-PlaybackStageController and PlaybackStagePanelRenderer in the app. The app selects
-video and danmaku rendering behavior for the active scene. These core contracts
-remain available for geometry modeling and coordinator tests.
+old Host adapter or an opt-in SDK backend. `PlaybackStageController` and
+`PlaybackStagePanelRenderer` in the app share the same video and screen-text
+path across both environments. The app also owns the decoder Surface,
+native aperture and Workbench ordering; this module does not control them.
+These core contracts remain available for geometry modeling and coordinator tests.
 See [production rendering](../docs/production-stage-rendering.md).
 
 ## Geometry

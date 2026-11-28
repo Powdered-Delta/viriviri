@@ -1,7 +1,8 @@
 # Component Change Pitfalls
 
-Source review date: 2026-11-26. Use this code-spec before changing a shared
-component, an app host, component metadata or its documentation. It records
+Source review date: 2026-11-26; playback stage reviewed again on 2026-11-28.
+Use this code-spec before changing a shared component, an app host, component
+metadata or its documentation. It records
 existing contracts and prevention rules; it does not authorize completing an
 unimplemented feature or operating a headset/account.
 
@@ -33,6 +34,7 @@ implementation:
 | Theme admission | `ThemeJsonParser.parse(text)`, `ThemeValidator.validate(theme, catalogs)`, `ThemeValidator.inspect(theme, catalogs)` | Core produces values/issues; app supplies real external catalogues |
 | UI composition | `ComponentCompositionResolver.resolve(group, registry)` | Pure ordered result; a host must explicitly consume it |
 | Video / geometry | `PlayerSession`, `PlaybackStageController.setParameters(...)`, `flush()`, `PlaybackStagePanelRenderer.apply(...)` | Single player/output owner and one production geometry commit path |
+| Stage text / transparency | `updateStageDanmakuMesh(panel, geometry)`, `PlaybackStageTransparency.orderPanelAperture(config)` (on the selected role) | Retain the text mesh and order transparent scene materials; do not change layer geometry or hit targets to fix visual stacking |
 | Field / keyboard | `AppInputController.dispatch(action, epoch, hostAdmitted)`, `AppInputField`, `InputComposer.reduce(state, action)` | Field owns document; controller owns binding/generation; engine worker owns conversion |
 | Spatial manipulation | `SpatialManipulationBinding`, `SpatialManipulationSystem`, `SpatialPoseModifier.modify(...)` | One admitted session and final pose/geometry commit per root |
 | Account actions | `EngagementController.claim(...)`, `claimEntry(...)`, `EngagementSession.forAction(admitted)` | Captured account/video identity and visible host lease |
@@ -182,18 +184,12 @@ This rule is a static contract review target, not permission to send real writes
   in RGB without changing their opacity. Cockpit stage text and world-depth UI
   dim in the Compose draw pass. Reapply the current factor after layer replacement.
   [Current environment and navigation](../../../docs/ui-structure-and-terminology.md)
-- **Clipped letters or a visible ray with an invisible dot.** Read the
-  committed stage geometry from `PlaybackStageController`. SDK curved panels
-  and cockpit stage text use the same SDK cylinder generator, axis origin
-  and effective radius. A hand-authored surface-centered text mesh passed JVM
-  math tests but drifted in the headset. Keep the text Surface across shape
-  changes and leave depth writes disabled. The SDK draws the ray and dot
-  from its native hit on the `MeshCollision.LineTest` video aperture in both
-  scenes. Application trigger and stick handling uses the full stage and
-  respects closer interactive panels. Check the native hit before changing any
-  visual offset. Verify both scenes at minimum size and their far test
-  positions, flat and curved, including the centre and edges with a portrait source.
-  [Rendering and geometry](../../../docs/production-stage-rendering.md) ·
+- **Visible ray with an invisible dot.** The SDK draws the ray and dot from
+  its native hit on the `MeshCollision.LineTest` video aperture in both scenes.
+  Application trigger and stick handling uses the full stage and respects
+  closer interactive panels. Check the native video hit and the successful
+  `appliedLayout` before changing a visual or collision offset. Check the
+  centre and edges at minimum size and maximum distance, flat and curved.
   [Ray troubleshooting](../../../docs/immersive-ray-hit-troubleshooting.md)
 - **Danmaku stops across modes for the same video.** First check whether
   `DanmakuStreamSource` has a failed or started-but-stalled current window.
@@ -212,15 +208,25 @@ This rule is a static contract review target, not permission to send real writes
   local store with duplicates and subsequent writes to different parts.
   [Local history implementation](../../../app/src/main/java/com/m0e_n00b/viriviri/WatchHistory.kt)
 
-- **Paused video advances while zooming.** Media3 can render a new frame on a
-  changed decoder output even while paused. For uniform zoom, scale the
-  aperture from its native dimensions and update the compositor layer's
-  absolute width, height and cylinder radius. The ECS carrier uses the same
-  effective radius. `PanelSceneObject.setScale` alone preserved the paused
-  frame in a headset test but caused the retained cylinder texture to drift in Z.
-  Check width, height, radius and the paused frame together on the current path.
-  Changes that require a new Surface have a separate paused-frame risk.
-  [Playback issues](../../../docs/playback-known-issues.md)
+### 3.7 Playback stage regression triage
+
+Keep screen geometry, decoder output and drawing order as separate checks.
+Use the same video and controls in the cockpit and media room before changing
+an anchor or adding an environment-specific code path.
+
+| Symptom | What failed or can explain it | What to check first / what to preserve |
+| --- | --- | --- |
+| At 70% / 1.5 m, text goes flat, jumps in Z or no longer scales | The old text path paired `reshape()` with an axis-origin pose; if the previous flat mesh was still installed, the pose moved it by a whole radius. This explains the displacement, not why native reshape left old geometry. | Compare actual text vertices and carrier Z for flat and curved at fixed scale. Both scenes use one surface-origin text mesh with centre vertex Z = 0; upload new vertices in place, and never subtract the radius from its carrier. Only the SDK video and backdrop use the axis origin. |
+| Video edge gets clipped or its centre moves during zoom | Reshaping a retained video object, scaling it alone, or updating the aperture and compositor separately all failed to keep them aligned in previous candidates. | Compare aperture and compositor against the same final width, height and radius, not just a logged pose. Create both from one `PanelShape` on a fresh presentation and keep ECS world scale at 1. Do not add another aperture, crop, or multiplier. |
+| On a curved 9:16 video, glyphs disappear at the sides | A shared alpha-only text compositor path could still clip text at the video edge. A correct fitted video shape does not make a full-width text viewport. | Verify text UVs span [0,1] over the full viewport, with its own premultiplied colour pass, no independent text compositor layer and no depth writes. Turn the head to verify glyphs beyond both video edges; subtitles still align to the fitted picture. |
+| Paused picture advances during size, aspect or curvature changes | Changing the decoder Surface can make Media3 render a new frame while paused. Retaining it only for uniform zoom left a rebind on other shape transitions. | Compare decoder Surface identity, actual picture/frame marker and player position separately. Retire only the video presentation; a geometry commit must not rebind output or seek. |
+| Text aligns with the screen but covers Workbench | A compositor `zIndex` cannot order a scene colour mesh. `PanelRegistration.config` was also bypassed for the pinned SDK's relevant typed registrations. | Check the actual settings conversion and scene material order. Preserve SDK alpha apertures, panel Z and hit tests; do not hide the entire overlay or use a depth-writing mask for transparent UI gaps. See [scene material order](playback-stage-geometry.md#scene-material-order-2026-11-28). |
+| Workbench still responds to hover and click and the short ray is visible, but the hit dot is gone | Workbench's `ALPHA_BLEND` aperture was ordered after the translucent SDK cursor. The dot overlaps the aperture; the short ray near the controller need not. | Check scene material order before collisions or Z offsets. Keep backdrop, stage text and Workbench apertures below the SDK cursor; verify the dot and the accepted text order together. |
+
+[Component owners](../../../docs/components/app.md#71-生产舞台) ·
+[Production render path](../../../docs/production-stage-rendering.md) ·
+[Geometry/device regression](../../../docs/device-acceptance.md#cockpit-z舞台弹幕-z-偏移回归) ·
+[Workbench occlusion/device regression](../../../docs/device-acceptance.md#cockpit-order幕布文字与工作台遮挡).
 
 ## 4. Validation and error matrix
 
@@ -231,6 +237,7 @@ This rule is a static contract review target, not permission to send real writes
 | Parsed theme with no external catalogues | Do not claim anchors/entities exist | Real host catalogue plus inspect report |
 | Missing panel during geometry update | Keep latest pending complete layout; no partial acknowledgment | Controller/renderer readiness and resource identity |
 | Curved or scaled video change | Preserve full-frame sampling and single output owner | Raw controls -> derived geometry -> production commit |
+| Correctly shaped text covers Workbench | Preserve geometry, clock, alpha and hit tests; verify scene material order separately | `withLayerOrder` and `PlaybackStageTransparency`; headset overlap with real text and transparent gaps |
 | Old field/epoch/host callback | No edit, submission, pose or visibility transfer | Captured lease and recheck on both async boundaries |
 | Candidate expansion | Keep keyboard geometry and editor focus | Natural-width visible count and hidden-remainder grid |
 | Account/video/route changes before POST bytes | Refuse stale admission | Original session/identity and visible lease |

@@ -17,13 +17,13 @@ This directory describes frontend conventions and implementation boundaries. Tem
 | [Directory Structure](./directory-structure.md) | Module organization and file layout | Filled |
 | [Component Guidelines](./component-guidelines.md) | Component patterns, props, composition | Filled |
 | [Component Catalogue](../../../docs/components/README.md) | Source-backed module/descriptor inventory and UI, core, app usage handbooks | Filled |
-| [Component Change Pitfalls](./component-change-pitfalls.md) | Source-backed failure modes, ownership checks, stale callbacks, unknown writes and verification cadence | Filled |
+| [Component Change Pitfalls](./component-change-pitfalls.md) | Source-backed failure modes, stage regression triage, stale callbacks and unknown writes | Filled |
 | [Hook Guidelines](./hook-guidelines.md) | Compose effects and lifecycle conventions | Template |
 | [State Management](./state-management.md) | Local, app, and remote state ownership | Template |
 | [Quality Guidelines](./quality-guidelines.md) | APK naming; broader quality guide unfinished | Partial |
 | [Type Safety](./type-safety.md) | Type patterns and validation | Template |
 | [Media3 Surface Handoff](./media3-surface-handoff.md) | Platform-owned ExoPlayer Surface lifecycle and shared UI contract | Filled |
-| [Playback Stage Geometry](./playback-stage-geometry.md) | Single geometry owner, complete-panel commit and coordinate contract | Filled |
+| [Playback Stage Geometry](./playback-stage-geometry.md) | Single geometry commit, retained video output, text origin and transparency ordering | Filled |
 | [Playback Stage Core](../../../playback-stage-core/README.md) | SDK-independent contracts; production renderer lives in the app | Filled |
 | [Quest Spatial Panel Debugging](./quest-spatial-panel-debugging.md) | Quest Spatial SDK panel lifecycle, visibility, orientation, and media diagnostics | Filled |
 | [Video Platform Boundary](./video-platforms.md) | Startup-selected adapters, opaque identities, capability admission and danmaku windows | Filled |

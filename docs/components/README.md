@@ -1,6 +1,6 @@
 # 统一组件目录
 
-本目录以 2026-11-26 当前工作区源码为准。用于查找组件、确认接入方式和判断实现边界；不将静态核对当作头显验收。历史设计与研究材料不是组件 API 的来源。
+本目录以 2026-11-26 的源码核对为基线，播放舞台条目于 2026-11-28 专项更新。用于查找组件、确认接入方式和判断实现边界；不将静态核对当作头显验收。历史设计与研究材料不是组件 API 的来源。
 
 ## 1. 从哪里开始
 
@@ -11,7 +11,7 @@
 | 接入应用状态、播放、账号、缓存、列表、宿主、ECS 或空间系统 | [宿主与业务组件手册](app.md) |
 | 查看当前实体父链、面板尺寸、可见性、输入和相对深度 | [UI 结构与术语](../ui-structure-and-terminology.md) |
 | 添加抓取绑定、轴限制或键盘形变 | [空间操作与面板归属](../ui-structure-and-terminology.md) |
-| 理解当前视频、弹幕和压暗层的生产渲染 | [生产渲染说明](../production-stage-rendering.md) |
+| 修改幕布几何、视频输出、弹幕／字幕或工作台遮挡 | [舞台组件与源码](app.md#71-生产舞台) · [生产渲染说明](../production-stage-rendering.md) |
 | 开发或修改组件前排查常见陷阱与验证范围 | [Trellis 组件修改避坑规范](../../.trellis/spec/frontend/component-change-pitfalls.md) |
 
 ## 2. 模块与依赖
@@ -41,8 +41,8 @@ app
 | --- | --- | --- |
 | 共享受控 UI：18 个描述符 | [LibraryComponents.kt](../../spatial-workbench-compose/src/main/java/com/m0e_n00b/spatialworkbench/compose/LibraryComponents.kt) | [共享 UI 手册](shared-ui.md)：逐项 ID、实现、参数与限制 |
 | app 受控内容：10 个描述符 | [AppComponentCatalogue.kt](../../app/src/main/java/com/m0e_n00b/viriviri/AppComponentCatalogue.kt) | [app 手册](app.md)：7 个有实现、3 个明确未实现的占位 |
-| 实际面板注册：11 个常规 + 1 个 DEBUG | [SpatialVideoSampleActivity.kt](../../app/src/main/java/com/m0e_n00b/viriviri/SpatialVideoSampleActivity.kt) | [面板映射](../ui-structure-and-terminology.md#31-注册表registerpanels)：不等同于上述 10 个描述符 |
-| 直接视频输出 | 同上；未经过 registerPanels | app 手册与生产渲染说明；不额外拥有第二播放器 |
+| 实际面板注册：12 个通用 + 7 个驾驶舱 + 1 个 DEBUG | [SpatialVideoSampleActivity.kt](../../app/src/main/java/com/m0e_n00b/viriviri/SpatialVideoSampleActivity.kt) | [app 面板接入](app.md#2-面板接入与空间所有权)：不等同于上述 10 个描述符 |
+| 视频开孔、解码输出、舞台文字网格与透明绘制 | [舞台组件表](app.md#71-生产舞台) | 视频显示对象直接登记，不经 `registerPanels()`；同一播放器，文字和压暗层无独立视频输出 |
 | 自定义 ECS 数据：3 个 | [XML Schema](../../app/src/main/components/spatial_video_sample_components.xml) | [ECS README](../../app/src/main/components/README.md)：字段、消费者、约束 |
 | core 契约与校验组件 | [core 源码](../../spatial-workbench-core/src/main/kotlin/com/m0e_n00b/spatialworkbench/core) | [core 手册](core.md)：逐文件与 API 入口 |
 | 业务、宿主、系统和保留工具 | [app 源码](../../app/src/main/java/com/m0e_n00b/viriviri) | [app 手册](app.md)：源码索引、生命周期及历史路径 |

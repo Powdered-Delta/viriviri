@@ -1105,6 +1105,14 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
         override fun toPanelConfigOptions(): PanelConfigOptions =
             this@withLayerOrder.toPanelConfigOptions().apply {
               applyBackdropOrderCandidate(this, layer)
+              if (backdropOrderCandidate == BACKDROP_ORDER_ZINDEX) {
+                when (layer) {
+                  BackdropOrderLayer.BACKDROP -> PlaybackStageTransparency.BACKDROP.orderPanelAperture(this)
+                  BackdropOrderLayer.UI_PANEL,
+                  BackdropOrderLayer.IMAGE_VIEWER -> PlaybackStageTransparency.WORKBENCH.orderPanelAperture(this)
+                  BackdropOrderLayer.VIDEO -> Unit
+                }
+              }
             }
       }
 

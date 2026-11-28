@@ -47,6 +47,8 @@ invalidate()
 flush()
 close()
 PlaybackStagePanelRenderer.apply(layout, panels): Boolean
+RetainedStageVideoOutput<Output, Presentation>.updateGeometry(next: PlaybackStageLayerGeometry)
+updateStageDanmakuMesh(panel: PanelSceneObject, geometry: PlaybackStageLayerGeometry)
 ```
 
 ## 3. Contracts
@@ -99,6 +101,7 @@ PlaybackStagePanelRenderer.apply(layout, panels): Boolean
 | Curved zoom or aspect change | One final `PanelShape` for aperture/layer; the same decoder Surface remains bound |
 | Resize returns to creation geometry | Same decoder Surface, no accumulated scale or Z correction; text retains the same mesh |
 | 9:16 curved source | Screen danmaku draws across the full 16:9 viewport, including outside the fitted video |
+| Front UI overlaps correctly aligned text | Order scene materials separately from compositor layers; keep both geometry and UI alpha intact |
 | Native commit throws | Do not acknowledge revision; propagate failure |
 | Activity destroyed | Close controller before SDK teardown |
 
@@ -120,7 +123,10 @@ pixel ratio, complete-frame sampling and full-stage danmaku. Run Windows debug v
 multiple effective radii and scale changes. Exercise the text vertex/UV writer
 and the video presentation owner from non-unit creation sizes, validating width,
 height, output identity and absolute center Z, not just the carrier-pose delta.
-For SDK upgrades, re-check native layer scaling and mesh collision after replacement.
+It also checks relative material order, SDK alpha/shape preservation and the
+opaque video/mesh-only exclusions. For SDK upgrades, re-check the actual panel
+settings call path, alpha mesh creation, native cursor material order, layer scaling
+and native mesh collision.
 See the [current coordinate contract](../../../docs/spatial-coordinates.md#52-当前实现约束2026-11-27).
 JVM tests do not verify headset pixels. Native short-ray and cursor feedback were confirmed in a headset
 check; the full set of distance, scale, curvature and text-clipping cases
@@ -201,7 +207,7 @@ Only backdrop still uses retained UI reshape. Verify scale alignment, curved
 visibility and paused-frame retention together on the headset.
 
 ## Historical headset rejection of the standalone aperture
-At 5997374d31135c822985cad6a6903f750dc079ac the user reported that the custom video aperture did not follow curvature, danmaku geometry drifted in Z, and scale still differed. The 292 batches and Inspector snapshots came from the earlier shared-carrier APK. See the [historical handoff](../../../docs/playback-stage-handoff-2026-10-21.md) for both builds. A separate surface-centered cockpit text mesh passed mathematical tests but later drifted on headsets; text at 70% / 1.5 m was reported as flat and too near. The later shared alpha-only compositor path corrected the drift on device but still clipped outside portrait sources. The current shared color mesh needs a new headset check; video continues to own its SDK opening.
+At 5997374d31135c822985cad6a6903f750dc079ac the user reported that the custom video aperture did not follow curvature, danmaku geometry drifted in Z, and scale still differed. The 292 batches and Inspector snapshots came from the earlier shared-carrier APK. See the [historical handoff](../../../docs/playback-stage-handoff-2026-10-21.md) for both builds. A separate surface-centered cockpit text mesh passed mathematical tests but later drifted on headsets; text at 70% / 1.5 m was reported as flat and too near. The later shared alpha-only compositor path corrected the drift on device but still clipped outside portrait sources. The user subsequently accepted the geometry/output fixes using the current shared color mesh and retained decoder output; see [COCKPIT-Z](../../../docs/device-acceptance.md#cockpit-z舞台弹幕-z-偏移回归). Do not extend that acceptance to the separate Workbench-order change.
 
 ## Creation-time compositor policy (2026-10-27)
 
@@ -212,15 +218,48 @@ from settingsCreator.toPanelConfigOptions directly, bypassing config modifiers.
 Therefore assign ordering inside PanelSettings.toPanelConfigOptions via
 withLayerOrder: workbench 4, backdrop 2; video keeps 1. Screen danmaku is no longer a compositor layer. All creation,
 retained UI reshape and diagnostics consume that same factory result. Never
-mutate a diagnostic config to make it appear correctly ordered. This corrects
-the configuration path; headset visual acceptance remains pending.
+mutate a diagnostic config to make it appear correctly ordered. The configuration
+path and headset acceptance are tracked separately; see COCKPIT-ORDER below.
 Do not rely on a delayed one-shot reshape after GLXF load: Activity/Intent panel
 objects may not exist yet and skipped panels never receive that write. Keep
 visibility, geometry, renderer materials, data and clock investigations separate.
-ALPHA_BLEND does not depth-write; equal zIndex uses head-to-entity-origin distance
-per SDK 0.13.2. Static scene layout remains authored in Meta Spatial Editor.
-No change to a layer index proves headset occlusion acceptance. Manual checks
-must cover three rails, data-backed danmaku, flat/curve, scale/drag and 2D roundtrip.
+
+### Scene material order (2026-11-28)
+
+`LayerConfig.zIndex` orders compositor layers, not scene meshes. `ALPHA_BLEND`
+does not write depth; an overlapping text mesh can therefore still appear in
+front of a panel even when that panel's compositor index is higher.
+
+- `PlaybackStageTransparency.applyTo(material: SceneMaterial)` sets
+  `SortOrder.TRANSLUCENT` and `setRenderOrder`: `BACKDROP(-3)`, `TEXT(-2)`,
+  `WORKBENCH(-1)`, then the SDK cursor at its default offset 0.
+  This is a back-to-front material order within one scene
+  sorting category, not extra layer indices or physical Z positions.
+- The pinned `IsdkDefaultCursorSystem` creates both cursor variants in the
+  translucent category without overriding their default offset. Raising the
+  Workbench aperture to +1 let the later hole-punch cover the hit dot while the
+  short ray, hover and clicks still worked. Keep the complete app order below 0
+  (SDK minimum -3); do not change hit ownership or move the cursor to solve this.
+- `PlaybackStageTransparency.orderPanelAperture(config: PanelShapeConfig)` is
+  applied via `withLayerOrder` for the default policy. Skip mesh-only panels
+  and non-`ALPHA_BLEND` layers (including OPAQUE video). Resolve the default
+  `generateSceneMeshCreator()` before assigning `sceneMeshCreator`; under
+  0.13.2 an already assigned creator bypasses default alpha/texture setup.
+  Delegate SDK shape, shader, blend and depth behavior; adjust only the
+  generated mesh's material sort settings.
+- Do not move a carrier, change blend/depth-write mode, or hide all text to
+  mask overlap. [COCKPIT-ORDER](../../../docs/device-acceptance.md#cockpit-order幕布文字与工作台遮挡)
+  and [COCKPIT-POINTER](../../../docs/device-acceptance.md#cockpit-pointer工作台射线落点)
+  cover panel content, transparent gaps, uninterrupted text and the native dot
+  in both scenes. The user confirmed both reported fixes on 2026-11-28; the
+  checklist includes cases not individually reported as tested.
+  Configuration/unit success is not headset acceptance.
+
+References for the pinned SDK: [LayerConfig](https://developers.meta.com/vr/reference/spatial-sdk/v0.13.2/com_meta_spatial_runtime_layerconfig/),
+[PanelShapeConfig](https://developers.meta.com/vr/reference/spatial-sdk/v0.13.2/com_meta_spatial_runtime_panelshapeconfig/),
+[SceneMaterial](https://developers.meta.com/vr/reference/spatial-sdk/v0.13.2/com_meta_spatial_runtime_scenematerial/),
+[IsdkDefaultCursorSystem](https://developers.meta.com/vr/reference/spatial-sdk/v0.13.2/com_meta_spatial_isdk_isdkdefaultcursorsystem/).
+For symptom-first checks, see [component pitfalls](component-change-pitfalls.md#37-playback-stage-regression-triage).
 
 ## User acceptance recorded (2026-10-27)
 After 7251ff89 the user explicitly reports all three P1 items accepted, including

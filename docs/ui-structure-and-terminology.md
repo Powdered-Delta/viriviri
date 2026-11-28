@@ -182,7 +182,7 @@ PlaybackStageGeometrySystem -> main Handler (33 ms coalescing)
 压暗面板只 reshape；弹幕和字幕原位上传顶点。不重挂 Compose 或 resize Display；像素预算固定 1280×720 dp @160。
 驾驶舱与观影室的舞台弹幕和字幕使用同一透明颜色网格，采用完整 viewport 与幕布曲率，无玻璃或单独的文字合成层。
 更新时检查 Surface/Display 身份，首个完整提交成功后显示文字。滚动弹幕的布局覆盖竖屏画面两侧，CC 字幕仍按视频宽高排版。
-压暗层、菜单、视频材质继续各自的可见性与渲染策略。
+压暗层、菜单和视频保持各自的可见性策略。透明绘制按 §5.7 明确排序，不通过改变空间位置调整优先级。
 
 布局计算最终尺寸、有效半径和层间距。SDK 轴原点载体的曲面 local Z 为 scaled base 减有效半径；
 平面和表面中心原点的文字网格直接使用 scaled base。舞台的 ECS 世界倍率保持 1。
@@ -1114,12 +1114,16 @@ settingsCreator → withLayerOrder → PanelSettings.toPanelConfigOptions
                                   ├── 工作台 UI 4（Activity / Intent / XML / Compose）
                                   └── 独立图片查看器 5（ImageViewerPanel）
 stageOverlayPanelSettings → configureStageDanmakuPanel → 透明颜色网格（两场景）
+
+主场景透明材质按 PlaybackStageTransparency 排序（保留各自的混合和深度测试）：
+压暗层开孔（-3） → 幕布文字颜色网格（-2） → 工作台与图片查看器开孔（-1）
+    → SDK 原生落点（默认 0，不由 PlaybackStageTransparency 管理）
 ```
 
 SDK 0.13.2 的这些 typed registration 不执行追加的 config modifier；旧版注册回调方案
 在 `2f1a487f` 被用户实机拒绝，幕布组依旧覆盖工作台。本轮直接写入 settings 转换结果，
 不依赖 GLXF 加载后延迟 reshape。展开工作台仅显示压暗层，不停止弹幕数据与播放时钟。
-静态父子关系不变；用户在 7251ff89 后验收的 P1 是此前的合成层方案。本次文字渲染变更仍待两场景复验遮挡。
+[实现] `PlaybackStageTransparency` 保留 SDK 的透明开孔网格、着色器和合成层，只调整开孔与文字在主场景里的透明绘制顺序。静态父子关系、显隐和输入不变；头显上的叠加效果待复验。
 
 两条覆盖层都是 `MeshCollision.NoCollision`，只渲染、不吃射线；
 压暗层默认 `Visible(false)`，弹幕层初始隐藏，首个完整几何提交后显示。

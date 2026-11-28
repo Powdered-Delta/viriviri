@@ -1,7 +1,9 @@
 package com.m0e_n00b.viriviri
 
 import com.meta.spatial.runtime.AlphaMode
+import com.meta.spatial.runtime.LayerConfig
 import com.meta.spatial.runtime.PanelShapeConfig
+import com.meta.spatial.runtime.PanelShapeLayerBlendType
 import com.meta.spatial.runtime.PanelShapeType
 import com.meta.spatial.toolkit.PanelRenderMode
 import kotlin.math.asin
@@ -28,6 +30,56 @@ class PlaybackStageOverlayGeometryTest {
     assertFalse(config.includeGlass)
     assertEquals(AlphaMode.PREMULTIPLIED, config.alphaMode)
     assertNotNull(config.sceneMeshCreator)
+  }
+
+  @Test fun backdropTextAndWorkbenchAreOrderedBeforeTheNativeCursor() {
+    val backdrop = PlaybackStageTransparency.BACKDROP.renderOrder
+    val text = PlaybackStageTransparency.TEXT.renderOrder
+    val workbench = PlaybackStageTransparency.WORKBENCH.renderOrder
+    assertTrue(backdrop < text && text < workbench)
+    assertTrue("Stay inside the SDK range", backdrop >= -3)
+    assertTrue("Draw before the SDK cursor's default offset", workbench < 0)
+  }
+
+  @Test fun orderingAnAlphaApertureKeepsSdkTextureLayerAndShape() {
+    val layer = LayerConfig(zIndex = 4)
+    val config = PanelShapeConfig().apply {
+      layerConfig = layer
+      layerBlendType = PanelShapeLayerBlendType.ALPHA_BLEND
+      enableLayerFeatheredEdge = true
+      panelShapeType = PanelShapeType.CYLINDER
+      width = 1.6f
+      height = .5f
+      radiusForCylinderOrSphere = 1.5f
+    }
+    PlaybackStageTransparency.WORKBENCH.orderPanelAperture(config)
+
+    assertSame(layer, config.layerConfig)
+    assertEquals(4, layer.zIndex)
+    assertEquals(AlphaMode.TRANSLUCENT_HOLE_PUNCH, config.alphaMode)
+    assertTrue(config.forceSceneTexture)
+    assertTrue(config.enableLayerFeatheredEdge)
+    assertEquals(PanelShapeType.CYLINDER, config.panelShapeType)
+    assertEquals(1.6f, config.width, 0f)
+    assertEquals(.5f, config.height, 0f)
+    assertEquals(1.5f, config.radiusForCylinderOrSphere, 0f)
+    assertNotNull(config.sceneMeshCreator)
+    assertSame(config.sceneMeshCreator, config.generateSceneMeshCreator())
+  }
+
+  @Test fun orderingAnAlphaApertureDoesNotTouchOpaqueVideoOrSceneMeshes() {
+    val opaque = PanelShapeConfig().apply {
+      layerConfig = LayerConfig(zIndex = 1)
+      layerBlendType = PanelShapeLayerBlendType.OPAQUE
+    }
+    val mesh = PanelShapeConfig().apply {
+      layerConfig = null
+      layerBlendType = PanelShapeLayerBlendType.ALPHA_BLEND
+    }
+    for (config in listOf(opaque, mesh)) {
+      PlaybackStageTransparency.BACKDROP.orderPanelAperture(config)
+      assertNull(config.sceneMeshCreator)
+    }
   }
 
   @Test fun portraitTextKeepsTheFullViewportAndSurfaceOriginAcrossShapeChanges() {

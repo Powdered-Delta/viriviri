@@ -37,6 +37,7 @@ private fun createStageDanmakuMesh(config: PanelShapeConfig, texture: SceneTextu
     setSidedness(MaterialSidedness.DOUBLE_SIDED)
     setColorWrite(0b1111)
     setDepthWrite(DepthWrite.DISABLE)
+    PlaybackStageTransparency.TEXT.applyTo(this)
   }
   val radius = config.radiusForCylinderOrSphere.takeIf { config.panelShapeType == PanelShapeType.CYLINDER }
   return withDanmakuTriangles(stageDanmakuGeometry(config.width, config.height, radius), material) {
