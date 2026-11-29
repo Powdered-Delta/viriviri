@@ -174,11 +174,15 @@ This rule is a static contract review target, not permission to send real writes
 ### 3.6 Reproduce the failure at the layer that owns it
 
 - **The sky or environment turns white when moving the brightness slider.**
-  `applyEnvironmentLighting()` changes the scene lights and the color of the
-  retained sky material. Scene selection calls `ImmersiveSky.select()` to
-  switch panoramas; the slider does not rebind the texture. Preserve GLXF mesh
-  bindings and export the plant texture as a lit base color so it responds to
-  the same scene lights. Check minimum and maximum brightness in both scenes.
+  In Spatial SDK 0.13.2, `setAlbedoColor()` replaces the material's albedo
+  binding with a solid-color texture; the built-in textured-unlit shader
+  does not multiply the panorama by a tint. Do not use that setter to dim a
+  textured sky. `ImmersiveSky` binds `skyPanorama` at initialization and on
+  scene selection; brightness only updates the separate `skyBrightness`
+  shader uniform. `applyEnvironmentLighting()` still owns the scene lights.
+  Preserve GLXF mesh bindings and the plants' lit base-color textures. Check
+  the panorama detail at intermediate brightness on both scenes and through
+  a light toggle; merely getting darker does not prove the texture survived.
   Radial stretching at the skybox poles belongs to panorama projection.
   The separate display slider dims the video layer and UI compositor layers
   in RGB without changing their opacity. Cockpit stage text and world-depth UI

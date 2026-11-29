@@ -3,6 +3,7 @@
 ## 环境与构建
 
 - 使用 Windows PowerShell、JDK 17 和仓库自带的 Gradle Wrapper。安装 Android SDK 36 与最新 platform-tools，在 Android Studio 的本地配置或环境变量中指定 SDK。
+- 使用 SDK Manager 安装 NDK (Side by side) `29.0.14206865`，用于编译 `app/src/shaders` 下的 Spatial SDK 着色器。
 - 安装 Meta Spatial Editor v16。自定义安装目录可通过环境变量 `META_SPATIAL_EDITOR_CLI` 指定 CLI 可执行文件，或使用 Gradle 属性 `metaSpatialEditorCli`。属性优先于环境变量，可放入用户级 Gradle 配置。可执行文件路径留在本机配置。
 - Quest 调试使用 Node.js 和 Meta 的 `metavr` CLI。SDK 依赖版本以 [版本目录](gradle/libs.versions.toml) 为准。
 

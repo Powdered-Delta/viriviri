@@ -137,6 +137,7 @@ android {
   namespace = "com.m0e_n00b.viriviri"
   //noinspection GradleDependency
   compileSdk = 36
+  ndkVersion = "29.0.14206865"
 
   defaultConfig {
     applicationId = "com.m0e_n00b.viriviri"
@@ -167,9 +168,6 @@ android {
     buildConfigField("boolean", "THEME_AUDIT_ENABLED", themeAuditEnabled.toString())
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-
-    // Update the ndkVersion to the right version for your app
-    // ndkVersion = "27.0.12077973"
   }
 
   packaging { resources.excludes.add("META-INF/LICENSE") }
@@ -245,6 +243,9 @@ val sceneDirectory = projectDir.dir("scenes")
 
 spatial {
   allowUsageDataCollection.set(true)
+  shaders {
+    sources.add(projectDir.dir("src/shaders"))
+  }
   scenes {
     cliPath.set(providers.gradleProperty("metaSpatialEditorCli")
         .orElse(providers.environmentVariable("META_SPATIAL_EDITOR_CLI")))
