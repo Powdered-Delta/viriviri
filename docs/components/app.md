@@ -240,6 +240,8 @@ AppInputField(
 
 滚动轨道采用 [PiliPlus 的画布轨道检查](https://github.com/bggRGjQaUbCoE/canvas_danmaku/blob/435063d093bdc0dde70616a2c30552411c9e13e0/lib/danmaku_screen.dart#L394-L415)：含描边的前一条让出入口，且后一条在前者离场前追不上，就允许同轨入场。100 ms 分桶只用于索引，发射仍按原始视频时间。固定轨道仍等完整驻留；生产运行时不排队补发，并对每个 runtime 限制同时在飞的滚动项为 240 条，固定项不占这部分预算。窄 2D Canvas 会按轨道宽度约束滚动字号，避免改尺寸后破坏已分配的同轨间距。
 
+滚动项有数据却按数秒分批出现时，先按[分发排障与实机回归](../playback-known-issues.md#danmaku-dispatch滚动弹幕每隔数秒成批出现)检查，不改 100 ms 索引或视频开孔。
+
 [DanmakuLaneScheduler](../../app/src/main/java/com/m0e_n00b/viriviri/DanmakuLaneScheduler.kt) 的 `prepareDanmaku` → `mergeDanmakuEvents`／`scheduleDanmakuLanes` 仍有源码及测试，但不是生产 streaming 入口。`DanmakuCanvasRuntime` 持有实际生产分发器；新分发器也不接入主题组配置或跨层遮挡。
 
 ## 8. ECS 与主要系统
