@@ -67,9 +67,11 @@ or send playback heartbeats. Expired sessions prompt re-login; automatic refresh
 tokens and multi-account management are outside this slice.
 
 Incognito browsing, including the default comments list, does not send account
-cookies or record watch history. Search history stays on the device and is
-available regardless of login or incognito mode. The encrypted session retains
-the verified account UID so startup in incognito need not verify the session online.
+cookies. Search and watch history stay on the device regardless of login or
+incognito mode, and the existing resume preference still applies. Incognito
+shows only local watch history; leaving it does not upload those records.
+The encrypted session retains the verified account UID so startup in incognito
+need not verify the session online.
 An interaction can use that session only after an explicit action. If Bilibili
 specifically requires sign-in to view comments, a labeled button lets the user
 retry the comment request with the account. Later account-backed pages also

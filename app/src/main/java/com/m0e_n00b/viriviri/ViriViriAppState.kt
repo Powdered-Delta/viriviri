@@ -434,7 +434,6 @@ class ViriViriAppState internal constructor(
     }
   }
   internal val accountController get() = legacyServices?.account
-  private val guestMode get() = accountController?.state?.value?.guestMode == true
 
   internal fun toggleGuestModeFromOwnProfile(expectedGuestMode: Boolean) {
     val account = accountController ?: return
@@ -1694,7 +1693,7 @@ class ViriViriAppState internal constructor(
     localWatchHistory.save()
     val targetPosition = when {
       !newSelection -> startPositionMs ?: 0L
-      !preferences.resume || guestMode -> 0L
+      !preferences.resume -> 0L
       startPositionMs != null -> startPositionMs
       else -> localWatchHistory.records.value.firstOrNull { sameWatchPart(it.video, recommendation) }?.resumeMs ?: 0L
     }
@@ -1727,7 +1726,8 @@ class ViriViriAppState internal constructor(
               val source = mediaSourceFactory.create(description)
               playerSession.setMediaSource(source, description, request.generation, targetPosition, playWhenReady,
                   preferHardware = preferences.preferHardware, initialSpeed = preferences.speed.takeIf { newSelection })
-              if (!guestMode) localWatchHistory.bind(recommendation)
+              // Local recording is independent of the browsing account.
+              localWatchHistory.bind(recommendation)
               prepareSeekStoryboard(request.identity)
               mutableState.value =
                   mutableState.value.copy(isResolvingPlayback = false, isLoadingDanmaku = false,

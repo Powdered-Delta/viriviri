@@ -6,8 +6,11 @@
   background while private browsing is on. The regular avatar or fallback
   person icon returns when it is off.
 - Private browsing sends no account cookies for ordinary requests, including
-  search, video details, playback, profiles and public comment reading. It
-  records no watch history. Previously saved watch history is preserved.
+  search, video details, playback, profiles and public comment reading.
+- Watch history stays on this device and is recorded in both hosts regardless
+  of sign-in or incognito state. Keep existing records and respect the
+  playback resume preference. Incognito shows only local history; recording
+  and leaving incognito must not report or backfill history to Bilibili.
 - Search history stays on this device and is shared by both hosts, regardless
   of sign-in or incognito state. Keep existing entries visible and record
   nonblank search submissions without waiting for results. Starting the app
@@ -23,8 +26,8 @@
   recovery and normal confirmations; add no mode-specific confirmation.
 - Reuse the existing transient message host once on entry. Use one short
   shared notice per interaction area, without adding icons to each action.
-  The incognito description distinguishes local search history from watch
-  history. Localize new text in Simplified Chinese and English.
+  The incognito description says history stays on this device. Localize new
+  text in Simplified Chinese and English.
 - In both CC menus, an empty anonymous Bilibili catalogue explains that
   signing in may reveal captions. Incognito users with a saved account can
   explicitly check subtitles for the current part without leaving incognito.
@@ -40,3 +43,6 @@
 - Check anonymous reads and signed action admission across mode/account/host
   changes using fake sessions and transport. Build and run tests on Windows;
   do not use a live account or install or launch on a headset.
+- Verify that playback records and resumes from local history without an
+  account gate, while a saved interaction UID cannot admit cloud history in
+  incognito. Use fresh searches and videos when checking persistence manually.

@@ -656,6 +656,6 @@
   <string name="browse_related_failed">相关推荐加载失败</string>
   <string name="playback_source_timeout">视频源加载超时，请重试</string>
   <string name="playback_source_failed">无法播放此视频</string>
-  <string name="guest_mode_on">已开启隐身模式：匿名浏览，不记观看历史</string>
-  <string name="guest_mode_on_with_account">已开启隐身模式：匿名浏览，不记观看历史，互动使用已登录账号</string>
+  <string name="guest_mode_on">已开启隐身模式：匿名浏览，历史仅保存在本机</string>
+  <string name="guest_mode_on_with_account">已开启隐身模式：匿名浏览，历史仅保存在本机；主动互动使用已登录账号</string>
 </resources>

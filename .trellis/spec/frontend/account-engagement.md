@@ -93,7 +93,14 @@ statistics through ViriViriAppState.applyAcceptedEngagement, only for matching U
 - Local search history is app-scoped, not account-scoped. Load and display the
   same entries across sign-in and incognito changes. Record submitted terms in
   the local store before requesting results; do not record automatic account
-  refreshes. Incognito still suppresses watch history.
+  refreshes.
+- `startPlaybackResolution` saves and binds `LocalWatchHistory` on the normal
+  playback path in every account mode; the stored position follows the existing
+  resume preference. Do not gate local recording or resume on `guestMode`.
+  `AccountUiState.cloudHistoryUid` and `historySession()` gate cloud reads and
+  explicit deletions: incognito and signed-out views use only local records,
+  even with a saved interaction UID. Never report or backfill local watch
+  records when browsing or switching modes.
 - Never read a signed relation or favorite folder as a side effect of mounting
   an incognito view. Only an explicit action can admit private preflight or
   reconciliation reads, with the original view lease and session revision.
@@ -138,6 +145,8 @@ Verify scoped cookie/session and view preflight, stale completion rejection,
 exact paging retry, null versus zero, parent comment restoration, unknown outcome
 retention and shared Back/keyboard ownership. Use isolated transport fixtures for
 automated checks. Compiled code does not establish live endpoint or headset acceptance.
+`WatchHistoryTest` guards account-independent playback binding/resume and denies
+the saved interaction UID for cloud history in incognito.
 
 ## 7. Wrong / Correct
 Wrong: truncate code=0.5 to success, treat missing membership as false, or invent

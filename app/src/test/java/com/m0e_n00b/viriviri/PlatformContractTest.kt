@@ -222,6 +222,32 @@ class PlatformContractTest {
     }
   }
 
+  @Test fun bilibiliAnonymousPlaybackHonorsGuest1080pPreferenceAndUsesAvailableStreams() {
+    val protocol = Protocol(json = { url ->
+      if (URI(url).path == "/x/web-interface/nav") nav()
+      else dash().also { it.getJSONObject("data").getJSONObject("dash").getJSONArray("video").remove(1) }
+    })
+    // The account controller returns null for browsing in incognito, even with a saved session.
+    protocol.provider.sessionCookieHeader = { null }
+    val identity = MediaIdentity("bilibili", "BVsample", "202")
+    val expectedTrial = mapOf(
+        (PlaybackQuality.AUTO to true) to "1",
+        (PlaybackQuality.P1080 to true) to "1",
+        (PlaybackQuality.P1080 to false) to null,
+        (PlaybackQuality.P720 to true) to null,
+    )
+    for ((selection, expected) in expectedTrial) {
+      val (quality, enabled) = selection
+      val source = protocol.platform.resolvePlaybackSource(identity, quality, tryGuest1080p = enabled)
+          as PlaybackSource.Merged
+      val request = protocol.jsonRequests.last()
+      assertEquals("/x/player/wbi/playurl", URI(request.url).path)
+      assertEquals(selection.toString(), expected, params(request.url)["try_look"])
+      assertEquals("https://cdn.invalid/video-720", source.video.uri)
+    }
+    assertTrue(protocol.jsonRequests.none { "Cookie" in it.headers })
+  }
+
   @Test fun bilibiliDefaultPlaybackResolvesFirstPartAndRejectsMismatchedViewIdentity() {
     val protocol = Protocol(json = { url -> when (URI(url).path) {
       "/x/web-interface/view" -> view("BVsample", 101)

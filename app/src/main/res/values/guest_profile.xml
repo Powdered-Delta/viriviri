@@ -1,7 +1,7 @@
 <resources>
   <string name="guest_profile_title">我的</string>
   <string name="guest_profile_mode">隐身模式</string>
-  <string name="guest_profile_description">匿名浏览，不记录观看历史。搜索历史仅保存在本机。</string>
+  <string name="guest_profile_description">匿名浏览。搜索和观看历史仅保存在本机。</string>
   <string name="guest_profile_enable">开启隐身模式</string>
   <string name="guest_profile_disable">退出隐身模式</string>
   <string name="guest_profile_signed_out">未登录</string>

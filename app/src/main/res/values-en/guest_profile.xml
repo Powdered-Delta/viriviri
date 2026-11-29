@@ -1,7 +1,7 @@
 <resources>
   <string name="guest_profile_title">My profile</string>
   <string name="guest_profile_mode">Incognito mode</string>
-  <string name="guest_profile_description">Browse anonymously without saving watch history. Search history stays on this device.</string>
+  <string name="guest_profile_description">Browse anonymously. Search and watch history stay on this device.</string>
   <string name="guest_profile_enable">Turn on incognito mode</string>
   <string name="guest_profile_disable">Turn off incognito mode</string>
   <string name="guest_profile_signed_out">Signed out</string>

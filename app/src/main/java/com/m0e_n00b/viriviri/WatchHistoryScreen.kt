@@ -53,7 +53,7 @@ internal fun WatchHistoryScreen(
 ) {
   val style = LocalWorkbenchTheme.current.panelFor(palette)
   val account = app.accountController?.state?.collectAsState()?.value
-  val uid = account?.account?.uid
+  val uid = account?.cloudHistoryUid
   val revision = account?.sessionRevision ?: 0
   val resolvingAccount = uid == null && account?.hasSession == true && account.busy
   key(uid, revision) {
@@ -174,7 +174,7 @@ internal fun WatchHistoryScreen(
               WatchHistoryRow(app, record, style, deleteEnabled = !deleting,
                   onDelete = { pendingDelete = HistoryRemoval.Single(record) }) {
                 val current = app.accountController?.state?.value
-                if (record.resume == record.local || (current?.account?.uid == uid && (current?.sessionRevision ?: 0L) == revision)) onSelect(record.resume)
+                if (record.resume == record.local || (current?.cloudHistoryUid == uid && (current?.sessionRevision ?: 0L) == revision)) onSelect(record.resume)
               }
             }
             item {

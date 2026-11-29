@@ -27,6 +27,7 @@ internal data class AccountUiState(
     val riskPhone: String? = null,
 ) {
   val interactionUid: Long? get() = if (guestMode) savedInteractionUid else account?.uid
+  val cloudHistoryUid: Long? get() = if (guestMode) null else account?.uid
 }
 
 /** One process-wide account owner. Jobs use isolated cookies until /nav confirms success. */
@@ -78,7 +79,7 @@ internal class BilibiliAccountController(context: Context, private val onSession
   }
 
   fun engagementSession(): EngagementSession? = captureSession { it.interactionUid }
-  fun historySession(): EngagementSession? = captureSession { if (it.guestMode) null else it.account?.uid }
+  fun historySession(): EngagementSession? = captureSession { it.cloudHistoryUid }
 
   private fun captureSession(actor: (AccountUiState) -> Long?): EngagementSession? {
     val snapshot = state.value

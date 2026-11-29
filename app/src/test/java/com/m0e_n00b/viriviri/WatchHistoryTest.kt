@@ -1,5 +1,6 @@
 package com.m0e_n00b.viriviri
 
+import java.io.File
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -8,6 +9,31 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WatchHistoryTest {
+  @Test fun currentPlaybackRecordsAndResumesLocallyWithoutAnAccountGate() {
+    val path = "src/main/java/com/m0e_n00b/viriviri/ViriViriAppState.kt"
+    val source = listOf(File(path), File("app/$path")).first { it.isFile }.readText()
+    val playback = source.substringAfter("private fun startPlaybackResolution(")
+        .substringBefore("private fun providerError(")
+    val resume = playback.substringAfter("val targetPosition =").substringBefore("localWatchHistory.bind(null)")
+
+    assertTrue(resume.contains("!preferences.resume -> 0L"))
+    assertTrue(resume.contains("localWatchHistory.records"))
+    assertTrue(playback.lineSequence().any { it.trim() == "localWatchHistory.bind(recommendation)" })
+    assertFalse(playback.contains("guestMode"))
+  }
+
+  @Test fun cloudHistoryNeverUsesTheSavedInteractionAccountInIncognito() {
+    val signedIn = AccountUiState(account = BilibiliAccount(42, "Test", vip = false), hasSession = true,
+        savedInteractionUid = 42)
+    val incognito = signedIn.copy(account = null, guestMode = true)
+
+    assertEquals(42L, signedIn.cloudHistoryUid)
+    assertNull(AccountUiState().cloudHistoryUid)
+    assertEquals(42L, incognito.interactionUid)
+    assertNull(incognito.cloudHistoryUid)
+    assertNull(signedIn.copy(guestMode = true).cloudHistoryUid)
+  }
+
   @Test fun cloudRecordsKeepPartProgressAndSkipUnsupportedTypes() {
     val body = JSONObject("""{
       "cursor":{"max":123,"view_at":200},
