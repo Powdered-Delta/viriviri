@@ -55,6 +55,8 @@ Installing/running those APKs requires explicit device-operation authorization.
 
 ## 维护领域词表
 
+完整流程、单独生成命令与候选优先级见[离线拼音词库补充指南](../docs/pinyin-lexicon.md)。
+
 把 UTF-8 的 `.txt` 或 `.tsv` 加入 [lexicons](lexicons/)。每行一个词，第二列可用 Tab 指定无声调拼音，音节间用空格。支持 UTF-8 BOM、空行及以 `#` 开头的注释。参考 [B 站热梗样例](lexicons/bilibili-memes.sample.tsv) 和[视频常用词](lexicons/video.txt)。
 
 Gradle 在打包各构建变体的 assets 前自动调用 PATH 中的 `uv`，首次运行需要可用的 Python 3.10+ 和 pypinyin 0.55.0（uv 可下载并缓存）。生成的 SQLite 及 SHA-256 随包离线分发。删除词条或源文件后重新构建即可更新词库。
