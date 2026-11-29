@@ -26,6 +26,7 @@ import android.util.Log
 import android.view.MotionEvent
 import android.view.Surface
 import android.view.View
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.widget.Button
 import android.widget.SeekBar
 import android.widget.TextView
@@ -44,6 +45,7 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
 import androidx.media3.common.MediaItem
@@ -72,6 +74,7 @@ import com.m0e_n00b.spatialworkbench.core.PlaybackCanvasEvent
 import com.meta.spatial.castinputforward.CastInputForwardFeature
 import com.meta.spatial.compose.ComposeFeature
 import com.meta.spatial.compose.ComposeViewPanelRegistration
+import com.meta.spatial.compose.attachLifecycleToRootView
 import com.meta.spatial.core.Entity
 import com.meta.spatial.core.Pose
 import com.meta.spatial.core.Quaternion
@@ -117,6 +120,7 @@ import com.meta.spatial.toolkit.SceneObjectSystem
 import com.meta.spatial.toolkit.Transform
 import com.meta.spatial.toolkit.TransformParent
 import com.meta.spatial.toolkit.UIPanelRenderOptions
+import com.meta.spatial.toolkit.ViewPanelRegistration
 import com.meta.spatial.toolkit.UIPanelSettings
 import com.meta.spatial.toolkit.Visible
 import com.meta.spatial.toolkit.createPanelEntity
@@ -130,6 +134,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 fun lerp(start: Float, end: Float, fraction: Float): Float = start + (end - start) * fraction
@@ -167,7 +172,7 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
   private var immersiveSeekStick: ((Int, Int) -> Unit)? = null
   private var overlayCapture: (suspend () -> android.graphics.Bitmap)? = null
   private var seekDragGeneration = 0L
-  private val inFrameMode get() = playbackTool == ImmersiveTool.FRAME || playbackTool == ImmersiveTool.FRAME_HIDDEN
+  private val inFrameMode get() = playbackTool?.isolatesPlaybackStage == true
   private val playbackMenuOpen get() = playbackTool == ImmersiveTool.TRANSPORT_OPTIONS || playbackTool == ImmersiveTool.CAPTIONS
 
   private var productionVideo: RetainedStageVideoOutput<PanelSurface, PlaybackStageVideoPresentation>? = null
@@ -217,7 +222,7 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
   private val stageBackdropBaseLocalZ = PlaybackStageLayer.BACKDROP.baseLocalZ
 
   /**
-   * Authored local Z of the danmaku layer, cycled at runtime by the debug rail.
+   * Authored local Z of the danmaku layer, cycled at runtime in Debug playback settings.
    *
    * Production text sits in front of the video. The debug control can override that separation
    * to diagnose overlap, but does not change the cylinder axis or its radius compensation.
@@ -242,7 +247,9 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
    */
   private var videoSurfaceEntity: Entity? = null
   private var spatialVideoAspectProbeState = SpatialVideoAspectProbeState()
-  private var wristDebugPanelEntity: Entity? = null
+  @Volatile private var wristQuickControlsPanelEntity: Entity? = null
+  private val wristControlHost = Any()
+  private val wristQuickControlAccess get() = ViriViriApplication.wristQuickControlAccess
   private var danmakuOverlayEntity: Entity? = null
   private var stageBackdropEntity: Entity? = null
   private var centerContentEntity: Entity? = null
@@ -276,7 +283,7 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
   private val inputPanelHost: ImmersiveInputPanelHost by lazy {
     ImmersiveInputPanelHost(
         placement = ViriViriApplication.appState.inputPanelPlacement,
-        inputEligible = { !stageClosed && !isFinishing && !isDestroyed &&
+        inputEligible = { !inFrameMode && !stageClosed && !isFinishing && !isDestroyed &&
             ViriViriApplication.appState.inputController.hasActiveInternalTarget() },
         headWorldPose = {
           com.meta.spatial.core.Query.where { has(AvatarBody.id) }
@@ -368,7 +375,6 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
 
   private var cockpitHull: Entity? = null
   @Volatile private var cockpitResetCover: Entity? = null
-  private var restoreEnvironmentBrightness = 1f
   private val cockpitPanels = mutableMapOf<Int, Entity>()
   private var cockpitAnchors = emptyMap<Int, Entity>()
   @Volatile private var cockpitHud: Entity? = null
@@ -424,7 +430,9 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
           syncPlaybackControls()
-          dispatchPlaybackCanvas(PlaybackCanvasEvent.PlaybackStateChanged(isPlaying))
+          if (::immersivePlaybackCanvasHost.isInitialized) {
+            immersivePlaybackCanvasHost.onPlaybackStateChanged(isPlaying, keepCanvas = inFrameMode)
+          }
         }
 
         override fun onPositionDiscontinuity(reason: Int) {
@@ -619,7 +627,7 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
   }
 
   override fun registerPanels(): List<PanelRegistration> {
-    return mutableListOf(
+    return listOf(
         controlsPanelRegistration(),
         immersiveToolsRegistration(),
         selectorPanelRegistration(),
@@ -632,6 +640,7 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
         stageBackdropPanelRegistration(),
         danmakuOverlayPanelRegistration(),
         grabBarPanelRegistration(),
+        wristQuickControlsPanelRegistration(),
         cockpitPanelRegistration(R.id.cockpit_dock, 1.61f, .23f, 700f, 100f, curvature = cockpitDockCurvature) {
           val actions by cockpitDockSelection.collectAsState()
           CockpitDock(actions, ::onCockpitDockAction, onDanmakuMode = ::setCockpitDanmakuMode)
@@ -648,7 +657,7 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
         },
         cockpitPanelRegistration(R.id.cockpit_console_controls, COCKPIT_CONSOLE_WIDTH, COCKPIT_CONSOLE_HEIGHT, 120f, 300f) {
           val environment by immersiveEnvironmentUi.collectAsState()
-          CockpitConsoleControls(environment.lightsOff, ::toggleImmersiveLights, ::resetCockpitStage)
+          CockpitConsoleControls(environment.lightsOff, ::onSceneLightsPressed, ::resetCockpitStage)
         },
         cockpitPanelRegistration(R.id.cockpit_left_danmaku, 4.71f, 1.27f, 1440f, 390f, interactive = false, worldDepth = true) {
           CockpitSideDanmaku(cockpitDanmakuFrames, CockpitDanmakuSide.LEFT)
@@ -665,9 +674,6 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
           }
         },
     )
-        .apply {
-          if (BuildConfig.DEBUG) add(wristDebugPanelRegistration())
-        }
   }
 
   private fun requestPermissions() {
@@ -733,11 +739,17 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
     componentManager.registerComponent<PanelLayerAlpha>(PanelLayerAlpha.Companion)
     componentManager.registerComponent<WristAttached>(WristAttached.Companion)
     systemManager.registerSystem(PanelLayerAlphaSystem(systemManager.findSystem()))
+    systemManager.registerSystem(WristAttachedSystem(
+        panel = { wristQuickControlsPanelEntity },
+        enabled = ::wristQuickControlsActive,
+        worldPoseOf = ::worldPoseOf,
+        onInputSourceChanged = ::updateWristInputSource,
+    ))
 
     systemManager.registerSystem(CockpitHelmetHudSystem(
         hud = { cockpitHud },
         enabled = {
-          isCockpit && manipulationForeground && !stageClosed &&
+          isCockpit && manipulationForeground && !stageClosed && !inFrameMode &&
               (ViriViriApplication.appearance.cockpitHelmetLinesVisible.value ||
                   cockpitDanmakuMode.value == CockpitDanmakuMode.HEADSET)
         },
@@ -752,12 +764,12 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
         cover = { cockpitResetCover },
         console = { cockpitPanels[R.id.cockpit_console_controls] },
         worldPoseOf = ::worldPoseOf,
-        enabled = { isCockpit && !immersiveEnvironmentUi.value.passthrough && manipulationForeground && !stageClosed },
+        enabled = { isCockpit && !immersiveEnvironmentUi.value.passthrough && manipulationForeground && !stageClosed && !inFrameMode },
     ))
     systemManager.registerSystem(CockpitRayHoverSystem(
         pointerInfo = pointerInfoSystem,
         dock = { cockpitPanels[R.id.cockpit_dock].takeIf { isCockpit } },
-        enabled = { manipulationForeground && !stageClosed },
+        enabled = { manipulationForeground && !stageClosed && !inFrameMode },
     ))
     systemManager.registerSystem(
         GrabBarHoverSystem(
@@ -828,7 +840,6 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
     scene.updateIBLEnvironment("chromatic.env")
     syncInitialImmersiveEnvironment()
     if (BuildConfig.DEBUG) {
-      createWristDebugPanel()
       if (intent.getBooleanExtra("debugStageNativeHits", false)) {
         activityScope.launch { probeStageNativeHits() }
       }
@@ -943,7 +954,8 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
     val viewerHostVisible = if (isCockpit) CockpitDockAction.COMMENTS in cockpitDockSelection.value
         else ::immersiveWorkbenchHost.isInitialized &&
             WorkbenchModule.DETAIL_RAIL in ImmersiveWorkbenchReducer.modules(immersiveWorkbenchHost.state)
-    val visible = viewerHostVisible && ViriViriApplication.appState.imageViewer.state.value.source != null
+    val visible = !inFrameMode && viewerHostVisible &&
+        ViriViriApplication.appState.imageViewer.state.value.source != null
     imageViewerPanelVisible = visible
     if (!visible) ViriViriApplication.appState.imageViewer.pauseHost(this)
     entity.setComponent(Visible(visible))
@@ -1003,7 +1015,7 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
                         ),
                     offset = Vector3(0f, 0f, GRAB_BAR_HIT_FORWARD_OFFSET),
                 ),
-                IsdkGrabbable(enabled = !spatialManipulationSystem.hasActiveControllers()),
+                IsdkGrabbable(enabled = !inFrameMode && !spatialManipulationSystem.hasActiveControllers()),
             )
         )
     workbenchRootEntity = anchor
@@ -1019,7 +1031,7 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
             TransformParent(anchor),
         )
     )
-    visual.setComponent(Visible(true))
+    visual.setComponent(Visible(!inFrameMode))
     // Start at the idle fade level (fade in on hover is driven by GrabBarHoverSystem).
     visual.setComponent(PanelLayerAlpha(GRAB_BAR_IDLE_ALPHA))
     Log.i(
@@ -1226,15 +1238,13 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
         add(BackdropOrderPanelTarget("image_viewer_panel", { imageViewerEntity }, ::imageViewerPanelSettings))
         add(BackdropOrderPanelTarget("grab_bar_panel", { grabBarEntity }, ::grabBarPanelSettings))
         add(BackdropOrderPanelTarget("input_method_grab_bar_panel", { inputMethodGrabBarEntity }, ::inputMethodGrabBarSettings))
-        if (BuildConfig.DEBUG) {
-          add(
-              BackdropOrderPanelTarget(
-                  "wrist_debug_panel",
-                  { wristDebugPanelEntity },
-                  ::wristDebugPanelSettings,
-              )
-          )
-        }
+        add(
+            BackdropOrderPanelTarget(
+                "wrist_quick_controls_panel",
+                { wristQuickControlsPanelEntity },
+                ::wristQuickControlsPanelSettings,
+            )
+        )
       }
 
   /** Creation config at the current layout, not a readback of a retained native layer. */
@@ -1428,6 +1438,7 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
       createVideoPanel()
       createStageBackdropPanel()
       createDanmakuOverlayPanel()
+      createWristQuickControlsPanel()
       canvasHandler.post { traceStageInputTargets() }
       // Retained profile/login routes must be visible immediately after host handoff.
       // Do not apply Quiet Watch first: its slot callback closes account content.
@@ -1442,15 +1453,15 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
   }
 
   /**
-   * Clears the persisted stage height and snaps the stage + rails back to their authored
-   * default world Y immediately (no restart needed). Debug/testing aid for tuning the
-   * default height without being masked by a previously persisted value.
+   * Restores the scene's default stage pose without changing size or curvature.
+   * The media room also clears its saved user height.
    */
   fun resetStageYToDefault() {
     if (isCockpit) {
       resetCockpitStage()
       return
     }
+    spatialManipulationSystem.cancel()
     val defaultY = ViriViriApplication.appState.resetWorkbenchStageY()
     applyStageWorldY(defaultY)
   }
@@ -1594,10 +1605,13 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
       ).withLayerOrder(BackdropOrderLayer.UI_PANEL)
 
   private fun immersiveToolsRegistration(): PanelRegistration =
-      ComposeViewPanelRegistration(
+      ViewPanelRegistration(
           R.id.immersive_playback_tools,
-          composeViewCreator = { _, context -> ComposeView(context).apply {
-            setThemedContent {
+          dynamicViewCreator = { _, context -> ImmersivePlaybackToolsView(context).apply {
+            attachLifecycleToRootView(this)
+            val compose = ComposeView(context)
+            compose.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+            compose.setThemedContent {
               playbackTool?.let { tool ->
                 val app = ViriViriApplication.appState
                 val ui by app.state.collectAsState()
@@ -1632,7 +1646,8 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
                     }
                   } else playbackOptions
                   ImmersiveTransportOptions(menu, volumeSliderValue,
-                      onVolume = { player.volume = it }, onClose = ::closePlaybackTool)
+                      onVolume = { player.volume = it },
+                      registerStickScroll = ::registerStickScroll, onClose = ::closePlaybackTool)
                 } else ImmersivePlaybackTools(
                     ViriViriApplication.appState, tool, toolPosition, player.duration,
                     frameSubtitles, frameDanmaku, { frameSubtitles = !frameSubtitles },
@@ -1652,6 +1667,7 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
                 )
               }
             }
+            addView(compose, MATCH_PARENT, MATCH_PARENT)
           } },
           settingsCreator = {
             UIPanelSettings(
@@ -1671,7 +1687,8 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
   }
 
   private fun showPlaybackTool(tool: ImmersiveTool, anchor: View? = null) {
-    if (stageClosed) return
+    val wasInFrameMode = inFrameMode
+    if (stageClosed || (wasInFrameMode && !tool.isolatesPlaybackStage)) return
     val entity = toolsEntity ?: Entity.createPanelEntity(
         R.id.immersive_playback_tools,
         Transform(Pose()),
@@ -1701,15 +1718,18 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
       ))))
     }
     val collision = if (preview) MeshCollision.NoCollision else MeshCollision.LineTest
+    toolIdentity = ViriViriApplication.appState.state.value.selected?.identity
+    playbackTool = tool
+    if (tool.suppressesTransport) animateControllerVisibility(false)
+    if (wasInFrameMode != inFrameMode) syncFramePanelIsolation()
     if (entity.tryGetComponent<Panel>()?.hittable != collision) {
       entity.setComponent(Panel(R.id.immersive_playback_tools, collision))
     }
+    val scale = tool.panelScale
+    // The same entity serves menus and seek; set its full scale again for those tools.
+    entity.setComponent(Scale(Vector3(scale, scale, scale)))
     entity.setComponent(Hittable(if (tool == ImmersiveTool.FRAME_HIDDEN) MeshCollision.NoCollision else collision))
-    toolIdentity = ViriViriApplication.appState.state.value.selected?.identity
-    playbackTool = tool
     entity.setComponent(Visible(tool != ImmersiveTool.FRAME_HIDDEN))
-    if (!preview && !options) animateControllerVisibility(false)
-
   }
 
   private fun closePlaybackTool() {
@@ -1721,12 +1741,25 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
       it.setComponent(Hittable(MeshCollision.NoCollision))
       it.setComponent(Visible(false))
     }
+    if (stageClosed) return
+    if (tool.isolatesPlaybackStage) syncFramePanelIsolation()
     val restoreTransport = if (isCockpit) CockpitDockAction.PLAYBACK in cockpitDockSelection.value
         else ::immersivePlaybackCanvasHost.isInitialized &&
             immersivePlaybackCanvasHost.state.canvas != PlaybackCanvas.QUIET_WATCH
     if (tool != ImmersiveTool.PREVIEW && manipulationForeground && restoreTransport) {
       showTransportOverlay()
     }
+  }
+
+  private fun syncFramePanelIsolation() {
+    grabBarEntity?.setComponent(Visible(!inFrameMode))
+    if (inFrameMode) {
+      spatialManipulationSystem.cancel()
+      // The stage root must stay visible; its hand grab collider is separate from the bar panel.
+      workbenchRootEntity?.setComponent(IsdkGrabbable(enabled = false))
+    }
+    syncDanmakuOutput()
+    refreshWorkbenchModules()
   }
 
   private fun openImmersiveSeek() {
@@ -1739,13 +1772,13 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
   }
 
   private fun openImmersiveFrame() {
-    if (!player.isCurrentMediaItemSeekable || player.duration <= 0) return
+    if (stageClosed || !player.isCurrentMediaItemSeekable || player.duration <= 0) return
     val session = ViriViriApplication.appState.playerSession
-    player.pause()
     frameSubtitles = session.captions.menu.value.selected != null
     frameDanmaku = session.danmakuVisible.value
     frameDanmakuCreated = frameDanmaku
     showPlaybackTool(ImmersiveTool.FRAME)
+    player.pause()
   }
 
   private suspend fun captureImmersiveFrame(): android.graphics.Bitmap {
@@ -2197,8 +2230,7 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
     // Sync immediately so the dim layer reflects the current Workbench visibility
     // even when the panel is created while a Workbench is already on screen.
     if (::immersiveWorkbenchHost.isInitialized) {
-      val modules = ImmersiveWorkbenchReducer.modules(immersiveWorkbenchHost.state)
-      spatialPanelVisibilityController.setVisible(PanelSlot.MEDIA_STAGE, stageBackdropEntity!!, modules.isNotEmpty())
+      syncStageBackdropVisibility(ImmersiveWorkbenchReducer.modules(immersiveWorkbenchHost.state))
     }
     requestStageGeometry()
   }
@@ -2232,37 +2264,91 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
     )
   }
 
-  private fun wristDebugPanelSettings(): PanelSettings =
-      UIPanelSettings(
-          shape = QuadShapeOptions(width = WRIST_DEBUG_PANEL_WIDTH, height = WRIST_DEBUG_PANEL_HEIGHT),
-          display = DpDisplayOptions(width = 224f, height = 80f, dpi = 1600),
-          rendering = uiPanelRenderOptions(),
-          style = PanelStyleOptions(themeResourceId = R.style.PanelAppThemeTransparent),
-      ).withLayerOrder(BackdropOrderLayer.UI_PANEL)
-
-  private fun wristDebugPanelRegistration(): PanelRegistration {
-    return LayoutXMLPanelRegistration(
-        R.id.wrist_debug_panel,
-        layoutIdCreator = { R.layout.wrist_debug_panel },
-        settingsCreator = { wristDebugPanelSettings() },
-        panelSetupWithRootView = { rootView, _, _ ->
-          rootView.findViewById<TextView>(R.id.wrist_debug_label).apply {
-            text = "DEV ${BuildConfig.GIT_SHA} · 调试设置"
-            setOnClickListener { showStageSettingsMenu(this, includeDebug = true) }
-          }
-        },
-    )
+  private fun wristQuickControlsPanelSettings(): PanelSettings {
+    val settings = UIPanelSettings(
+        shape = QuadShapeOptions(width = 0.16f, height = 0.06f),
+        display = DpDisplayOptions(width = 320f, height = 120f, dpi = 320),
+        input = PanelInputOptions(triggerClickBits),
+        rendering = uiPanelRenderOptions(),
+        style = PanelStyleOptions(themeResourceId = R.style.PanelAppThemeTransparent),
+    ).withLayerOrder(BackdropOrderLayer.UI_PANEL)
+    return object : PanelSettings {
+      override fun toPanelConfigOptions() = settings.toPanelConfigOptions().apply {
+        // WristAttachedSystem places the panel's center, not an edge.
+        pivotOffsetWidth = .5f
+        pivotOffsetHeight = .5f
+      }
+    }
   }
 
-  private fun createWristDebugPanel() {
-    if (wristDebugPanelEntity != null) return
-    wristDebugPanelEntity =
+  private fun wristQuickControlsPanelRegistration(): PanelRegistration =
+      ComposeViewPanelRegistration(
+          R.id.wrist_quick_controls_panel,
+          composeViewCreator = { _, context ->
+            ComposeView(context).apply {
+              setThemedContent {
+                val app = ViriViriApplication.appState
+                val environment by immersiveEnvironmentUi.collectAsState()
+                val danmakuVisible by app.playerSession.danmakuVisible.collectAsState()
+                val access by wristQuickControlAccess.collectAsState()
+                if (access.belongsTo(wristControlHost)) {
+                  WristQuickControls(
+                      access = access,
+                      environment = environment,
+                      danmakuVisible = danmakuVisible,
+                      supportsDanmaku = app.supports(PlatformFeature.DANMAKU),
+                      onUnlock = ::unlockWristQuickControls,
+                      onLock = ::lockWristQuickControls,
+                      onAction = ::onWristQuickAction,
+                  )
+                }
+              }
+            }
+          },
+          settingsCreator = { wristQuickControlsPanelSettings() },
+      )
+
+  private fun createWristQuickControlsPanel() {
+    if (wristQuickControlsPanelEntity != null) return
+    wristQuickControlsPanelEntity =
         Entity.createPanelEntity(
-            R.id.wrist_debug_panel,
+            R.id.wrist_quick_controls_panel,
             Transform(Pose()),
-            WristAttached(position = Vector3(0f, 0.03f, 0.02f), faceUser = true),
+            WristAttached(faceUser = true),
             Visible(false),
         )
+  }
+
+  private fun wristQuickControlsActive(): Boolean =
+      manipulationForeground && !inFrameMode && !stageClosed && !isFinishing && !isDestroyed &&
+          wristQuickControlAccess.value.belongsTo(wristControlHost)
+
+  private fun updateWristInputSource(inputSourceId: Long?) {
+    wristQuickControlAccess.update {
+      it.withInputSource(wristControlHost, if (manipulationForeground) inputSourceId else null)
+    }
+  }
+
+  private fun unlockWristQuickControls(epoch: Long, heldMs: Long) {
+    if (!wristQuickControlsActive()) return
+    wristQuickControlAccess.update { it.unlockAfterRelease(wristControlHost, epoch, heldMs) }
+  }
+
+  private fun lockWristQuickControls(epoch: Long) {
+    if (!wristQuickControlsActive()) return
+    wristQuickControlAccess.update { it.lock(wristControlHost, epoch) }
+  }
+
+  private fun onWristQuickAction(action: WristQuickAction, epoch: Long) {
+    if (!wristQuickControlsActive() || workbenchRootEntity == null ||
+        !wristQuickControlAccess.value.canRunAction(wristControlHost, epoch)) return
+    val app = ViriViriApplication.appState
+    if (!action.isAvailable(immersiveEnvironmentUi.value.passthrough, app.supports(PlatformFeature.DANMAKU))) return
+    when (action) {
+      WristQuickAction.LIGHTS -> onSceneLightsPressed()
+      WristQuickAction.DANMAKU -> app.playerSession.run { setDanmakuVisible(!danmakuVisible.value) }
+      WristQuickAction.RESET_STAGE -> resetStageYToDefault()
+    }
   }
 
   private fun modePanelSettings(): PanelSettings =
@@ -2322,6 +2408,7 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
     super.onResume()
     ViriViriApplication.playbackLifecycle.show(this, PlaybackHostMode.IMMERSIVE)
     manipulationForeground = !stageClosed
+    if (manipulationForeground) wristQuickControlAccess.update { it.attach(wristControlHost) }
     inputPanelHost.setForeground(!stageClosed)
     engagementHostResumed = !stageClosed
     imageViewerHostResumed = !stageClosed
@@ -2329,7 +2416,7 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
     if (productionVideoOutputAttached) productionVideo?.output?.surface?.let(::attachImmersiveOutput)
     else requestProductionStageFrame()
 
-    if (::immersivePlaybackCanvasHost.isInitialized) {
+    if (::immersivePlaybackCanvasHost.isInitialized && !inFrameMode) {
       // Retain the profile (or its anonymous login entry) across host handoff.
       if (ViriViriApplication.appState.state.value.let { it.profileOpen || it.accountOpen || it.settingsOpen || it.guestProfileOpen }) {
         dispatchPlaybackCanvas(PlaybackCanvasEvent.OpenBrowse)
@@ -2342,6 +2429,7 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
   override fun onPause() {
     ViriViriApplication.appState.localWatchHistory.save()
     manipulationForeground = false
+    wristQuickControlAccess.update { it.detach(wristControlHost) }
     isSeeking = false
     seekDragPositionMs = null
     if (!inFrameMode) closePlaybackTool()
@@ -2380,13 +2468,14 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
 
   override fun onDestroy() {
     manipulationForeground = false
+    wristQuickControlAccess.update { it.detach(wristControlHost) }
     inputPanelHost.close()
     spatialManipulationSystem.cancel()
     engagementHostResumed = false
     imageViewerHostResumed = false
     ViriViriApplication.appState.imageViewer.pauseHost(this)
-    closePlaybackTool()
     stageClosed = true
+    closePlaybackTool()
     cockpitDanmakuFrames.setMode(CockpitDanmakuMode.STAGE)
     cockpitRayTargets.value = emptySet()
     cockpitHud = null
@@ -2422,8 +2511,8 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
     canvasHandler.removeCallbacksAndMessages(null)
     if (::spatialPanelVisibilityController.isInitialized) spatialPanelVisibilityController.clear()
     if (::immersiveMediaStageHost.isInitialized) immersiveMediaStageHost.close()
-    wristDebugPanelEntity?.destroy()
-    wristDebugPanelEntity = null
+    wristQuickControlsPanelEntity?.destroy()
+    wristQuickControlsPanelEntity = null
     super.onDestroy()
     ViriViriApplication.playbackLifecycle.destroyed(this)
   }
@@ -2450,6 +2539,13 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
   }
 
   fun animateControllerVisibility(visible: Boolean) {
+    if (playbackTool?.suppressesTransport == true) {
+      // A focused tool needs the ray immediately; pause and slot updates cannot re-admit Transport.
+      alphaAnimator?.cancel()
+      alphaAnimator = null
+      applyTransportOverlayVisibility(false)
+      return
+    }
     if (visible) syncTransportSpatialVisibility(true)
     if (!this::controllerView.isInitialized) {
       transportOverlayVisible = visible
@@ -2492,9 +2588,11 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
     }
   }
 
-  private fun applyTransportOverlayVisibility(visible: Boolean) {
+  private fun applyTransportOverlayVisibility(requestedVisible: Boolean) {
+    val visible = requestedVisible && playbackTool?.suppressesTransport != true
     syncTransportSpatialVisibility(visible)
     transportOverlayVisible = visible
+    if (!::controllerView.isInitialized) return
     controllerView.visibility = if (visible) View.VISIBLE else View.INVISIBLE
     controllerView.alpha = if (visible) 1.0f else 0.0f
     controllerView.isClickable = visible
@@ -2662,6 +2760,7 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
       showPlaybackTool(ImmersiveTool.FRAME)
       return
     }
+    if (playbackTool?.suppressesTransport == true) return
     if (isCockpit) {
       val hasVideo = ViriViriApplication.appState.state.value.selected != null
       applyCockpitWorkbench(cockpitWorkbench.onPrimaryAction(hasVideo))
@@ -2730,12 +2829,13 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
 
   fun openOwnProfileCanvas() {
     val appState = ViriViriApplication.appState
-    if (!appState.supports(PlatformFeature.LEGACY_ACCOUNT) || appState.accountController == null) return
+    if (stageClosed || !appState.supports(PlatformFeature.LEGACY_ACCOUNT) || appState.accountController == null) return
     centerHistoryVisible = false
     appState.closeAccountWorkspace()
     immersiveBrowseSession = ImmersiveBrowseSessionReducer.open(appState.state.value.selected?.identity?.stableKey)
     appState.openOwnProfile()
-    dispatchPlaybackCanvas(PlaybackCanvasEvent.OpenBrowse)
+    if (::immersivePlaybackCanvasHost.isInitialized) immersivePlaybackCanvasHost.revealBrowse()
+    if (inFrameMode) closePlaybackTool()
   }
 
   internal fun openSettingsCanvas() {
@@ -2817,6 +2917,7 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
    * (WORKBENCH_EMPTY blank space inside the centre panel).
    */
   private fun dismissWorkbenchFromCenterContent(source: String) {
+    if (inFrameMode) return
     Log.i(WORKBENCH_TRACE_TAG, "dismissWorkbench source=$source")
     // UX: non-action center content clicks share the established canvas dismissal behavior.
     immersiveBrowseSession = ImmersiveBrowseSessionReducer.cancel(immersiveBrowseSession).session
@@ -2842,10 +2943,13 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
 
   private fun applyPlaybackCanvasSlots(visibleSlots: Set<PanelSlot>) {
     Log.d(WORKBENCH_TRACE_TAG, "applyPlaybackCanvasSlots slots=$visibleSlots")
+    val previousDock = cockpitWorkbench
     if (isCockpit) {
       cockpitWorkbench = cockpitWorkbench.onDockAction(CockpitDockAction.VIDEO_LIST, PanelSlot.BROWSE in visibleSlots)
     }
-    if (::immersiveWorkbenchHost.isInitialized) immersiveWorkbenchHost.applyCanvasSlots(visibleSlots)
+    if (::immersiveWorkbenchHost.isInitialized) {
+      immersiveWorkbenchHost.applyCanvasSlots(visibleSlots, forceApply = cockpitWorkbench != previousDock)
+    }
     val appState = ViriViriApplication.appState
     if (isCockpit) {
       if (PanelSlot.BROWSE !in visibleSlots) appState.closeAccountWorkspace()
@@ -2853,9 +2957,8 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
     }
     if (PanelSlot.TRANSPORT in visibleSlots) {
       showTransportOverlay()
-    } else {
+    } else if (!inFrameMode) {
       closePlaybackTool()
-
     }
     if (PanelSlot.BROWSE !in visibleSlots) appState.closeAccountWorkspace()
     if (PanelSlot.BROWSE !in visibleSlots && PanelSlot.TRANSPORT in visibleSlots && appState.state.value.selected != null && !appState.state.value.engagementOpen) {
@@ -2867,7 +2970,7 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
   private fun applyWorkbenchModules(visibleModules: Set<WorkbenchModule>) {
     Log.d(WORKBENCH_TRACE_TAG, "applyWorkbenchModules modules=$visibleModules")
     if (!::spatialPanelVisibilityController.isInitialized) return
-    if (!isCockpit && WorkbenchModule.DETAIL_RAIL !in visibleModules) {
+    if (!inFrameMode && !isCockpit && WorkbenchModule.DETAIL_RAIL !in visibleModules) {
       ViriViriApplication.appState.hideEngagement()
     }
     val moduleEntities =
@@ -2877,35 +2980,38 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
             WorkbenchModule.DETAIL_RAIL to Entity(R.id.video_selector_panel),
             WorkbenchModule.VIDEO_CONTEXT to Entity(R.id.mode_panel),
         )
+    // Isolate presentation only, so closing frame mode restores the existing route and Dock selection.
+    val showPanels = !inFrameMode
     moduleEntities.forEach { (module, entity) ->
+      val requested = if (isCockpit) when (module) {
+        WorkbenchModule.NAVIGATION -> true
+        WorkbenchModule.TRANSPORT -> CockpitDockAction.PLAYBACK in cockpitDockSelection.value
+        else -> false
+      } else shouldShowWorkbenchModule(module, visibleModules, hasWorkbenchDataSource)
       spatialPanelVisibilityController.setVisible(
           module.toPanelSlot(),
           entity,
-          if (isCockpit) when (module) {
-            WorkbenchModule.NAVIGATION -> true
-            WorkbenchModule.TRANSPORT -> CockpitDockAction.PLAYBACK in cockpitDockSelection.value
-            else -> false
-          } else shouldShowWorkbenchModule(module, visibleModules, hasWorkbenchDataSource),
+          showPanels && requested,
       )
     }
-    val centerVisible = WorkbenchModule.CENTER_CONTENT in visibleModules &&
+    val centerVisible = showPanels && WorkbenchModule.CENTER_CONTENT in visibleModules &&
         (!isCockpit || CockpitDockAction.VIDEO_LIST in cockpitWorkbench.visible &&
             immersiveWorkbenchHost.state.content != WorkbenchContent.WORKBENCH_EMPTY)
     centerMessageHostVisible = centerContentEntity != null && centerVisible
     centerContentEntity?.let { entity ->
       spatialPanelVisibilityController.setVisible(PanelSlot.BROWSE, entity, centerVisible)
     }
-    stageBackdropEntity?.let { entity ->
-      // The only translucent layer: dim MediaStage whenever a Workbench surface is present.
-      spatialPanelVisibilityController.setVisible(
-          PanelSlot.MEDIA_STAGE,
-          entity,
-          if (isCockpit) CockpitDockAction.VIDEO_LIST in cockpitDockSelection.value
-          else visibleModules.isNotEmpty(),
-      )
-    }
+    syncStageBackdropVisibility(visibleModules)
     syncCockpitPanels()
     syncImageViewerPanel()
+  }
+
+  private fun syncStageBackdropVisibility(visibleModules: Set<WorkbenchModule>) {
+    val entity = stageBackdropEntity ?: return
+    // The only translucent layer: dim MediaStage while the Workbench is on screen.
+    val requested = if (isCockpit) CockpitDockAction.VIDEO_LIST in cockpitDockSelection.value
+        else visibleModules.isNotEmpty()
+    spatialPanelVisibilityController.setVisible(PanelSlot.MEDIA_STAGE, entity, !inFrameMode && requested)
   }
 
   private fun WorkbenchModule.toPanelSlot(): PanelSlot =
@@ -3023,7 +3129,7 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
     button.tooltipText = action
   }
 
-  private fun showStageSettingsMenu(anchor: View, includeDebug: Boolean = false) {
+  private fun showStageSettingsMenu(anchor: View) {
     val actions = linkedMapOf<String, () -> Unit>()
     actions[getString(R.string.playback_captions)] = { showPlaybackTool(ImmersiveTool.CAPTIONS, anchor) }
     actions.putAll(linkedMapOf(
@@ -3034,7 +3140,7 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
         getString(R.string.playback_reset_stage_height) to ::resetStageYToDefault,
         getString(R.string.cockpit_stage_make_flat) to ::resetPlaybackCurvatureToFlat,
     ))
-    if (includeDebug && BuildConfig.DEBUG) {
+    if (BuildConfig.DEBUG && intent.getBooleanExtra(EXTRA_DEBUG_STAGE_PLAYBACK_TOOLS, false)) {
       actions["弹幕 Z：" + stageDanmakuBaseLocalZ] = {
         danmakuBaseLocalZIndex = (danmakuBaseLocalZIndex + 1) % DANMAKU_BASE_LOCAL_Z_CANDIDATES.size
         playbackStageController.setDanmakuDepth(stageDanmakuBaseLocalZ)
@@ -3269,16 +3375,22 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
   internal fun setCockpitDanmakuMode(mode: CockpitDanmakuMode) {
     if (!isCockpit || stageClosed) return
     cockpitDanmakuMode.value = mode
-    cockpitDanmakuFrames.setMode(mode)
+    syncDanmakuOutput()
     syncCockpitPanels()
   }
 
+  private fun syncDanmakuOutput() {
+    cockpitDanmakuFrames.setMode(
+        if (isCockpit && !inFrameMode) cockpitDanmakuMode.value else CockpitDanmakuMode.STAGE
+    )
+  }
+
   internal fun setImmersiveBrightness(level: Float) {
-    if (stageClosed || !level.isFinite()) return
+    if (stageClosed) return
     val state = immersiveEnvironmentUi.value
-    val brightness = level.coerceIn(0f, 1f)
-    if (brightness == state.brightness) return
-    immersiveEnvironmentUi.value = state.copy(brightness = brightness)
+    val next = state.withSceneBrightness(level)
+    if (next === state) return
+    immersiveEnvironmentUi.value = next
     applyEnvironmentLighting()
   }
 
@@ -3296,10 +3408,8 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
     presentation.shape.layer?.setColorScaleBias(Vector4(brightness, brightness, brightness, 1f), Vector4(0f))
   }
 
-  internal fun toggleImmersiveLights() {
-    val state = immersiveEnvironmentUi.value
-    if (state.brightness > 0f) restoreEnvironmentBrightness = state.brightness
-    setImmersiveBrightness(if (state.lightsOff) restoreEnvironmentBrightness else 0f)
+  private fun onSceneLightsPressed() {
+    immersiveEnvironmentUi.value.sceneLightsTarget?.let(::setImmersiveBrightness)
   }
 
   internal fun toggleImmersivePassthrough() {
@@ -3310,10 +3420,9 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
   }
 
   private fun applyImmersiveEnvironment() {
-    cockpitDanmakuFrames.setMode(if (isCockpit) cockpitDanmakuMode.value else CockpitDanmakuMode.STAGE)
+    syncDanmakuOutput()
     skydome?.select(activeEnvironment)
     applyEnvironmentVisibility()
-    syncCockpitPanels()
   }
 
   private fun applyEnvironmentVisibility() {
@@ -3324,7 +3433,7 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
     skydome?.setVisible(!passthrough)
     cockpitHull?.setComponent(Visible(showCockpit))
     cockpitResetCover?.setComponent(Visible(showCockpit))
-    cockpitPanels[R.id.cockpit_console_controls]?.setComponent(Visible(showCockpit))
+    syncCockpitPanels()
     scene.enablePassthrough(passthrough)
     applyEnvironmentLighting()
   }
@@ -3429,7 +3538,7 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
       setCockpitDockAction(action, action !in cockpitWorkbench.visible)
 
   private fun setCockpitDockAction(action: CockpitDockAction, open: Boolean) {
-    if (!isCockpit || stageClosed) return
+    if (!isCockpit || inFrameMode || stageClosed) return
     applyCockpitWorkbench(cockpitWorkbench.onDockAction(action, open))
   }
 
@@ -3473,8 +3582,9 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
     val selection = cockpitDockSelection.value
     val details = CockpitDockAction.DETAILS in selection
     val right = CockpitDockAction.PLAYLIST in selection || CockpitDockAction.COMMENTS in selection
+    val showPanels = isCockpit && !inFrameMode
     fun visible(id: Int, show: Boolean) {
-      cockpitPanels[id]?.setComponent(Visible(isCockpit && show))
+      cockpitPanels[id]?.setComponent(Visible(showPanels && show))
     }
     visible(R.id.cockpit_dock, true)
     visible(R.id.cockpit_details, details)
@@ -3572,6 +3682,7 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
 
     const val EXTRA_REATTACH_IMMERSIVE_OUTPUT =
         "com.m0e_n00b.viriviri.extra.REATTACH_IMMERSIVE_OUTPUT"
+    private const val EXTRA_DEBUG_STAGE_PLAYBACK_TOOLS = "debugStagePlaybackTools"
     lateinit var appContext: Context
     lateinit var appPackageName: String
 
@@ -3581,13 +3692,10 @@ class SpatialVideoSampleActivity : AppSystemActivity() {
     const val TRANSPORT_TIMELINE_UPDATE_INTERVAL_MS: Long = 500L
     // Workbench spatial tuning lives in WorkbenchLayoutConfig (bind it to future
     // settings presets / preferences instead of hardcoding positions here).
-    const val WRIST_DEBUG_PANEL_WIDTH: Float = 0.14f
-    const val WRIST_DEBUG_PANEL_HEIGHT: Float = 0.05f
-
     /**
-     * Candidates for the danmaku layer's authored local Z, stepped by the debug rail. This is only its
-     * authored separation from the video/backdrop; the shared radius correction is applied identically
-     * to every carrier by [PlaybackStagePanelRenderer].
+     * Opt-in stage diagnostics step through these authored separations from video/backdrop.
+     * The shared radius correction is applied identically to every carrier by
+     * [PlaybackStagePanelRenderer].
      */
     val DANMAKU_BASE_LOCAL_Z_CANDIDATES: FloatArray = floatArrayOf(-0.01f, 0.01f, -0.05f, 0.05f)
 

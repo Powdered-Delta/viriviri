@@ -52,6 +52,41 @@ class ImmersivePlaybackCanvasHostTest {
   }
 
   @Test
+  fun framePauseKeepsQuietCanvasButUpdatesActualPlayback() {
+    val applied = mutableListOf<Set<PanelSlot>>()
+    val host = ImmersivePlaybackCanvasHost(applyVisibleSlots = applied::add)
+    host.onPlaybackStateChanged(isActuallyPlaying = true, keepCanvas = false)
+    assertTrue(host.state.isActuallyPlaying)
+
+    host.onPlaybackStateChanged(isActuallyPlaying = false, keepCanvas = true)
+    host.applyCurrentState()
+
+    assertFalse(host.state.isActuallyPlaying)
+    assertEquals(PlaybackCanvas.QUIET_WATCH, host.state.canvas)
+    assertFalse(PanelSlot.TRANSPORT in applied.single())
+
+    host.onPlaybackStateChanged(isActuallyPlaying = true, keepCanvas = false)
+    host.onPlaybackStateChanged(isActuallyPlaying = false, keepCanvas = false)
+    assertEquals(PlaybackCanvas.PLAYBACK, host.state.canvas)
+    assertTrue(PanelSlot.TRANSPORT in applied.last())
+  }
+
+  @Test
+  fun explicitProfileEntryReissuesBrowseWhenItsCanvasIsAlreadyOpen() {
+    val applied = mutableListOf<Set<PanelSlot>>()
+    val host = ImmersivePlaybackCanvasHost(applyVisibleSlots = applied::add)
+    host.dispatch(PlaybackCanvasEvent.OpenBrowse)
+    host.dispatch(PlaybackCanvasEvent.OpenBrowse)
+    assertEquals(1, applied.size)
+
+    host.revealBrowse()
+
+    assertEquals(PlaybackCanvas.BROWSE, host.state.canvas)
+    assertEquals(2, applied.size)
+    assertTrue(PanelSlot.BROWSE in applied.last())
+  }
+
+  @Test
   fun browseAndContextApplyOnlyTheirOwnOnDemandRail() {
     val applied = mutableListOf<Set<PanelSlot>>()
     val host = ImmersivePlaybackCanvasHost(applyVisibleSlots = applied::add)
@@ -68,7 +103,7 @@ class ImmersivePlaybackCanvasHostTest {
   @Test
   fun dismissingAnImmersivePageHidesCenterContentEvenWithPlaybackPaused() {
     val workbench = ImmersiveWorkbenchHost(applyModules = {})
-    val host = ImmersivePlaybackCanvasHost(applyVisibleSlots = workbench::applyCanvasSlots)
+    val host = ImmersivePlaybackCanvasHost(applyVisibleSlots = { workbench.applyCanvasSlots(it) })
     host.dispatch(PlaybackCanvasEvent.OpenBrowse)
     assertTrue(WorkbenchModule.CENTER_CONTENT in ImmersiveWorkbenchReducer.modules(workbench.state))
 

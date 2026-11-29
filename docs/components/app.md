@@ -80,11 +80,13 @@ ViriViriApplication -> BuiltInPlatforms.load
 | `cockpit_console_controls` | Activity／物理控制组件 | 驾驶舱物理控制锚点；透视时隐藏 | 无 |
 | `cockpit_left_danmaku`、`cockpit_right_danmaku` | `CockpitDanmakuFrames` 的侧轨输出 | 两侧纵深锚点；弹幕模式及同侧工作台状态控制显隐 | 无 |
 | `cockpit_helmet_hud` | `CockpitHelmetHudSystem`／头盔刻线及弹幕输出 | 跟随头显的曲面，只作显示 | 无 |
-| `wrist_debug_panel` | Activity／`WristAttachedSystem` | DEBUG 左手；系统按姿态控制显示 | 无 |
+| `wrist_quick_controls_panel` | Activity／`WristAttachedSystem`／`WristQuickControls` | 双场景独立左表位；前景且可操作时显示；原生面板负责命中，隐藏不重置锁 | 无 |
 
 相对深度由[当前实体树与坐标表](../ui-structure-and-terminology.md#2-spatial-实体树沉浸式模式)和[空间坐标](../spatial-coordinates.md)记录。视频、压暗、幕布文字的未缩放表面基准 Z 由 `PlaybackStageLayer` 给出，分别为 `0`、`+0.01`、`-0.01` 米，不等于曲面轴载体的 Z，也不用于调整工作台的绘制优先级。输入台独立定位，不继承舞台深度。不要在业务 Composable 中复制空间坐标。
 
-`SpatialPanelVisibilityController.setVisible(slot, entity, visible)` 按实体取消旧动画，默认 200 ms／4 步更新 `PanelLayerAlpha`，隐藏末尾设置 `Visible(false)` 以移除命中；显示前先设置可见。`clear()` 取消待执行回调，不能把它理解为自动隐藏所有实体。一个交互只经由一个宿主执行显隐状态转换。
+`SpatialPanelVisibilityController.setVisible(slot, entity, visible)` 按实体取消旧动画，立即更新 `Visible`（隐藏时移除命中），再用默认 200 ms／4 步更新 `PanelLayerAlpha`。`clear()` 取消待执行回调，不能把它理解为自动隐藏所有实体。一个交互只经由一个宿主执行显隐状态转换。
+
+两种沉浸式环境共用盯帧显隐规则。宿主屏蔽 Workbench 与独立面板的显示和输入，保留原路由、Dock 选择、视频 Surface 和舞台锚点。`ImmersiveInputPanelHost` 与 `WristAttachedSystem` 沿用各自的准入规则，不因暂隐重置编辑目标或腕板锁。
 
 ## 3. 会话、状态与宿主适配
 
@@ -252,7 +254,7 @@ AppInputField(
 | --- | --- | --- |
 | `SpatialAudioSystem` | `onSceneReady` 注册 | 读取头部及带音频标记的面板 Transform，写同一声道混合器；实现假定能查询到 head，不提供缺失 head 的静默回退 |
 | `PanelLayerAlphaSystem` | 注册 | 消费变更的 alpha 并限制到 0..1，作用于现有面板层；不是显隐状态 owner |
-| `WristAttachedSystem` | 注册 | 只追踪本地带组件且有 Transform 的实体；头／手缺失时隐藏，删除时移出缓存 |
+| `WristAttachedSystem` | `onSceneReady` 注册 | 把活跃左手或左手柄姿态换算到手背表位并独立写世界姿态；宿主不在前景、追踪姿态不可用或腕部不在可操作范围时隐藏。`WristQuickControlAccess` 在应用进程内保留锁状态，隔离旧宿主与旧手势 |
 | `ImmersiveInputPanelHost` | 注册为系统 | 输入台的打开、可见、前景宿主准入；不拥有编辑文档 |
 | `SpatialManipulationSystem` | 注册 | 操作会话、轴约束、形变验证与唯一姿态提交；占用控制器不再触发舞台操作 |
 | `PointerInfoSystem` | 注册，依赖操作系统后执行 | 提供左右最近命中实体和世界射线快照；不切换 UI、不拥有抓取 |
@@ -274,7 +276,7 @@ AppInputField(
 
 ### 8.2 调试组件
 
-`DebugInputBridge.install()` 只有 `BuildConfig.DEBUG` 与 `BuildConfig.INPUT_INJECTION_ENABLED` 同时成立才安装 receiver；普通 DEBUG 包并不自动允许输入注入。`uninstall()` 注销 receiver。`SpatialVideoAspectProbeState`／`SpatialVideoAspectProbeReducer`／`SpatialVideoAspectDiagnostic` 保留比例探测逻辑，不能取代真实像素验收。操作说明见[设备调试循环](../quest-device-debug-loop.md)，本次文档任务不运行设备命令。
+`DebugInputBridge.install()` 只有 `BuildConfig.DEBUG` 与 `BuildConfig.INPUT_INJECTION_ENABLED` 同时成立才安装 receiver；普通 DEBUG 包并不自动允许输入注入。`uninstall()` 注销 receiver。弹幕 Z、合成顺序与舞台遮挡保护仅在显式启动舞台诊断的 Debug 会话中加入播放条设置；构建号在设置的「关于」中。`SpatialVideoAspectProbeState`／`SpatialVideoAspectProbeReducer`／`SpatialVideoAspectDiagnostic` 保留比例探测逻辑，不能取代真实像素验收。操作说明见[设备调试循环](../quest-device-debug-loop.md)。
 
 ## 9. 扩展与验证
 
@@ -411,3 +413,4 @@ AppInputField(
 | [WatchHistory.kt](../../app/src/main/java/com/m0e_n00b/viriviri/WatchHistory.kt) | 本机历史、分 P 合并与个人页历史投影 |
 | [WorkbenchLayoutConfig.kt](../../app/src/main/java/com/m0e_n00b/viriviri/WorkbenchLayoutConfig.kt) | 见本文对应职责章节；源码为准确签名与默认值来源 |
 | [WristAttachedSystem.kt](../../app/src/main/java/com/m0e_n00b/viriviri/WristAttachedSystem.kt) | 见本文对应职责章节；源码为准确签名与默认值来源 |
+| [WristQuickControls.kt](../../app/src/main/java/com/m0e_n00b/viriviri/WristQuickControls.kt) | 腕板按钮、状态标签及透视／平台能力准入；现有 Activity 执行动作 |

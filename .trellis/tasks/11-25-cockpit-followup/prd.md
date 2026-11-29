@@ -141,3 +141,36 @@
 - Acceptance: admit timestamped short comments throughout an existing crossing when the row has room, reject a follower that would collide later, preserve fixed dwell and clock/seek behavior, and bound dense input. No text merging, new settings, or spatial geometry/layer changes in this follow-up.
 - Windows debug build and all 627 JVM tests passed. APK v2 signature verified; SHA-256 `2BF6E5E8C9988D4D00809435CCADDA651D20E035F3E3624C3C4AD0CA79F3C02D` (`3bcee1ba` plus working-tree changes). The agent did not install or visually test the APK. On device, replay a dense section in screen mode to check for gaps between arrivals, then switch to side mode and check that rolling comments appear on both rails without duplication.
 - On 2026-11-28 the user confirmed that the new dispatch looked good and accepted this revision.
+
+## Wrist quick controls (2026-11-28)
+
+- Replace the left-wrist version display with one three-button panel in cockpit and media room: toggle virtual lights, toggle danmaku, and reset the active scene's screen position. Keep the active danmaku mode, captions, screen size, curvature and playback unchanged.
+- Use the center of the panel as the pivot and place it 7 cm toward the headset from the dorsal watch position. Use the active local input pose rather than a fixed scene anchor. Keep standard UI compositor order. The Activity owns the panel lifecycle and commands; `WristAttachedSystem` owns pose and visibility; native panel input owns clicks. No duplicate hit path or video Surface.
+- A new app session starts locked. Hold and release the lock control to unlock; an explicit lock button locks it again. Leaving the usable range, losing tracking and leaving the foreground hide the panel and cancel pending input without changing the lock state. This holds across immersive host recreation after a 2D handoff; the choice is not stored on disk.
+- Verify the wrist position, hold/release, range transitions, and manual relock using both controller and hand input. The wrist and cockpit console send a target to the scene slider's `setImmersiveBrightness()`, remember one shared last nonzero level, and stay disabled in passthrough. Compare the buttons and slider at the same brightness for the reported missing textures; look for missing textures after brightness returns, not only at zero. Danmaku must follow the playback bar state. With the Workbench open and closed the opposite ray must select only the wrist action. Run the [headset checklist](../../../docs/device-acceptance.md#wrist-001手腕快捷面板) before marking device acceptance.
+
+## Immersive playback tool input follow-up (2026-11-28)
+
+- In cockpit, entering frame mode immediately hides the Transport panel and removes its ray target. Pause and slot events cannot re-open Transport while frame or exact seek owns its place. Closing a tool restores Transport only if requested by the original Dock or playback canvas.
+- With the ray targeting the existing playback tools panel, its active option list handles vertical thumbstick scroll. Do not intercept clicks, change the stage or seek, alter the panel anchors, or create another video Surface. Validate in both scenes with the long options and CC lists; volume dragging remains unchanged.
+
+## Skybox brightness regression (2026-11-29)
+
+- The headset report confirmed the panorama became a solid white or gray field when changing scene brightness, including through the existing slider. Sharing the slider's entry point did not address the renderer.
+- Spatial SDK 0.13.2 implements `setAlbedoColor()` by binding a solid-color texture to the same `albedo` slot. The shared sky material now keeps its panorama sampler separate from the brightness uniform. The SDK sky sphere, scene lights, and video brightness remain unchanged.
+- Acceptance: the same panorama detail remains visible at intermediate brightness and comes back at the previous level after toggling the lights, in cockpit and media room. See the [headset checklist](../../../docs/device-acceptance.md#cockpit-01驾驶舱弹幕与分-p-历史).
+- The Windows debug build and 646 JVM tests passed. The APK v2 signature, both original panoramas, and Vulkan 1.1 validation of the packaged sky SPIR-V (including multiview) passed. APK SHA-256 `92D2B1CB555D6B9438B8B2CD111581695B040C2E242AFE20E4AD5361B25901E1` (`0306cac3` plus working-tree changes). Not installed; headset visual acceptance is pending.
+
+## Frame isolation and own-profile entry (2026-11-29)
+
+- Both immersive environments temporarily hide other app panels and remove their input targets in frame mode, including while the tool is temporarily hidden. Keep the stage and optional screen overlays. Exiting restores the requested layout rather than resetting the Dock.
+- Selecting My always reveals the Workbench center with the personal or guest route, even after closing Video List from the Dock. A repeated Browse route is not proof that the center panel is visible.
+- Reuse existing panel registrations, transforms, layer order and video Surface. See the [headset checklist](../../../docs/device-acceptance.md#playback-002沉浸式盯帧命中与菜单滚动).
+- The Windows debug build and 651 JVM tests passed; APK v2 signature verified. APK SHA-256 `E82EE752A795292CBABBD1608155365C20F13E057D4A24CC1C157EC77B629581` (`0306cac3` plus working-tree changes). Not installed or verified on a headset.
+
+## Compact frame tool and normal playback settings (2026-11-29)
+
+- The normal launch of a Debug APK must not expose stage depth, layer order or tap-guard tuning in Transport settings. Keep these options available only with the explicit `debugStagePlaybackTools` launch extra.
+- Reduce the immersive frame tool to 86% of its previous linear size in both environments. Keep its center, logical UI dimensions, visibility and input owners, and video output unchanged. Reusing the tool for seek, preview or menus must restore full size. Do not resize the 2D tool.
+- The Windows debug build and all 653 JVM tests passed, including the frame tool scale and anonymous guest 1080p fallback cases. APK v2 signature verified. APK SHA-256 `4AE770821BCD59B1005AC47ACBF84928D78188FD35B470FE2CCA837B7F365006` (`0306cac3` plus working-tree changes).
+- The user reported that basic operations passed on the headset.

@@ -103,6 +103,8 @@
   <string name="scene_lights_on">Turn scene lights on</string>
   <string name="scene_lights_off">Turn scene lights off</string>
   <string name="cockpit_reset_screen">Reset screen</string>
+  <string name="wrist_hold_to_unlock">Hold to unlock</string>
+  <string name="wrist_lock">Lock wrist controls</string>
   <string name="cockpit_confirm_reset">Confirm reset</string>
   <string name="cockpit_dock_details">Details</string>
   <string name="cockpit_dock_playback">Playback controls</string>

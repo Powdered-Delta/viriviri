@@ -28,7 +28,7 @@
 4. **当前舞台生产路径是 PlaybackStageController／PlaybackStagePanelRenderer。** 原 reshapeStageOverlay／StageOverlayReshapeSystem 属于历史实现；playback-stage-core 中 StageCoordinator 是独立契约，尚未替代当前生产路径。
 5. **真实弹幕由 DanmakuStreamSource／DanmakuCanvasRuntime 驱动。** app 的 `DanmakuGroupDispatcher` 仅给既有幕布、侧轨和头盔模式分配逻辑轨道；主题多 Surface 模型、DanmakuAllocator 和字幕／翻译扩展点没有因此接线。见[实际弹幕路径](components/app.md#72-实际弹幕路径与遗留辅助逻辑)。旧 loadDanmaku → prepareDanmaku → mergeDanmakuEvents 入口未被当前生产调用。
 6. **主题 JSON 解析、版本迁移、目录和校验已实现。** ThemeValidator 的引用存在性检查取决于调用方注入目录；未提供目录不能当作相关对象已存在。校验通过不代表主题已应用。
-7. **当前注册 11 个常规面板，DEBUG 另加手腕面板；视频输出在注册表之外直接创建。** 中心工作区、图片查看器、输入台和输入抓手都有当前结构说明，不能沿用「场景只有 3 个节点」的旧结论。
+7. **沉浸面板由 Activity 注册，视频输出在注册表之外直接创建。** 手腕快捷面板是独立的运行时面板，在两种沉浸场景中可用。完整列表和归属见 [UI 映射](ui-structure-and-terminology.md)。
 8. **偏好设置写入 4 个当前 key，另读 3 个旧曲率 key。** 舞台缩放、统一曲率与舞台高度可持久化；输入台仅保留进程内手动高度。账号敏感凭据由独立安全存储负责。
 9. **仍有明确的未接线项。** 主题中的 18 个语义 ID 没有注册实现；FOCUS／SHORTS 相关面板占位不能视为可用面板。
 10. **本次只同步说明文档。** app 目录中 contextRail 的 implementationRef 仍是旧 XML 文本，真实运行时已用 Compose；此元数据偏差在目录中记录，未修改功能源码。
@@ -58,7 +58,7 @@
 | ComponentCompositionResolver | 已有纯解析和问题报告；app 未将其结果映射为通用渲染树 | 同上 |
 | ThemeAction | 已有受控声明；没有通用主题 action dispatcher 接管业务 | 同上 |
 | 主题引用覆盖 | 固定记录 18 个未注册语义 ID；部分功能以其他名字实现 | [全部缺口](components/README.md#4-主题词汇与实现目录的差距) |
-| 实际面板 | 11 个常规注册 + DEBUG 手腕注册；直接视频不在 registerPanels 中 | [UI 映射](ui-structure-and-terminology.md) |
+| 实际面板 | 手腕快捷面板与普通 UI 一同注册；直接视频不在 registerPanels 中 | [UI 映射](ui-structure-and-terminology.md) |
 | contextRail 元数据 | implementationRef 仍写旧 XML；实际是 ImmersiveRightPanel 的 Compose 注册 | [app 手册](components/app.md) |
 
 ### 2.2 空间布局参数

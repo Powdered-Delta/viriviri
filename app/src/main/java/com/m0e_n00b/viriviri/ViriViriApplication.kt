@@ -3,6 +3,7 @@ package com.m0e_n00b.viriviri
 import android.app.Application
 import android.app.LocaleManager
 import android.content.res.Configuration
+import kotlinx.coroutines.flow.MutableStateFlow
 
 class ViriViriApplication : Application() {
   override fun onCreate() {
@@ -30,6 +31,8 @@ class ViriViriApplication : Application() {
   companion object {
     internal lateinit var playbackLifecycle: AppPlaybackLifecycle
       private set
+
+    internal val wristQuickControlAccess = MutableStateFlow(WristQuickControlAccess())
 
     internal lateinit var appearance: AppAppearance
       private set

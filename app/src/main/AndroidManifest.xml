@@ -94,6 +94,7 @@
     />
     <activity
       android:name=".PancakeActivity"
+      android:icon="@drawable/viriviri_app_icon"
       android:theme="@style/Theme.ViriViri.PanelLaunch"
       android:taskAffinity="${applicationId}.pancake"
       android:exported="true"
@@ -114,6 +115,7 @@
     -->
     <activity
       android:name="com.m0e_n00b.viriviri.SpatialVideoSampleActivity"
+      android:icon="@drawable/viriviri_app_icon"
       android:launchMode="singleTask"
       android:excludeFromRecents="false"
       android:configChanges="screenSize|screenLayout|orientation|keyboardHidden|keyboard|navigation|uiMode|locale|layoutDirection"

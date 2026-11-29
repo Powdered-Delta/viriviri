@@ -21,13 +21,25 @@ internal class ImmersivePlaybackCanvasHost(
     applyCurrentVisibleSlots()
   }
 
+  fun onPlaybackStateChanged(isActuallyPlaying: Boolean, keepCanvas: Boolean) {
+    // Frame mode pauses playback, but the pause must not implicitly reopen the Workbench.
+    if (keepCanvas) state = state.copy(isActuallyPlaying = isActuallyPlaying)
+    else dispatch(PlaybackCanvasEvent.PlaybackStateChanged(isActuallyPlaying))
+  }
+
+  /** An explicit navigation request also restores a browse panel closed outside this reducer. */
+  fun revealBrowse() {
+    state = PlaybackCanvasReducer.reduce(state, PlaybackCanvasEvent.OpenBrowse)
+    applyCurrentVisibleSlots(forceApply = true)
+  }
+
   fun applyInitialState() = applyCurrentVisibleSlots()
 
   fun applyCurrentState() = applyCurrentVisibleSlots()
 
-  private fun applyCurrentVisibleSlots() {
+  private fun applyCurrentVisibleSlots(forceApply: Boolean = false) {
     val visibleSlots = PlaybackCanvasReducer.visibleSlots(state, theme)
-    if (visibleSlots == appliedVisibleSlots) return
+    if (!forceApply && visibleSlots == appliedVisibleSlots) return
     appliedVisibleSlots = visibleSlots
     applyVisibleSlots(visibleSlots)
   }

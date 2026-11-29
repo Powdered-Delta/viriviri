@@ -6,7 +6,7 @@
   <item type="id" name="spatialized_video_panel" />
   <item type="id" name="debug_panel" />
   <item type="id" name="mode_panel" />
-  <item type="id" name="wrist_debug_panel" />
+  <item type="id" name="wrist_quick_controls_panel" />
   <item type="id" name="danmaku_overlay_panel" />
   <item type="id" name="stage_backdrop_panel" />
   <item type="id" name="center_content_panel" />

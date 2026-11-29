@@ -3,6 +3,7 @@ package com.m0e_n00b.viriviri
 import com.meta.spatial.core.Vector3
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -74,5 +75,16 @@ class CockpitEnvironmentTest {
     assertEquals(before, enabled.copy(passthrough = false))
     assertFalse(enabled.lightsOff)
     assertTrue(enabled.copy(brightness = 0f).lightsOff)
+  }
+
+  @Test fun lightSwitchRestoresTheSameSceneBrightnessSetByTheSlider() {
+    val dimmedBySlider = ImmersiveEnvironmentUi(videoBrightness = .8f).withSceneBrightness(.45f)
+    val offBySwitch = dimmedBySlider.withSceneBrightness(checkNotNull(dimmedBySlider.sceneLightsTarget))
+    val offBySlider = dimmedBySlider.withSceneBrightness(0f)
+
+    assertTrue(offBySwitch.lightsOff)
+    assertEquals(offBySlider, offBySwitch)
+    assertEquals(dimmedBySlider, offBySwitch.withSceneBrightness(checkNotNull(offBySwitch.sceneLightsTarget)))
+    assertNull(offBySwitch.copy(passthrough = true).sceneLightsTarget)
   }
 }

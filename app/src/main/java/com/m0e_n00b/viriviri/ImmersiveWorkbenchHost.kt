@@ -9,22 +9,23 @@ internal class ImmersiveWorkbenchHost(
 ) {
   var state: ImmersiveWorkbenchState = ImmersiveWorkbenchState()
     private set
-  private var appliedModules: Set<WorkbenchModule>? = null
+  private var hasAppliedState = false
 
-  fun dispatch(event: WorkbenchEvent) {
+  fun dispatch(event: WorkbenchEvent, forceApply: Boolean = false) {
     val previousState = state
     state = ImmersiveWorkbenchReducer.reduce(previousState, event)
-    val modules = ImmersiveWorkbenchReducer.modules(state)
-    if (modules == appliedModules) {
-      trace("dispatch event=$event state=$state modules=$modules unchanged")
+    // Center content can change without changing the module set (blank Workbench vs. Browse).
+    if (!forceApply && hasAppliedState && state == previousState) {
+      trace("dispatch event=$event state=$state unchanged")
       return
     }
-    appliedModules = modules
+    hasAppliedState = true
+    val modules = ImmersiveWorkbenchReducer.modules(state)
     trace("dispatch event=$event previous=$previousState state=$state modules=$modules")
     applyModules(modules)
   }
 
-  fun applyCanvasSlots(visibleSlots: Set<PanelSlot>) {
+  fun applyCanvasSlots(visibleSlots: Set<PanelSlot>, forceApply: Boolean = false) {
     trace("applyCanvasSlots slots=$visibleSlots stateBefore=$state")
     dispatch(
         when {
@@ -32,7 +33,8 @@ internal class ImmersiveWorkbenchHost(
           PanelSlot.CONTEXT in visibleSlots -> WorkbenchEvent.OpenVideoContext
           PanelSlot.TRANSPORT in visibleSlots -> WorkbenchEvent.RevealTransport
           else -> WorkbenchEvent.Dismiss
-        }
+        },
+        forceApply = forceApply,
     )
   }
 }

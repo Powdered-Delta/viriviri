@@ -32,4 +32,37 @@ class ImmersivePlaybackControlStateTest {
     assertFalse(policy.start(false))
     assertEquals(false, policy.finish())
   }
+
+  @Test
+  fun frameAndSeekTakeTransportOutOfHitTestingButMenusAndPreviewDoNot() {
+    assertEquals(
+        listOf(ImmersiveTool.SEEK, ImmersiveTool.FRAME, ImmersiveTool.FRAME_HIDDEN),
+        ImmersiveTool.entries.filter { it.suppressesTransport },
+    )
+  }
+
+  @Test
+  fun onlyFrameAndTemporarilyHiddenFrameIsolateTheStage() {
+    assertEquals(
+        listOf(ImmersiveTool.FRAME, ImmersiveTool.FRAME_HIDDEN),
+        ImmersiveTool.entries.filter { it.isolatesPlaybackStage },
+    )
+  }
+
+  @Test
+  fun sharedPanelUsesCompactScaleOnlyForFrameTools() {
+    assertEquals(0.86f, ImmersiveTool.FRAME.panelScale, 0f)
+    assertEquals(ImmersiveTool.FRAME.panelScale, ImmersiveTool.FRAME_HIDDEN.panelScale, 0f)
+    for (tool in listOf(ImmersiveTool.PREVIEW, ImmersiveTool.SEEK, ImmersiveTool.TRANSPORT_OPTIONS, ImmersiveTool.CAPTIONS)) {
+      assertEquals(tool.name, 1f, tool.panelScale, 0f)
+    }
+  }
+
+  @Test
+  fun stickScrollUsesAndroidAxisDirectionAndIgnoresInvalidDeltas() {
+    assertEquals(6f, immersiveMenuScrollPixels(-.1f, 60f), 0.001f)
+    assertEquals(-6f, immersiveMenuScrollPixels(.1f, 60f), 0.001f)
+    assertEquals(0f, immersiveMenuScrollPixels(0f, 60f), 0f)
+    assertEquals(0f, immersiveMenuScrollPixels(Float.NaN, 60f), 0f)
+  }
 }

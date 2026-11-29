@@ -129,8 +129,10 @@ graph TD
     LeftRail --> ImageViewer["CommentImageViewer / image_viewer_panel<br/>原图查看 · 前方 8 cm · 独立 UI"]
     Stage --> RightRail["mode_panel<br/>右 Context rail · yaw +45°"]
     Stage --> Transport["controls_id<br/>TRANSPORT · pitch 20°"]
-    Stage --> PlaybackTools["immersive_playback_tools<br/>进度预览／空降／盯帧"]
+    Stage --> PlaybackTools["immersive_playback_tools<br/>进度预览／空降／盯帧（86%）"]
     Transport -.->|播放选项／字幕| PlaybackTools
+    PlaybackTools -.->|空降／盯帧占用期间隐藏并解除命中| Transport
+    PlaybackTools -.->|盯帧含暂隐：排除其他面板的绘制和命中| FrameIsolation["双场景显隐规则（非实体）<br/>导航、工作台、Dock、侧栏、HUD、控制台、输入台、腕板和抓取条"]
     Stage --> Nav["mr_panel<br/>SYSTEM_TOOLBAR · pitch -40°（向下朝用户）"]
     Stage --> Center["center_content_panel<br/>中心工作区"]
     Stage --> Backdrop["stage_backdrop_panel<br/>压暗层 · NoCollision"]
@@ -139,9 +141,7 @@ graph TD
     InputRoot --> Ime["InputMethodKeyboard / input_method_panel<br/>输入台 · 呼出/拖拽时更新倾角与尺寸"]
     InputRoot --> InputGrab["InputMethodGrabBar / input_method_grab_bar_panel<br/>双圆形按钮 · 拖动/复位"]
 
-    subgraph Wrist["调试（BuildConfig.DEBUG）"]
-        WristPanel["wrist_debug_panel<br/>WristAttached 左手"]
-    end
+    LocalLeftHand["本地左手／左手柄姿态"] -.->|WristAttachedSystem 换算为左表位| WristPanel["wrist_quick_controls_panel<br/>WristQuickControls · 独立 UI"]
 ```
 
 [实现] 驾驶舱的固定点由 Spatial Editor 导出，只有切入驾驶舱时才重挂已有导航与中心面板。
@@ -202,6 +202,7 @@ PlaybackStageGeometrySystem -> main Handler (33 ms coalescing)
 | `image_viewer_panel` | [实现] 独立图片查看器 `CommentImageViewer` | (0, 0, -0.08)，由 MSE 授权 | 继承左轨 | `video_selector_panel` |
 | `mode_panel` | 右侧 Context rail | (+`railX`, 0, `railLocalZ`) ≈ (+1.05, 0, -1.05) | yaw `+45°` | MediaStage |
 | `controls_id` | 播放控制 `Transport` | (0, -0.78, -0.66) | pitch `20°` | MediaStage |
+| `immersive_playback_tools` | [实现] 播放工具／选项 | 选项底边高出控制条 6 cm、朝幕布退 10 cm；预览、空降、盯帧沿用舞台偏移 | 与舞台同向 | 选项／字幕挂 `controls_id`，其余挂 `spatialized_video_panel` |
 | `mr_panel` | 全局导航 / 系统工具条（`PanelSlot.SYSTEM_TOOLBAR`） | (0, 0.90, -0.58) | pitch `-40°`（向下朝用户；原 `+8°` 是后仰，2026-10-20 修正） | MediaStage |
 | `center_content_panel` | 中心工作区（scene 节点 `WorkbenchCenterContent`） | (0, `centerLocalY` = -0.03, -0.52) | 无 | MediaStage |
 | `stage_backdrop_panel` | 舞台压暗层 `StageBackdrop` | (0, 0, `entityLocalZForSurface(+0.01)`) | 无 | MediaStage |
@@ -209,7 +210,7 @@ PlaybackStageGeometrySystem -> main Handler (33 ms coalescing)
 | `InputMethodAnchor` | [实现] 独立输入台根 | 默认当前水平前方 0.42m，头部下方 0.25m | 呼出/拖拽时 yaw 面向用户，pitch 按水平距离计算；松手冻结 | 世界空间 |
 | `input_method_panel` | [实现] 输入台（`CinemaInputConsole` 内容） | (0, 0, 0) | 继承根节点 | `InputMethodAnchor` |
 | `input_method_grab_bar_panel` | [实现] 拖动／恢复默认条 | (0, -0.125 × 距离倍率, 0) | 继承根节点 | `InputMethodAnchor` |
-| `wrist_debug_panel` | 手腕调试面板（DEBUG） | 手部局部偏移 | — | 左手（`WristAttached`） |
+| `wrist_quick_controls_panel` | [实现] 手腕快捷面板 | `WristWatchPlacement` 按输入类型估算左手背表位 | 与头显同方向 | 世界空间；`WristAttachedSystem` 写入，无 ECS 父节点 |
 
 派生几何：
 
@@ -291,6 +292,7 @@ app/scenes/Composition/Main.scene
 | 资源 id | 面板术语 | 注册方式 | 内容实现 | 形制（m） | 显示（dp / dpi） |
 | --- | --- | --- | --- | --- | --- |
 | `controls_id` | Transport | `LayoutXMLPanelRegistration`(`layout/controls.xml`) | Android View 层 | 1.32 × 0.276 | 460 × 96 @600 |
+| `immersive_playback_tools` | [实现] 播放工具／选项 | `ViewPanelRegistration` | `ImmersivePlaybackToolsView` 内的 `ImmersivePlaybackTools` / `ImmersiveTransportOptions` | 1.54 × 0.83 | 600 × 324 @600 |
 | `video_selector_panel` | Left Detail rail | `ActivityPanelRegistration`(`MoviePanel`) | `ImmersiveLeftPanel` | 0.70 × 0.90 | 361 × 464 @800 |
 | `mode_panel` | Right Context rail | `ComposeViewPanelRegistration` | `ImmersiveRightPanel` | 0.70 × 0.90 | 361 × 464 @800 |
 | `mr_panel` | System toolbar / Global nav | `IntentPanelRegistration`(`MRPanel`) | `GlobalNavigation` | 1.24 × 0.30 | 520 × 128 @600 |
@@ -301,7 +303,7 @@ app/scenes/Composition/Main.scene
 | `stage_backdrop_panel` | Stage backdrop | `ComposeViewPanelRegistration` | `StageBackdrop` | `PlaybackStageGeometry.viewport`，完整舞台宽高 × 共享 scale | 固定 1280×720 dp @160，与物理 16:9 匹配 |
 | `danmaku_overlay_panel` | 弹幕与字幕覆盖层 | `ComposeViewPanelRegistration` | `DanmakuOverlay` / `playbackCaptionText` / `AppMessageOverlay` | `PlaybackStageGeometry.viewport`，完整 viewport，不跟视频比例变化 | 固定 1280×720 dp @160，透明颜色网格，保留 UI 资源 |
 | `grab_bar_panel` | Grab bar | `LayoutXMLPanelRegistration`(`layout/grab_bar.xml`) | 图标 + 文案 | `GRAB_BAR_WIDTH_METERS` × `GRAB_BAR_HEIGHT_METERS` | 512 × 56 @600 |
-| `wrist_debug_panel` | Wrist debug（仅 DEBUG） | `LayoutXMLPanelRegistration` | 版本号文本 | `WRIST_DEBUG_PANEL_*` | 224 × 80 @1600 |
+| `wrist_quick_controls_panel` | [实现] Wrist quick controls | `ComposeViewPanelRegistration` | `WristQuickControls` | 0.16 × 0.06 | 320 × 120 @320 |
 
 驾驶舱新增 Spatial 面板。每项都没有视频 surface，视频仍由舞台持有。
 
@@ -538,6 +540,7 @@ stateDiagram-v2
 ```mermaid
 flowchart LR
     GlobalNavigation --> openOwnProfileCanvas --> openOwnProfile
+    openOwnProfileCanvas --> revealBrowse --> ProfileCenter["center_content_panel（显式唤出）"]
     PancakeActivity --> openOwnProfile
     openOwnProfile --> GuestProfileScreen
     openOwnProfile --> UserProfileScreen
@@ -639,7 +642,9 @@ flowchart LR
 Spatial Compose 面板保留身份校验的页面内返回，不创建假 Activity owner。
 主页没有视频 Surface。2D 覆盖层保留原 `Viewer` 和 `PlayerOutput` 的组合；
 沉浸式通过 `openCreatorProfileCanvas`、`openOwnProfileCanvas` 和 `openProfileReturnCanvas`
-打开既有 Browse 画布，投稿选择回到既有 Playback 画布。2D 返回沉浸式时，
+打开既有 Browse 画布，投稿选择回到既有 Playback 画布。「我的」用 `revealBrowse`
+显式唤出中心面板，即使画布已是 Browse 或驾驶舱 Dock 刚关闭「视频列表」也会打开，直接显示个人页或游客页，不切到推荐列表。
+2D 返回沉浸式时，
 场景初始化和宿主恢复根据保留的主页／登录路由显示 Browse，避免主页数据还在但面板不可见。
 资料编辑、头像上传、私信没有实现；关注／取关见下一节，账号管理入口仍与主页入口分开。
 
@@ -814,6 +819,14 @@ GlobalNavigation（Compose，MRPanel 宿主）
 退出驾驶舱时弹幕回到标准幕布模式，字幕继续由舞台绘制。Header 左侧为 viriviri 主页入口，中部上下两行显示时间与电量，右侧保留搜索、我的、更多和 2D。
 更多提供独立透视开关、场景及画面亮度和二级场景选择。两条栏空闲时半透明，指向时增强轮廓。
 
+### 5.1.2 手腕快捷面板
+
+[实现] `SpatialVideoSampleActivity` 在舞台就绪后创建 `wrist_quick_controls_panel`。`WristAttachedSystem` 用本地左手或左手柄的追踪姿态换算到手背侧的表位，腕板以几何中心为锚，从该表位朝头显偏移 7 cm。前景且姿态可用时，用偏移后的中心按头部前方的距离与视角判定显隐，显示与隐藏的边界不同以防抖。腕板不挂到舞台或驾驶舱锚点，也不依赖工作台是否展开。它与普通 UI 面板使用相同绘制优先级；不继承幕布的深度或形变，无视频 Surface。
+
+[实现] `WristQuickControlAccess` 在应用启动时默认锁定。`WristQuickControls` 在锁定时只接受长按 650 ms 后松开的解锁动作，解锁后提供手动上锁按钮。隐藏、换输入源或切到 2D 都只取消旧手势，不重置本次应用运行中的锁状态。腕板隐藏后不再接收命中，也不遮挡工作台或幕布。原生面板统一处理命中（手柄扳机、手势捏合）；A 键不触发腕板，不用第二套射线或抓取监听器。
+
+腕板和驾驶舱的灯光键只选择目标亮度，沿用「场景亮度」滑条的 `setImmersiveBrightness()`；开启时恢复上一次非零场景亮度，透视时不可用。弹幕与播放条共用播放器会话的显隐状态，不改变幕布／舱侧／头盔模式。复用 `resetStageYToDefault()` 恢复当前场景的默认幕布位置，不改变尺寸、曲率或播放。见[实机检查](device-acceptance.md#wrist-001手腕快捷面板)。
+
 ### 5.2 `video_selector_panel` — 左 Detail rail
 
 ```text
@@ -963,7 +976,7 @@ ViriViriAppState
 `appliedDanmakuRequest()` 校验已交给唯一播放器的完整媒体身份与代次，`DanmakuOverlayProps.playbackRequest` 重建 runtime 与帧时钟。同视频切分集、同媒体重试或清晰度变化先关闭旧请求；解析尚未完成或失败时不把新媒体弹幕叠到旧播放器时钟。
 
 显示比例、画布预设和重置高度／平面由 Transport 的设置菜单承载。2D 入口由全局顶栏承载。
-弹幕Z、合成顺序及遮挡保护移至现有手腕调试入口。原500ms遥测轮询随旧宿主移除。
+弹幕 Z、合成顺序及遮挡保护只在显式开启调试的 Debug 会话中出现，见[设备调试流程](quest-device-debug-loop.md#舞台调试项)。原 500 ms 遥测轮询随旧宿主移除。
 右 rail 不再承载调试占位，旧XML资源没有运行时注册。
 设计依据及范围见 [right-context-rail.md](right-context-rail.md)。
 
@@ -988,10 +1001,16 @@ controls.xml（LinearLayout, toolbar_bg）
 ```
 
 Transport 没有标题：当前视频标题属于 Context / Detail 内容。
-弹出菜单（音量 / 清晰度 / 倍速 / 显示比例 / 画布大小，以及 debug 的调试目标 / 调试方案）
-由播放控制按钮或现有调试入口触发，复用 `immersive_playback_tools` 的空间浮层。两场景的选项面板都挂到 `controls_id`，横向对齐触发按钮，面板保持直立。下边缘高过控制条上缘 6 cm，并朝幕布方向退 10 cm。设置、清晰度和倍速使用 158 dp 宽的竖列，长列表在面板内滚动。音量浮层宽 104 dp，保留竖向拖动。菜单行由 Compose 响应射线点击，`AnalogMediaStageTuningSystem` 不接管菜单选择；精细定位仍使用独立的摇杆输入。设置菜单的 CC 子菜单提供「关闭」和字幕语言选择，2D 的 CC 图标与更多播放设置进入同一份 `PlaybackCaptions` 状态；弹幕开关位于播放控制栏，复用 `PlayerSession` 状态。`SpatialVideoSampleActivity` 为 `controls_id` 内的 `danmaku_button` 绑定原生点击。按钮沿用播放控制栏在舞台下方的父节点、锚点、显隐、相对深度和命中通道，无独立视频 Surface。音量使用竖滑条，拖动实时生效。面板前方保留射线命中，播放控制条与视频 Surface 保持原位。播放控制层打开后保持可见。收起工作台或进入需要让出控制层的工具时，宿主管理显隐，并同步更新面板可见性与命中。视频承载面保持不可命中，幕布点击由舞台几何计算。
+弹出菜单（音量 / 清晰度 / 倍速 / 显示比例 / 画布大小）由播放控制按钮触发，复用 `immersive_playback_tools` 的空间浮层。两场景的选项面板都挂到 `controls_id`，横向对齐触发按钮，面板保持直立。下边缘高过控制条上缘 6 cm，并朝幕布方向退 10 cm。设置、清晰度和倍速使用 158 dp 宽的竖列。射线仍由 SDK 命中面板、Compose 处理点击；`ImmersivePlaybackToolsView` 只在选项列表打开时把 SDK 的纵向滚动交给当前列表，不交给 `AnalogMediaStageTuningSystem`。音量浮层宽 104 dp，继续使用竖滑条，拖动实时生效。选项打开时，播放控制保持可见。
 
-[实现] 沉浸式播放工具由 SpatialVideoSampleActivity 管理。`immersive_playback_tools` 在首次使用时创建。进度预览、空降与盯帧挂回视频舞台并沿用原来的定位。预览态关闭射线命中，空降和盯帧态由 Compose 内容处理。拖动进度时读取附近关键帧，松手提交。盯帧隐藏后从舞台重新打开，并保留当前步长与字幕、弹幕显隐。截图读取现有视频 Surface，并按视频边界合成舞台叠加层。播放时弹幕使用覆盖完整 16:9 舞台的透明颜色网格，竖屏视频仍按原比例居中。
+设置菜单的 CC 子菜单提供「关闭」和字幕语言选择，2D 的 CC 图标与更多播放设置进入同一份 `PlaybackCaptions` 状态。`SpatialVideoSampleActivity` 为 `controls_id` 内的 `danmaku_button` 绑定原生点击，复用 `PlayerSession` 状态。按钮沿用播放控制栏的父节点、锚点、显隐、相对深度和命中通道。
+
+[实现] 沉浸式播放工具由 `SpatialVideoSampleActivity` 管理，首次使用时创建面板，无独立视频 Surface。进度预览、空降与盯帧挂回视频舞台并沿用原来的定位。预览态不命中；空降只隐藏播放控制并解除其命中，精细定位沿用自己的摇杆输入。拖动进度时读取附近关键帧，松手提交。
+盯帧使用既有面板中心等比缩至注册尺寸的 86%；逻辑布局、锚点、深度和 SDK 命中归属不变。同一实体切回其他工具时恢复原尺寸，不缩放原生 2D 面板。
+
+[实现] 驾驶舱与观影室共用盯帧隔离规则：保留视频、盯帧工具与可选的幕布字幕／弹幕，隐藏其他面板和压暗层，禁止命中隐藏的面板和抓取幕布。驾驶舱的侧轨／头盔弹幕暂时改为幕布输出，不更改原模式。暂停回调不改变原工作台布局，退出时按原选择恢复。盯帧「暂隐」只隐藏盯帧工具，其他面板继续隔离；点击幕布或按 A 恢复工具，保留步长、字幕和弹幕开关。
+
+截图读取现有视频 Surface，并按视频边界合成舞台叠加层。播放时弹幕使用覆盖完整 16:9 舞台的透明颜色网格，竖屏视频仍按原比例居中。视频承载面保持不可命中，幕布点击由舞台几何计算。
 同一时刻只显示一个播放设置浮层。
 
 ### 5.6 `input_method_panel` — 近场输入台
@@ -1294,7 +1313,7 @@ PancakeActivity → PancakeScreen（MaterialTheme）
 | 弹幕层 | `R.id.danmaku_overlay_panel` + `DanmakuOverlay()` | 实现 |
 | 外部收起命中层 | scene 节点 `WorkbenchOuterDismiss` | **已退役**：运行时设 `Visible(false)` 且不可命中（`hideOuterDismissHitLayer()`）；"点外部收起"改由虚空点击接管 |
 | 中心面板 scene 节点 | scene 节点 `WorkbenchCenterContent` | 实现 |
-| 手腕调试面板 | `R.id.wrist_debug_panel` + `WristAttached` | 实现（DEBUG） |
+| 手腕快捷面板 | `R.id.wrist_quick_controls_panel` + `WristAttached` + `WristQuickControls` | 实现（两种沉浸场景） |
 | 自定义 ECS 组件 | `SpatializedAudioPanel` / `PanelLayerAlpha` / `WristAttached` | 实现 |
 
 ### 6.3 面板与槽位
@@ -1396,6 +1415,7 @@ SHORTS_COMMENTS  [契约]
 | 画布大小 | `PlaybackCanvasSize` | `紧凑 0.82` / `标准 1.00` / `宽大 1.18`（钳制 0.70–2.00） |
 | 倍速 | `PlaybackSpeedControl` | [实现] 日常菜单为 0.75 / 1 / 1.25 / 1.5 / 2 / 2.5 / 3x，由 `player.playbackParameters.speed` 驱动 |
 | 音量 | `PlaybackVolumeControl` | 由 `player.volume` 驱动 |
+| 沉浸式播放工具 | `ImmersiveTool` | [实现] 预览与菜单保留播放控制；空降只隔离播放控制；盯帧（含暂隐）在双场景隔离所有其他面板 |
 | 舞台曲率 | `PlaybackStageCurvature`（`Flat` / `Cylinder`） | 半径 1.5–8 m（`MIN_RADIUS_METERS` / `MAX_RADIUS_METERS`），`Flat` 等价无限半径 |
 | 曲率编辑器 | `AnalogMediaStageTuningSystem` | 右摇杆更新 `ViriViriUiState.playbackCurvature`，宿主通过 `applyPlaybackStageParameters` 把完整参数提交给 `PlaybackStageController`；`PlaybackStageGeometrySystem` 请求同一几何批次，由 `PlaybackStagePanelRenderer` 提交。视频/开孔保持同一最终范围、完整帧 UV 和绝对半径补偿；弹幕和压暗层为完整 viewport。持久化键不变 |
 | 媒体状态 | `ImmersiveMediaStatus` / `immersiveMediaStatus()` | 标题 + 副标题 |
@@ -1463,7 +1483,7 @@ SHORTS_COMMENTS  [契约]
 6. **未使用的资源**
    `res/layout/window_2d.xml`、`res/layout/debug.xml`、`res/values/ids.xml` 中的
    `debug_panel` 与 `workbench_root` 均无引用。2D 窗口已改为 Compose；
-   `mode_panel.xml` 也已无运行时注册，右 rail 改为 Compose，部分调试动作迁到现有手腕入口。
+   `mode_panel.xml` 也已无运行时注册，右 rail 改为 Compose，舞台调试动作需要显式开启。
    锚点实体只由 `workbenchRootEntity` 持有。
 7. **`PanelSlot.FOCUS` / `PanelSlot.SHORTS_DETAILS` / `PanelSlot.SHORTS_COMMENTS`**
    仅被 `CinemaTheme.create()` 的 fixture 引用，未映射到任何实体。

@@ -27,6 +27,8 @@
   <string name="scene_lights_on">开场景灯</string>
   <string name="scene_lights_off">关场景灯</string>
   <string name="cockpit_reset_screen">复位幕布</string>
+  <string name="wrist_hold_to_unlock">长按解锁</string>
+  <string name="wrist_lock">锁定腕板</string>
   <string name="cockpit_confirm_reset">确认复位</string>
   <string name="cockpit_dock_details">详情</string>
   <string name="cockpit_dock_playback">播放控制</string>

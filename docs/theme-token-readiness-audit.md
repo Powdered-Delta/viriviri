@@ -61,7 +61,7 @@
 | **输入台、字段、候选区、系统键盘与输入台抓手** · `AppInputConsole`、`AppInputField`、`ImmersiveInputMethodPanel`、`ImmersiveInputGrabBar`、`SearchComponents`、`SpatialPanelShell` | 键盘编辑事件经过 AppInputController，两个宿主复用字段和输入台。空间抓取通过现有空间输入系统。 | 输入台局部键帽圆角和间距、抓手圆底与透明度、字段外壳仍分散。输入系统切换、命中和取消保留宿主适配。 |
 | **舞台视频、背板、弹幕、字幕、幕布抓手** · `DanmakuOverlay`、`DanmakuRuntime`、`grab_bar.xml` | 现有播放器、舞台几何及弹幕运行时分别持有媒体和状态 | 画面底色、字幕遮罩和抓手外观仍有局部值。媒体渲染和射线仲裁是宿主专用链路，需要分别核对，不能算通用页面组件通过。 |
 | **跨页提示、标题／按钮、徽标、封面、返回** · `PanelIconButton`、`WorkbenchIconButton`、`TransientMessageHost`、`WorkbenchPanelAtoms`、`ContentAccessBadge`、`MediaThumbnailFrame`、`HostBackHandler` | 已有共享图标、提示、面板原语和消息机制，资费专属徽标使用独立 palette 色角色 | tooltip 的圆角、尺寸、偏移和 elevation，徽标内距、封面默认底色和消息布局仍有局部默认。Android tooltipText 和 2D 直接 BackHandler 另有接线。 |
-| **调试、开发资源和 HTML 原型** · `wrist_debug_panel.xml`、`debug.xml`、`mode_panel.xml`、`window_2d.xml`、`docs/prototypes/workbench/index.html` | 腕板按 DEBUG 注册，mode panel 运行时使用 Compose。其余 XML 未发现当前原生布局引用。浏览器演示独立于 APK。 | Debug 腕板、原型及未接线 XML 不纳入生产原生主题通过项。如需承诺整个仓库的视觉统一，须分别维护其样式规范。 |
+| **调试、开发资源和 HTML 原型** · `debug.xml`、`mode_panel.xml`、`window_2d.xml`、`docs/prototypes/workbench/index.html` | mode panel 运行时使用 Compose。其余 XML 未发现当前原生布局引用。浏览器演示独立于 APK。 | 原型及未接线 XML 不纳入生产原生主题通过项。 |
 
 ### 可接受的明确例外
 
@@ -100,7 +100,8 @@
 | 输入台、候选区、系统键盘、输入抓手 | 2D／沉浸缺省键盘色从活动 palette 派生。圆角、按压和键盘布局继续由独立 InputConsoleStyle／InputConsoleSkin 控制。 | 沿用共享编辑与适配，系统键盘保留系统外观。 | AppInputController 持有代次和连接，抓取与复位沿用空间管线。待核对命中及焦点交接。 |
 | 舞台、背板、弹幕、字幕、幕布抓手 | 视频底、字幕前景／遮罩、背板和原生抓手读取媒体角色。弹幕内容颜色及背景调暗量保留各自语义。 | 沿用弹幕运行时、媒体输出和幕布操作系统。 | 舞台几何、媒体 Surface、抓取与射线仲裁由现有宿主拥有。待核对层次、对比与抓手触达。 |
 | 提示、标题／按钮、徽标、封面、返回 | 共享提示与临时消息使用语义样式，资费徽标保留独立颜色。Android tooltip 由系统绘制。 | 复用 WorkbenchIconButton、WorkbenchIconHint、WorkbenchPageHeader、WorkbenchMediaCard 和现有返回适配。 | 提示不接收触摸和焦点，提示出现和消失、消息分发及返回优先级仍需宿主验证。 |
-| 调试、开发资源、HTML 原型 | 保留底表范围及例外。 | 调试腕板仍开同一播放设置工具。 | 生产核对无需启用调试腕板或运行原型。 |
+| 手腕快捷面板 | 按钮、状态色和提示复用 `WorkbenchIconButton`，底色读取 `surfaceStrong`。 | 使用现有灯光、弹幕和幕布交互入口。 | 属于生产面板；待头显核对暗场对比度和悬停命中。 |
+| 调试、开发资源、HTML 原型 | 保留底表范围及例外。 | 调试项仅出现在 Debug 播放条设置。 | 生产核对无需运行原型。 |
 
 审计参数使用浅色页面背景、奶色卡片、紫色主播放键及更大的页边距与弹窗圆角。Windows 上使用项目 JDK 运行 `.\gradlew.bat -Pviriviri.themeAudit=true :app:assembleDebug` 可生成审计包。常规 Windows 构建使用默认深色。该选项仅在 Debug 中生效。
 

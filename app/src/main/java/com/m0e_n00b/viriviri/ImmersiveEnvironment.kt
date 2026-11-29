@@ -38,8 +38,21 @@ internal data class ImmersiveEnvironmentUi(
     val cockpitAvailable: Boolean = false,
     val cockpitStageScale: Float = PlaybackCanvasSize.STANDARD.scale,
     val cockpitStageCurvature: PlaybackStageCurvature = PlaybackStageCurvature.Flat,
+    private val lastLitBrightness: Float = brightness.takeIf { it > 0f } ?: 1f,
 ) {
   val lightsOff get() = brightness == 0f
+  val sceneLightsTarget: Float? get() = when {
+    passthrough -> null
+    lightsOff -> lastLitBrightness
+    else -> 0f
+  }
+
+  fun withSceneBrightness(level: Float): ImmersiveEnvironmentUi {
+    if (!level.isFinite()) return this
+    val next = level.coerceIn(0f, 1f)
+    return if (next == brightness) this
+    else copy(brightness = next, lastLitBrightness = if (next > 0f) next else lastLitBrightness)
+  }
 }
 
 // MRPanel is an IntentPanel Activity in the same process as the spatial host.

@@ -1,11 +1,17 @@
 package com.m0e_n00b.viriviri
 
+import android.content.Context
+import android.view.InputDevice
+import android.view.MotionEvent
+import android.view.ViewConfiguration
+import android.widget.FrameLayout
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -29,6 +35,38 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.unit.dp
 import com.m0e_n00b.spatialworkbench.compose.LocalWorkbenchTheme
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.channels.Channel
+
+/** Uses the SDK's panel-targeted scroll without changing its hover or click stream. */
+internal class ImmersivePlaybackToolsView(context: Context) : FrameLayout(context) {
+  private var stickScroll: ((Float) -> Unit)? = null
+
+  fun registerStickScroll(callback: (Float) -> Unit): () -> Unit {
+    stickScroll = callback
+    return { if (stickScroll === callback) stickScroll = null }
+  }
+
+  override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+    val scroll = stickScroll
+    // Meta Spatial SDK 0.13.2 uses the bare pointer class for its thumbstick ACTION_SCROLL.
+    if (scroll != null && event.actionMasked == MotionEvent.ACTION_SCROLL &&
+        event.source == InputDevice.SOURCE_CLASS_POINTER) {
+      val dy = immersiveMenuScrollPixels(
+          event.getAxisValue(MotionEvent.AXIS_VSCROLL),
+          ViewConfiguration.get(context).scaledVerticalScrollFactor,
+      )
+      if (dy != 0f) {
+        scroll(dy)
+        return true // Do not dispatch the same scroll again through Compose hit testing.
+      }
+    }
+    return super.dispatchGenericMotionEvent(event)
+  }
+}
+
+internal fun immersiveMenuScrollPixels(axis: Float, pixelsPerUnit: Float): Float =
+    if (axis.isFinite()) -axis * pixelsPerUnit else 0f
 
 internal data class ImmersiveOptionMenu(
     val title: String,
@@ -45,6 +83,7 @@ internal fun ImmersiveTransportOptions(
     menu: ImmersiveOptionMenu?,
     volume: Float,
     onVolume: (Float) -> Unit,
+    registerStickScroll: ((Float) -> Unit) -> (() -> Unit),
     onClose: () -> Unit,
 ) {
   val theme = LocalWorkbenchTheme.current
@@ -71,6 +110,14 @@ internal fun ImmersiveTransportOptions(
           }
         } else {
           val list = rememberLazyListState()
+          val stickDeltas = remember(menu.title) { Channel<Float>(8, onBufferOverflow = BufferOverflow.DROP_OLDEST) }
+          DisposableEffect(registerStickScroll, stickDeltas) {
+            val unregister = registerStickScroll { stickDeltas.trySend(it) }
+            onDispose { unregister() }
+          }
+          LaunchedEffect(list, stickDeltas) {
+            for (dy in stickDeltas) list.scrollBy(dy)
+          }
           LaunchedEffect(menu.title, menu.selected) {
             val target = menu.selected.takeIf { it >= 0 }
             if (target != null && list.layoutInfo.visibleItemsInfo.none { it.index == target }) list.scrollToItem(target)

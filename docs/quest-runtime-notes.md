@@ -170,7 +170,7 @@ adb shell dumpsys activity activities > temp\viriviri-spatial-video-activity.txt
 - 竖屏 aspect probe：沉浸视频 mesh 不再包含应用添加的局部 `-Z` 黑色底板。debug
   构建在每次 distinct `VideoSize` 的 retained `TriangleMesh` 更新后记录
   `ViriViriAspect`，包括 source dimensions、pixel ratio、display aspect 与目标 quad
-  half-size。验证 9:16 BV 时应同时记录 `DEV <hash>`、BV ID 和该 logcat event；若
+  half-size。验证 9:16 BV 时应同时记录构建 hash、BV ID 和该 logcat event；若
   event 显示 `1080x1920 / 0.5625 / 0.253125x0.45` 而画面仍拉伸，问题在 material
   UV 或 raw Spatial Surface compositor，不能再以第二层黑色 mesh 补偿。不要调用
   `SceneMesh.updateWithTriangleMesh(...)`：引入它的 Quest build 保留 stage hit
@@ -186,13 +186,13 @@ adb shell dumpsys activity activities > temp\viriviri-spatial-video-activity.txt
   Spatial session state. The app does not write a panel pose/scale/yaw during
   system long-press reset, `setMrMode`, resume, or session transitions. Capture
   these events before proposing any application-level yaw correction.
-- debug 构建包含一个左手 wrist tracking probe：运行时 panel 仅显示
-  `DEV <hash>`，使用本地 avatar 的 head/left-hand Transform 更新；追踪 transform
-  不可用时隐藏。验收其稳定性、手势/控制器输入隔离、丢失/恢复追踪与不遮挡主画面。
-  它没有 Media3 player、Surface 或直播功能。
+- 左手腕板已改为两种沉浸场景都可用的快捷控制，仍按本地 avatar 的头和左手姿态挂载。
+  如果只出现腕板跟随异常，先确认宿主前景、两个 Transform 和视野准入，再按
+  [腕板实机检查](device-acceptance.md#wrist-001手腕快捷面板)分别回测手柄与手势。
+  当前构建号在应用设置「关于」，不再显示在腕板上。
 - 2026-08-13：Quest 验证观察到不定时空间/手部跟随漂移，当前不确定是 Horizon OS
   tracking、`LOCAL_FLOOR` reference space 还是应用 lifecycle。禁止据此增加 yaw
-  补偿或重写 panel Transform。后续复现必须记录 `DEV <hash>`、影响范围（全部固定
+  补偿或重写 panel Transform。后续复现必须记录「关于」中的构建 hash、影响范围（全部固定
   panel 或仅 wrist）、操作路径（系统长按重置、菜单、2D/沉浸、Passthrough、手部追踪
   切换）以及 `adb logcat -d -s ViriViriSpatial:I`。
 - 2026-08-13：推荐中可能出现“充电专属”内容。匿名普通 UGC provider 在

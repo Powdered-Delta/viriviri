@@ -161,10 +161,30 @@ fixed pose, size, parent, or add an alternative static panel.
   transparent child controls can still receive input.
 - When the stage is clicked with hidden transport, reveal transport only. A
   click while transport is already visible toggles player play intent.
-- Paused or non-playing media keeps transport visible. The existing playback
-  synchronization remains responsible for deciding actual-playback status.
-- These changes affect only the existing controls panel root; they do not add a
-  video output, Spatial panel, Entity, or Surface.
+- Paused or non-playing media may reveal transport while its slot is open.
+  `SEEK`, `FRAME`, and `FRAME_HIDDEN` override that reveal and disable
+  `controls_id` rendering and ray admission before the tool is shown. Do not
+  wait for Android alpha or mutate the selected Dock modules to enforce this.
+- `FRAME` and `FRAME_HIDDEN` also isolate the stage in both environments.
+  Derive rendering and input admission from frame mode in each panel's existing
+  owner. Preserve the requested Workbench layout, Dock choices and wrist lock;
+  the player pause updates playback state but must not select a new canvas.
+  Do not hide the stage root just to remove its separate grab target.
+- While isolated, the existing stage overlay presents optional captions and
+  danmaku. Redirect side/headset danmaku to that overlay without changing the
+  selected setting or creating a second producer. Temporarily hiding the frame
+  tool still isolates other panels; only exiting the mode restores them.
+- The frame tool scales its existing UI-only panel around its center, without
+  resizing the DP backing or touching stage geometry. Apply the scale for the
+  newly selected tool on every show so the shared entity cannot keep the frame
+  scale when reused for menus, preview, or seek.
+- The options and CC menus keep Transport visible and remain children of it.
+  Keep SDK ray routing for clicks and hover. Only the visible option list
+  subscribes to the vertical `ACTION_SCROLL` sent to `ImmersivePlaybackToolsView`
+  by SDK 0.13.2. Consume it once at that panel, apply it through the list's
+  `LazyListState`, and keep stage tuning and seek input out of menu scrolling.
+- These behaviors use the existing panel owners; they do not add a video output,
+  Spatial panel, Entity, or Surface.
 
 ### 3.3 Playback Canvas Spatial Visibility Adapter
 
@@ -346,8 +366,8 @@ The output buffer stays fixed while the physical panel shape follows content:
   complete video without synthetic FIT cropping, full-width uncompressed danmaku, shared scale,
   radius-position synchronization, transparent UI and stage input with
   no extra video output. Never use glyph visibility as proof of full-video visibility.
-- Debug builds display `DEV <BuildConfig.GIT_SHA>` on the existing `mode_panel`.
-  Use this value, rather than APK filename or install time, to identify the
+- App settings About displays the version and `BuildConfig.GIT_SHA`.
+  Use the hash, rather than APK filename or install time, to identify the
   running build during Quest testing.
 - A right-edge stretched strip on a landscape source is a diagnostic signal:
   first confirm this monoscopic 16:9 buffer contract and `StereoMode.None`, then
@@ -362,20 +382,36 @@ The output buffer stays fixed while the physical panel shape follows content:
 
 The [production renderer notes](../../../docs/production-stage-rendering.md) distinguish historical build evidence from headset coverage still needed for the current path. A headset check confirmed the native short ray and dot; it did not cover every geometry combination.
 
-### 3.8 Wrist Debug Panel
+### 3.8 Wrist Quick Controls
 
-Debug builds may create one small, non-interactive runtime panel bound to the
-local avatar's left hand. It displays only `DEV <hash>` for Quest tracking
-validation and is neither a video target nor a static scene object.
-
-- Use an ECS system driven by local `AvatarBody` head and left-hand `Transform`
-  components. The panel must hide when either transform is unavailable and may
-  reappear when tracking returns.
-- It must not own a Media3 player, Surface, source request, transport command,
-  input listener, or live-room behavior. Destroy its dynamic entity with the
-  Activity.
-- Quest acceptance checks tracking stability, hand/controller input isolation,
-  visibility on tracking loss/recovery, and main-stage non-occlusion.
+- The immersive Activity creates `wrist_quick_controls_panel` after the stage is
+  ready and destroys it with the host. It is neither a static scene object nor
+  a child of the stage. `WristAttachedSystem` resolves the local head and active
+  left input in world space and applies separate controller and tracked-hand
+  offsets for the dorsal watch position. These are calibrated offsets, not
+  anatomical joints. Use the quad's center as the pivot and shift it 7 cm
+  toward the head from the watch position in world space. Test the shifted
+  center against the head-relative cone; use hysteresis and hide on missing
+  poses or when the host is not foreground.
+- `WristQuickControlAccess` starts locked in a fresh app process. Hold through
+  the threshold and release before exposing commands; the hold must never
+  execute a command. Only the explicit lock action relocks during that process.
+  Hiding, changing input sources, and handing off to 2D must invalidate
+  pending gestures without modifying the lock, even if the immersive host is
+  recreated. Do not persist the lock across process restarts.
+- Use one native panel hit path with Compose for the three actions. Keep the
+  standard UI compositor order. Do not add a separate hit fallback, stage
+  shape/depth write, or video `Surface`. The wrist and cockpit console pass a
+  brightness target to `setImmersiveBrightness()`, the scene slider's setter.
+  Keep the last nonzero level in `ImmersiveEnvironmentUi`, not on either button.
+  Adjust illumination and the [sky shader's independent brightness uniform](component-change-pitfalls.md#36-reproduce-the-failure-at-the-layer-that-owns-it)
+  without replacing textures, toggling scene visibility, or invoking passthrough. Reuse `PlayerSession`
+  danmaku visibility and the active scene's position reset. Disable the lighting
+  action in passthrough, and preserve danmaku mode and viewport geometry.
+- Debug diagnostics (danmaku Z, compositor order, stage click occlusion) live
+  in the playback bar settings, not on the wrist. Use the
+  [Quest checklist](../../../docs/device-acceptance.md#wrist-001手腕快捷面板)
+  to verify tracking, click isolation and recovery between hosts.
 
 ### 3.9 Current Media Status
 

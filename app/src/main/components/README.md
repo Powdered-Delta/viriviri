@@ -11,7 +11,7 @@ Register every generated companion before registering systems that query it.
 | --- | --- | --- | --- |
 | `SpatializedAudioPanel` | Marker only | `SpatialAudioSystem` | Add only to a panel entity that also has `Transform`; it identifies the active source used for listener-relative stereo panning. |
 | `PanelLayerAlpha` | `layerAlpha: Float = 1.0` | `PanelLayerAlphaSystem`, `SpatialPanelVisibilityController` | Requests panel-layer alpha. Consumers clamp the value to `0..1`; it does not replace `Visible` or hit-test control. |
-| `WristAttached` | `position`, `rotation`, `faceUser` | `WristAttachedSystem` | Attaches a local entity to the left hand. Position is a hand-local meter offset, rotation is a local Euler-degree offset, and `faceUser` selects head-facing versus hand orientation before that offset. Requires `Transform`. |
+| `WristAttached` | `position`, `rotation`, `faceUser` | `WristAttachedSystem` | Attaches the host-owned local panel to the left watch position. Position is an extra input-local meter offset after the per-input wrist calibration; rotation is a local Euler-degree offset, and `faceUser` selects head-facing versus input orientation before applying that rotation. Requires `Transform`. |
 
 These components are Spatial runtime infrastructure, not the Workbench UI model.
 Workbench modules, canvas state, transport settings, and panel-slot ownership stay

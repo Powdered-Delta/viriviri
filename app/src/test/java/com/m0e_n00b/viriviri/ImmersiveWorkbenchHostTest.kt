@@ -26,7 +26,7 @@ class ImmersiveWorkbenchHostTest {
   }
 
   @Test
-  fun unchangedModuleSetsAreNotAppliedRepeatedly() {
+  fun unchangedStateIsNotAppliedRepeatedly() {
     val applied = mutableListOf<Set<WorkbenchModule>>()
     val host = ImmersiveWorkbenchHost(applied::add)
 
@@ -34,6 +34,34 @@ class ImmersiveWorkbenchHostTest {
     host.applyCanvasSlots(setOf(PanelSlot.TRANSPORT))
 
     assertEquals(1, applied.size)
+  }
+
+  @Test
+  fun browseReplacesBlankCenterEvenWhenTheModuleSetIsTheSame() {
+    val applied = mutableListOf<Set<WorkbenchModule>>()
+    val host = ImmersiveWorkbenchHost(applied::add)
+    host.applyCanvasSlots(setOf(PanelSlot.TRANSPORT))
+    assertEquals(WorkbenchContent.WORKBENCH_EMPTY, host.state.content)
+
+    host.applyCanvasSlots(setOf(PanelSlot.BROWSE))
+
+    assertEquals(WorkbenchContent.BROWSE, host.state.content)
+    assertEquals(2, applied.size)
+    assertEquals(applied.first(), applied.last())
+  }
+
+  @Test
+  fun dockOpeningCenterReappliesBrowseEvenWhenWorkbenchStateIsUnchanged() {
+    val applied = mutableListOf<Set<WorkbenchModule>>()
+    val host = ImmersiveWorkbenchHost(applied::add)
+    val browsing = setOf(PanelSlot.BROWSE)
+    host.applyCanvasSlots(browsing)
+
+    host.applyCanvasSlots(browsing, forceApply = true)
+
+    assertEquals(2, applied.size)
+    assertEquals(WorkbenchContent.BROWSE, host.state.content)
+    assertEquals(applied.first(), applied.last())
   }
 
   @Test

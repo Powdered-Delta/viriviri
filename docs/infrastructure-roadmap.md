@@ -17,15 +17,15 @@ reference.
 
 ## Quest Tracking Observation
 
-The current debug wrist panel is only a tracking probe. Quest testing observed
-intermittent spatial or hand-follow drift. The cause is not yet known: it may
+During testing with the original debug wrist probe, Quest showed intermittent
+spatial or hand-follow drift. The cause is not yet known: it may
 involve Horizon OS tracking, `LOCAL_FLOOR` reference-space changes, or
 application lifecycle behavior.
 
 Do not change panel transforms, add yaw compensation, or re-anchor scene
 objects based on this observation alone. A future reproduction must capture:
 
-- `DEV <git-hash>` from the running headset build;
+- the build hash shown in the running app's About settings;
 - whether every world panel drifts or only the wrist panel;
 - the action path, including long-press reset, system menu, 2D/immersive route,
   passthrough, and hand-tracking availability transitions;

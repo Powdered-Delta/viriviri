@@ -7,62 +7,80 @@ import com.meta.spatial.core.Quaternion
 import com.meta.spatial.core.SystemBase
 import com.meta.spatial.core.Vector3
 import com.meta.spatial.toolkit.AvatarBody
+import com.meta.spatial.toolkit.Controller
+import com.meta.spatial.toolkit.ControllerType
 import com.meta.spatial.toolkit.Transform
 import com.meta.spatial.toolkit.Visible
 
-/** Applies the WristAttached position, Euler rotation, and facing contract to local entities. */
-class WristAttachedSystem : SystemBase() {
-  private val wristEntities = mutableListOf<Entity>()
-
-  private companion object {
-    const val WRIST_VISIBLE_HEAD_DOT = 0.35f
-  }
-
+internal class WristAttachedSystem(
+    private val panel: () -> Entity?,
+    private val enabled: () -> Boolean,
+    private val worldPoseOf: (Entity) -> Pose?,
+    private val onInputSourceChanged: (Long?) -> Unit,
+) : SystemBase() {
   override fun execute() {
-    findNewEntities()
-    val avatarBody =
-        Query.where { has(AvatarBody.id) }
-            .eval()
-            .firstOrNull { it.isLocal() && it.getComponent<AvatarBody>().isPlayerControlled }
-            ?.getComponent<AvatarBody>()
-        ?: run {
-          wristEntities.forEach { it.setComponent(Visible(false)) }
-          return
-        }
-    val headTransform = avatarBody.head.tryGetComponent<Transform>()
-    val handTransform = avatarBody.leftHand.tryGetComponent<Transform>()
-    if (headTransform == null || handTransform == null) {
-      wristEntities.forEach { it.setComponent(Visible(false)) }
+    val entity = panel() ?: return
+    if (!enabled()) {
+      hide(entity)
       return
     }
 
-    wristEntities.forEach { entity ->
-      val attached = entity.getComponent<WristAttached>()
-      val handPose = handTransform.transform
-      val position = handPose.t + handPose.q.times(attached.position)
-      val baseOrientation = if (attached.faceUser) headTransform.transform.q else handPose.q
-      // Component contract: rotation is a local Euler-degree offset after the selected base orientation.
-      val pose =
-          Pose(position, baseOrientation) *
-              Pose(
-                  Vector3(0f),
-                  Quaternion(attached.rotation.x, attached.rotation.y, attached.rotation.z),
-              )
-      val headToWrist = (position - headTransform.transform.t).normalize()
-      val wristIsInFrontOfHead = headTransform.transform.forward().dot(headToWrist) > WRIST_VISIBLE_HEAD_DOT
-      entity.setComponent(Transform(pose))
-      entity.setComponent(Visible(wristIsInFrontOfHead))
+    val avatarBody = Query.where { has(AvatarBody.id) }.eval()
+        .firstOrNull { it.isLocal() && it.getComponent<AvatarBody>().isPlayerControlled }
+        ?.getComponent<AvatarBody>() ?: return hide(entity)
+    val input = avatarBody.leftHand.takeUnless { it == Entity.nullEntity() } ?: return hide(entity)
+    val controller = input.tryGetComponent<Controller>()?.takeIf { it.isActive } ?: return hide(entity)
+    val head = worldPoseOf(avatarBody.head) ?: return hide(entity)
+    val inputPose = worldPoseOf(input) ?: return hide(entity)
+    val offset = WristWatchPlacement.dorsalOffset(controller.type) ?: return hide(entity)
+
+    val attached = entity.getComponent<WristAttached>()
+    val watch = inputPose * (offset + attached.position)
+    val center = WristWatchPlacement.centerTowardViewer(watch, head.t) ?: return hide(entity)
+    val wasVisible = entity.tryGetComponent<Visible>()?.isVisible == true
+    if (!WristWatchPlacement.isInRange(head, center, wasVisible)) {
+      hide(entity)
+      return
     }
+
+    val facing = if (attached.faceUser) head.q else inputPose.q
+    val rotation = attached.rotation
+    entity.setComponent(Transform(Pose(center, facing * Quaternion(rotation.x, rotation.y, rotation.z))))
+    if (!wasVisible) entity.setComponent(Visible(true))
+    onInputSourceChanged(input.id)
   }
 
-  override fun delete(entity: Entity) {
-    super.delete(entity)
-    wristEntities.remove(entity)
+  private fun hide(entity: Entity) {
+    onInputSourceChanged(null)
+    if (entity.tryGetComponent<Visible>()?.isVisible != false) entity.setComponent(Visible(false))
+  }
+}
+
+internal object WristWatchPlacement {
+  private const val VIEWER_CLEARANCE_METERS = .07f
+
+  // AvatarBody exposes active input transforms, not anatomical joints. The offsets (metres)
+  // move back from each input origin onto the dorsal wrist. Calibrate both with the headset.
+  fun dorsalOffset(type: ControllerType): Vector3? = when (type) {
+    ControllerType.CONTROLLER -> Vector3(-0.035f, -0.045f, -0.095f)
+    ControllerType.HAND -> Vector3(-0.055f, -0.090f, -0.045f)
+    ControllerType.EYES -> null
   }
 
-  private fun findNewEntities() {
-    for (entity in Query.where { has(WristAttached.id, Transform.id) and changed(WristAttached.id) }.eval()) {
-      if (entity.isLocal() && !wristEntities.contains(entity)) wristEntities.add(entity)
-    }
+  fun centerTowardViewer(watch: Vector3, viewer: Vector3): Vector3? {
+    val towardViewer = viewer - watch
+    val distance = towardViewer.length()
+    if (!distance.isFinite() || distance <= VIEWER_CLEARANCE_METERS) return null
+    return watch + towardViewer * (VIEWER_CLEARANCE_METERS / distance)
+  }
+
+  fun isInRange(head: Pose, panelCenter: Vector3, wasVisible: Boolean): Boolean {
+    val headToPanel = panelCenter - head.t
+    val distance = headToPanel.length()
+    // Hysteresis avoids chattering at the edge of the near-field cone.
+    val near = if (wasVisible) 0.18f else 0.22f
+    val far = if (wasVisible) 0.85f else 0.75f
+    val front = if (wasVisible) 0.58f else 0.70f
+    return distance in near..far && head.forward().dot(headToPanel / distance) >= front
   }
 }

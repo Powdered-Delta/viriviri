@@ -78,6 +78,16 @@ Select-String -Path app\build\generated\source\buildConfig\debug\com\m0e_n00b\vi
   -Pattern 'INPUT_INJECTION_ENABLED|NO_VIDEO_MESH'
 ```
 
+#### 舞台调试项
+
+普通方式启动 Debug 包时，播放控制栏设置不显示「弹幕 Z」「合成顺序」「舞台遮挡保护」。获准启动应用做 A/B 排查时，用 Debug 包显式传入启动参数，再打开设置：
+
+```powershell
+npx -y metavr --device $device shell am start -n com.m0e_n00b.viriviri/.SpatialVideoSampleActivity --ez debugStagePlaybackTools true
+```
+
+该参数仅对当前沉浸式启动生效，不写入偏好，也不启用输入注入。普通启动或传 `false` 恢复默认菜单。
+
 ### 2.3 配置缓存
 
 `build-windows-debug.ps1` 已带 `--no-configuration-cache`。手动调 `gradlew` 时若改了 Gradle 属性却没生效，

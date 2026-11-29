@@ -76,6 +76,11 @@ header has an incognito-style mode toggle next to History. Signed-out visitors
 can choose Sign in from the personal page. The toggle checks the visible own
 profile and the current account state before applying a change. Account
 management stays in the existing account workspace.
+In Spatial, `openOwnProfileCanvas` opens the personal route and explicitly
+reveals the center panel, even when the semantic canvas is already Browse.
+The cockpit Dock may have closed the center independently. Republish the
+visibility request without invoking the video-list route or changing the other
+Dock selections.
 HostBackHandler checks dispatcher availability. Spatial Compose lifecycle
 ownership does not imply OnBackPressedDispatcherOwner. Keep the explicit
 in-panel return. Profile UI delegates account and playback operations to app state.

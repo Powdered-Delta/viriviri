@@ -28,7 +28,17 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
-internal enum class ImmersiveTool { PREVIEW, SEEK, FRAME, FRAME_HIDDEN, TRANSPORT_OPTIONS, CAPTIONS }
+internal enum class ImmersiveTool(val isolatesPlaybackStage: Boolean = false) {
+  PREVIEW, SEEK, FRAME(isolatesPlaybackStage = true),
+  FRAME_HIDDEN(isolatesPlaybackStage = true), TRANSPORT_OPTIONS, CAPTIONS;
+
+  val panelScale: Float get() = when (this) {
+    FRAME, FRAME_HIDDEN -> 0.86f
+    else -> 1f
+  }
+
+  val suppressesTransport: Boolean get() = this == SEEK || isolatesPlaybackStage
+}
 
 @Composable
 internal fun ImmersivePlaybackTools(
